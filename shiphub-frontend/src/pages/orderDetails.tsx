@@ -7,7 +7,7 @@ function OrderDetails() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     useEffect(() => {
-        fetch(`http://localhost:3000/orders/${id}`)
+        fetch(`${import.meta.env.VITE_API_URL}/orders/${id}`)
             .then((response) => {
                 if (!response.ok) {
                     throw new Error("Order not found");
