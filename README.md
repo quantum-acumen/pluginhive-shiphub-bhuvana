@@ -36,19 +36,11 @@ Install the required packages:
 
 npm install
 
-
-Create a `.env` file and add:
-
-PORT=3000
-FRONTEND_URL=http://localhost:5173
-
 Start the backend:
 
 
 npm run dev
 
-
-The backend will run at `http://localhost:3000`.
 
 ### 3. Set Up the Frontend
 
@@ -68,9 +60,6 @@ Start the frontend:
 
 npm run dev
 
-
-Open the local URL shown in the terminal, usually `http://localhost:5173`.
-
 ## Available API Endpoints
 
 GET -- `/orders` -- Get all orders 
@@ -81,8 +70,7 @@ POST -- `/orders` -- Create a new order
 
 1. Create new orders through the backend API.
 2. View the list of orders.
-3. Filter orders using their status.
-4. Open an individual order to view its details.
-5. Display loading messages while fetching data.
-6. Show error messages when API requests fail.
-7. Handle requests for routes that do not exist.# pluginhive-shiphub-bhuvana
+3. Open an individual order to view its details.
+4. Display loading messages while fetching data.
+5. Show error messages when API requests fail.
+6. Handle requests for routes that do not exist.# pluginhive-shiphub-bhuvana
