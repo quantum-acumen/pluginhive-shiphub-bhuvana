@@ -6,7 +6,7 @@ function OrderList() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     useEffect(() => {
-        fetch("http://localhost:3000/orders")
+        fetch(`${import.meta.env.VITE_API_URL}/orders`)
             .then((response) => {
                 if (!response.ok) {
                     throw new Error("Failed to fetch orders");
