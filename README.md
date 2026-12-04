@@ -252,7 +252,133 @@ Request body:
 }
 ```
 
-Pagination example:
+Verify seller records:
+## Available API Endpoints
+
+```sql
+SELECT * FROM sellers;
+```
+
+Verify carrier records:
+
+```sql
+SELECT * FROM carriers;
+```
+
+Verify seller-carrier relationships:
+
+```sql
+SELECT * FROM seller_carriers;
+```
+
+## 4.  Idempotency Testing
+
+
+| Test | Action | Expected Result |
+|---|---|---|
+| First request | Send a new request with an idempotency key | Shipment created |
+| Duplicate request | Repeat the same request with the same key | Existing result returned without creating a duplicate |
+| Different request body | Reuse the same key with different data | Conflict response |
+| New idempotency key | Send a request with a new key | Request processed separately |
+
+### Shipment Validation
+
+Test:
+
+- Missing tracking number.
+- Tracking number shorter than 5 characters.
+- Tracking number longer than 40 characters.
+- Unknown request fields.
+- Invalid order ID.
+- Non-existing order ID.
+
+## 5. Seller API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Sellers | `{{baseUrl}}/sellers` |
+| GET | Get Seller By ID | `{{baseUrl}}/sellers/{{sellerId}}` |
+| POST | Create Seller | `{{baseUrl}}/sellers` |
+| PUT | Update Seller | `{{baseUrl}}/sellers/{{sellerId}}` |
+
+### Example Create Seller Request
+
+```json
+{
+  "seller_code": "SELL-006",
+  "name": "Example Seller",
+  "contact_email": "seller@example.com",
+  "city": "Bengaluru",
+  "pickup_pincode": "560001",
+  "is_active": true
+}
+```
+
+## 6. Carrier API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Carriers | `{{baseUrl}}/carriers` |
+| GET | Get Carrier By ID | `{{baseUrl}}/carriers/{{carrierId}}` |
+| POST | Create Carrier | `{{baseUrl}}/carriers` |
+| PUT | Update Carrier | `{{baseUrl}}/carriers/{{carrierId}}` |
+
+### Example Create Carrier Request
+
+```json
+{
+  "carrier_code": "TEST-CARRIER",
+  "name": "Test Carrier",
+  "tracking_url_template": "https://example.com/track/{trackingNumber}",
+  "is_active": true
+}
+```
+
+## 7. Negative Testing
+
+The following scenarios should also be verified:
+
+| Module | Test Scenario |
+|---|---|
+| Orders | Missing required fields |
+| Orders | Invalid order ID |
+| Orders | Non-existing order |
+| Orders | Invalid status |
+| Orders | Invalid pagination values |
+| Shipments | Missing tracking number |
+| Shipments | Invalid tracking number length |
+| Shipments | Unknown request fields |
+| Shipments | Duplicate idempotency key |
+| Sellers | Missing required fields |
+| Sellers | Invalid seller ID |
+| Carriers | Missing required fields |
+| Carriers | Invalid tracking URL |
+| Carriers | Invalid carrier ID |
+
+## 8. Database Verification
+
+After performing API requests, verify that the records are stored correctly.
+
+### MongoDB
+
+```bash
+docker compose exec mongodb mongosh
+```
+
+Select the database and inspect its collections:
+
+```javascript
+use shiphub
+show collections
+```
+
+### PostgreSQL
+
+```bash
+docker compose exec postgres psql -U shiphub -d shiphub
+```
+
+Verify seller records:
 
 ```text
 GET /orders?page=1&limit=10
@@ -357,27 +483,10 @@ Run:
 npm run build
 ```
 
-This checks TypeScript compilation and generates the production build.
-
----
-
-## Key Concepts Implemented
-
-- REST API architecture
-- Controller-Service separation
-- MongoDB and Mongoose
-- PostgreSQL relational database
-- SQL JOIN and GROUP BY
-- Database relationships and constraints
-- Request validation
-- Error handling
-- Idempotency
-- Pagination and filtering
-- Jest testing
-- Docker and Docker Compose
-- Environment-based configuration
-- React components and hooks
-- TypeScript interfaces
-- Frontend API integration
-
----
+The frontend displays data received from the backend, while the backend handles API requests and database operations.
+1. Create new orders through the backend API.
+2. View the list of orders.
+3. Open an individual order to view its details.
+4. Display loading messages while fetching data.
+5. Show error messages when API requests fail.
+6. Handle requests for routes that do not exist.# pluginhive-shiphub-bhuvana
