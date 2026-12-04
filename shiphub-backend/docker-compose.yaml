@@ -1,0 +1,62 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shiphub
+      POSTGRES_USER: shiphub
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shiphub -d shiphub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+ 
+  backend:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      MONGO_URI: mongodb://mongodb:27017/shiphub
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_DATABASE: shiphub
+      PG_USER: shiphub
+      PG_PASSWORD_FILE: /run/secrets/postgres_password
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+    external: true
+    name: shiphub-capstone_shiphub-mongo-data
+  postgres_data:
+    external: true
+    name: shiphub-capstone_shiphub-postgres-data
+
+secrets:
+  postgres_password:
+    file: /home/bhuvana/Desktop/pluginhive/training-workspace/shiphub-capstone/secrets/postgres_password

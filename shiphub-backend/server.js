@@ -2,6 +2,10 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import orderRoutes from "./routes/orderRoutes.js";
+import connectDB from "./config/db.js";
+import { connectPostgres } from "./config/postgres.js";
+import sellerRoutes from "./routes/sellerRoutes.js";
+import carrierRoutes from "./routes/carrierRoutes.js";
 dotenv.config();
 const app = express();
 app.use(cors({
@@ -13,6 +17,8 @@ app.use((req, res, next) => {
     next();
 });
 app.use("/orders", orderRoutes);
+app.use("/sellers", sellerRoutes);
+app.use("/carriers", carrierRoutes);
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -20,14 +26,62 @@ app.use((req, res) => {
     });
 });
 app.use((err, req, res, next) => {
-    console.error("Server Error:", err.message);
+    console.error("Server Error:", err);
 
-    res.status(500).json({
+    if (res.headersSent) {
+        return next(err);
+    }
+    if (err.name === "ValidationError") {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed",
+            errors: Object.values(err.errors).map(error => error.message)
+        });
+    }
+    if (err.code === 11000) {
+        return res.status(409).json({
+            success: false,
+            message: "Duplicate value already exists"
+        });
+    }
+    if (err.name === "CastError") {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid data format"
+        });
+    }
+    if (err.code === "23505") {
+        return res.status(409).json({
+            success: false,
+            message: "Record already exists"
+        });
+    }
+    if (err.code === "23503") {
+        return res.status(409).json({
+            success: false,
+            message: "Cannot modify or delete this record because it is referenced by another record"
+        });
+    }
+    if (err.code === "23502" || err.code === "22P02") {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid or missing database field"
+        });
+    }
+    return res.status(500).json({
         success: false,
         message: "Internal server error"
     });
 });
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+
+const PORT = 3000;
+const startServer = async () => {
+    await connectDB();
+    await connectPostgres();
+
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+};
+
+startServer();

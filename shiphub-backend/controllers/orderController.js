@@ -1,0 +1,179 @@
+import {
+    createOrder,
+    getAllOrders,
+    getOrderById
+} from "../services/orderService.js";
+export const createOrderController = async (req, res, next) => {
+    try {
+        const { customer, product } = req.body || {};
+        if (typeof customer !== "string" || !customer.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Customer name is required"
+            });
+        }
+        if (typeof product !== "string" || !product.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Product name is required"
+            });
+        }
+        const idempotencyKey = req.get("Idempotency-Key");
+
+        if (!idempotencyKey || !idempotencyKey.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Idempotency-Key header is required"
+            });
+        }
+        if (idempotencyKey.length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Idempotency-Key cannot exceed 100 characters"
+            });
+        }
+        const result = await createOrder(
+            customer,
+            product,
+            idempotencyKey.trim()
+        );
+        if (result.conflict) {
+            return res.status(409).json({
+                success: false,
+                message: "Idempotency key already used with different request data"
+            });
+        }
+
+        if (result.duplicate) {
+            return res.status(200).json({
+                success: true,
+                message: "Duplicate request. Existing order returned.",
+                data: result.order
+            });
+        }
+
+        return res.status(201).json({
+            success: true,
+            message: "Order created successfully",
+            data: result.order
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getAllOrdersController = async (req, res, next) => {
+    try {
+        const { status } = req.query;
+
+        const DEFAULT_PAGE_SIZE = 10;
+        const MAX_PAGE_SIZE = 50;
+
+        const page = req.query.page === undefined
+            ? 1
+            : Number(req.query.page);
+
+        const limit = req.query.limit === undefined
+            ? DEFAULT_PAGE_SIZE
+            : Number(req.query.limit);
+
+        if (
+            !Number.isInteger(page) ||
+            !Number.isInteger(limit) ||
+            page < 1 ||
+            limit < 1
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Page and limit must be positive integers"
+            });
+        }
+
+        if (limit > MAX_PAGE_SIZE) {
+            return res.status(400).json({
+                success: false,
+                message: `Page size cannot exceed ${MAX_PAGE_SIZE}`
+            });
+        }
+
+        const validStatuses = [
+            "PENDING",
+            "PROCESSING",
+            "SHIPPED",
+            "DELIVERED",
+            "CANCELLED"
+        ];
+
+        let requestedStatus;
+
+        if (status !== undefined) {
+            if (typeof status !== "string" || !status.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid status value"
+                });
+            }
+
+            requestedStatus = status.trim().toUpperCase();
+
+            if (!validStatuses.includes(requestedStatus)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid order status",
+                    validStatuses
+                });
+            }
+        }
+
+        const result = await getAllOrders(
+            requestedStatus,
+            page,
+            limit
+        );
+
+        return res.status(200).json({
+            success: true,
+            pagination: {
+                currentPage: result.currentPage,
+                pageSize: result.pageSize,
+                totalRecords: result.totalRecords,
+                totalPages: result.totalPages
+            },
+            data: result.data
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getOrderByIdController = async (req, res, next) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^ORD-\d+$/.test(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid order ID "
+            });
+        }
+
+        const order = await getOrderById(id);
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: `Order not found`
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            data: order
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
