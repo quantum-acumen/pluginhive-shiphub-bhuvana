@@ -214,6 +214,7 @@ docker compose exec postgres psql -U shiphub -d shiphub
 ```
 
 Verify seller records:
+## Available API Endpoints
 
 ```sql
 SELECT * FROM sellers;
@@ -319,3 +320,9 @@ The React frontend communicates with the Node.js and Express backend through RES
 ```
 
 The frontend displays data received from the backend, while the backend handles API requests and database operations.
+1. Create new orders through the backend API.
+2. View the list of orders.
+3. Open an individual order to view its details.
+4. Display loading messages while fetching data.
+5. Show error messages when API requests fail.
+6. Handle requests for routes that do not exist.# pluginhive-shiphub-bhuvana
