@@ -1,88 +1,321 @@
-# ShipHub – Order Management System
+# ShipHub – Shipping Management Backend
 
 ## Project Overview
 
-ShipHub is a simple order management application. It allows users to create orders, view all available orders, and check the details of a particular order.
-The application has a React frontend and a Node.js backend. The frontend communicates with the backend through REST APIs.
+ShipHub is a shipping management backend application built using Node.js, Express.js, MongoDB and PostgreSQL.
+
+The application provides REST APIs to manage orders, shipments, sellers and shipping carriers.
+
+The project was developed as part of the PluginHive training assignments from Day 5 to Day 9.
 
 ## Technologies Used
 
-### Frontend
-React
-TypeScript
-Vite
-React Router
+Node.js – Backend JavaScript runtime.
+Express.js– REST API development.
+MongoDB – NoSQL database for order management.
+Mongoose – MongoDB object modelling.
+PostgreSQL – Relational database for seller and carrier information.
+Jest – Automated testing.
+Docker – Containerization.
+Docker Compose – Running multiple services together.
+Git – Version control.
 
-### Backend
-Node.js
-Express.js
-CORS
-dotenv
+# Postman API Testing
 
-## Installation and Setup
+Postman is used to test and verify the ShipHub REST APIs.
 
-### 1. Clone the Project
+## 1. Start the Application
 
-Download or clone the project to your computer.
+Start the backend and databases using Docker Compose:
 
-### 2. Set Up the Backend
+```bash
+docker compose up -d --build
+```
 
-Open a terminal and go to the backend folder:
+Check running containers:
 
-cd shiphub-api
+```bash
+docker compose ps
+```
+
+The backend API is available at:
+
+```text
+http://localhost:3000
+```
+
+## 2. Configure Postman
+
+Create a new Postman collection named **ShipHub API Testing**.
+
+Create the following collection variables:
+
+| Variable | Value |
+|---|---|
+| `baseUrl` | `http://localhost:3000` |
+| `orderId` | Existing order ID |
+| `sellerId` | Existing seller ID |
+| `carrierId` | Existing carrier ID |
+
+Use `{{baseUrl}}` in request URLs.
+
+## 3. Order API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Orders | `{{baseUrl}}/orders` |
+| GET | Filter Orders | `{{baseUrl}}/orders?status=VALUE` |
+| GET | Get Order By ID | `{{baseUrl}}/orders/{{orderId}}` |
+| POST | Create Order | `{{baseUrl}}/orders` |
+
+### Pagination Testing
+
+Test the pagination parameters supported by the API.
+
+Example, if the implementation uses `page` and `limit`:
+
+```http
+GET {{baseUrl}}/orders?page=1&limit=10
+```
+
+Verify:
+
+- Correct page is returned.
+- Requested page size is respected.
+- Pagination metadata is correct.
+- Empty pages are handled properly.
+- Invalid pagination values are rejected.
+
+## 4. Shipment API and Idempotency Testing
+
+| Method | Request | URL |
+|---|---|---|
+| POST | Create Shipment | `{{baseUrl}}/orders/{{orderId}}/shipments` |
+
+Add these headers:
+
+| Key | Value |
+|---|---|
+| Content-Type | application/json |
+| Idempotency-Key | shipment-test-001 |
+
+Example request body:
+
+```json
+{
+  "trackingNumber": "TRACK123456"
+}
+```
+
+### Idempotency Test Cases
+
+| Test | Action | Expected Result |
+|---|---|---|
+| First request | Send a new request with an idempotency key | Shipment created |
+| Duplicate request | Repeat the same request with the same key | Existing result returned without creating a duplicate |
+| Different request body | Reuse the same key with different data | Conflict response |
+| New idempotency key | Send a request with a new key | Request processed separately |
+
+### Shipment Validation
+
+Test:
+
+- Missing tracking number.
+- Tracking number shorter than 5 characters.
+- Tracking number longer than 40 characters.
+- Unknown request fields.
+- Invalid order ID.
+- Non-existing order ID.
+
+## 5. Seller API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Sellers | `{{baseUrl}}/sellers` |
+| GET | Get Seller By ID | `{{baseUrl}}/sellers/{{sellerId}}` |
+| POST | Create Seller | `{{baseUrl}}/sellers` |
+| PUT | Update Seller | `{{baseUrl}}/sellers/{{sellerId}}` |
+
+### Example Create Seller Request
+
+```json
+{
+  "seller_code": "SELL-006",
+  "name": "Example Seller",
+  "contact_email": "seller@example.com",
+  "city": "Bengaluru",
+  "pickup_pincode": "560001",
+  "is_active": true
+}
+```
+
+## 6. Carrier API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Carriers | `{{baseUrl}}/carriers` |
+| GET | Get Carrier By ID | `{{baseUrl}}/carriers/{{carrierId}}` |
+| POST | Create Carrier | `{{baseUrl}}/carriers` |
+| PUT | Update Carrier | `{{baseUrl}}/carriers/{{carrierId}}` |
+
+### Example Create Carrier Request
+
+```json
+{
+  "carrier_code": "TEST-CARRIER",
+  "name": "Test Carrier",
+  "tracking_url_template": "https://example.com/track/{trackingNumber}",
+  "is_active": true
+}
+```
+
+## 7. Negative Testing
+
+The following scenarios should also be verified:
+
+| Module | Test Scenario |
+|---|---|
+| Orders | Missing required fields |
+| Orders | Invalid order ID |
+| Orders | Non-existing order |
+| Orders | Invalid status |
+| Orders | Invalid pagination values |
+| Shipments | Missing tracking number |
+| Shipments | Invalid tracking number length |
+| Shipments | Unknown request fields |
+| Shipments | Duplicate idempotency key |
+| Sellers | Missing required fields |
+| Sellers | Invalid seller ID |
+| Carriers | Missing required fields |
+| Carriers | Invalid tracking URL |
+| Carriers | Invalid carrier ID |
+
+## 8. Database Verification
+
+After performing API requests, verify that the records are stored correctly.
+
+### MongoDB
+
+```bash
+docker compose exec mongodb mongosh
+```
+
+Select the database and inspect its collections:
+
+```javascript
+use shiphub
+show collections
+```
+
+### PostgreSQL
+
+```bash
+docker compose exec postgres psql -U shiphub -d shiphub
+```
+
+Verify seller records:
+
+```sql
+SELECT * FROM sellers;
+```
+
+Verify carrier records:
+
+```sql
+SELECT * FROM carriers;
+```
+
+Verify seller-carrier relationships:
+
+```sql
+SELECT * FROM seller_carriers;
+```
+
+Exit PostgreSQL:
+
+```sql
+\q
+```
+
+## 9. Testing Summary
+
+Postman is used to verify:
+
+Order creation and retrieval.
+Order filtering.
+Pagination.
+Order lookup by ID.
+Shipment creation.
+Idempotency and duplicate request handling.
+Request validation.
+Seller CRUD operations.
+Carrier CRUD operations.
+Correct database storage and retrieval.
+
+These tests help verify the functionality of the ShipHub backend APIs and their database integrations.
 
 
-Install the required packages:
+# Frontend – ShipHub
 
+## Overview
+
+ShipHub also includes a frontend application developed using React and Vite.
+
+The frontend provides a user interface to view and interact with shipping order information through the backend REST APIs.
+
+### Technologies Used
+
+- React – Building the user interface.
+- Vite – Frontend development server and build tool.
+- JavaScript – Frontend application logic.
+- CSS – Styling the application.
+
+## Frontend Features
+
+### Order List
+
+- Displays the available orders.
+- Shows order IDs.
+- Displays customer names.
+- Displays product information.
+- Shows the current order status.
+- Provides clickable order IDs to access individual order details.
+
+## Run the Frontend
+
+Open a separate terminal and navigate to the frontend project directory.
+
+Install dependencies:
+
+```bash
 npm install
+```
 
+Start the Vite development server:
 
-Create a `.env` file and add:
-
-PORT=3000
-FRONTEND_URL=http://localhost:5173
-
-Start the backend:
-
-
+```bash
 npm run dev
+```
 
+Make sure the backend and databases are running before using the frontend.
 
-The backend will run at `http://localhost:3000`.
+## Frontend and Backend Integration
 
-### 3. Set Up the Frontend
+The React frontend communicates with the Node.js and Express backend through REST APIs.
 
-Open another terminal and go to the frontend folder:
+```text
+        React Frontend
+        localhost:5173
+              |
+              | HTTP Requests
+              |
+        Express Backend
+        localhost:3000
+              |
+        ----------------
+        |              |
+     MongoDB       PostgreSQL
+      Orders      Sellers/Carriers
+```
 
-
-cd shiphub-frontend
-
-
-Install the required packages:
-
-
-npm install
-
-
-Start the frontend:
-
-npm run dev
-
-
-Open the local URL shown in the terminal, usually `http://localhost:5173`.
-
-## Available API Endpoints
-
-GET -- `/orders` -- Get all orders 
-GET -- `/orders/:id` -- Get an order using its ID 
-POST -- `/orders` -- Create a new order 
-
-## Features
-
-1. Create new orders through the backend API.
-2. View the list of orders.
-3. Filter orders using their status.
-4. Open an individual order to view its details.
-5. Display loading messages while fetching data.
-6. Show error messages when API requests fail.
-7. Handle requests for routes that do not exist.# pluginhive-shiphub-bhuvana
+The frontend displays data received from the backend, while the backend handles API requests and database operations.
