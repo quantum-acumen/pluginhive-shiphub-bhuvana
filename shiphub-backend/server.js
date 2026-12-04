@@ -74,7 +74,7 @@ app.use((err, req, res, next) => {
     });
 });
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const startServer = async () => {
     await connectDB();
     await connectPostgres();

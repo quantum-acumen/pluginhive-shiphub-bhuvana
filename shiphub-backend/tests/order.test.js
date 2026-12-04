@@ -25,7 +25,23 @@ const mockResponse = () => {
     res.json = jest.fn().mockReturnValue(res);
     return res;
 };
+const seedOrders = async () => {
+    const orders = [];
 
+    for (let i = 1; i <= 5; i++) {
+        orders.push({
+            id: `ORD-${1000 + i}`,
+            customer: `Customer ${i}`,
+            product: `Product ${i}`,
+            status: "PENDING",
+            idempotencyKey: randomUUID(),
+            createdAt: new Date(`2026-12-0${i}T10:00:00Z`),
+            updatedAt: new Date(`2026-12-0${i}T10:00:00Z`)
+        });
+    }
+
+    await Order.create(orders);
+};
 describe("ShipHub Order API Tests", () => {
 
     beforeAll(async () => {
@@ -73,7 +89,142 @@ describe("ShipHub Order API Tests", () => {
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json.mock.calls[0][0].success).toBe(true);
     });
+    test("Should return the first page with the requested limit", async () => {
+        await seedOrders();
 
+        const req = {
+            query: {
+                page: "1",
+                limit: "2"
+            }
+        };
+
+        const res = mockResponse();
+
+        await getAllOrdersController(req, res, jest.fn());
+
+        const response = res.json.mock.calls[0][0];
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(response.data).toHaveLength(2);
+
+        expect(response.data[0].id).toBe("ORD-1005");
+        expect(response.data[1].id).toBe("ORD-1004");
+
+        expect(response.pagination).toEqual({
+            currentPage: 1,
+            pageSize: 2,
+            totalRecords: 5,
+            totalPages: 3
+        });
+    });
+    test("Should return the correct records for the second page", async () => {
+        await seedOrders();
+
+        const req = {
+            query: {
+                page: "2",
+                limit: "2"
+            }
+        };
+
+        const res = mockResponse();
+
+        await getAllOrdersController(req, res, jest.fn());
+
+        const response = res.json.mock.calls[0][0];
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(response.data).toHaveLength(2);
+
+        expect(response.data[0].id).toBe("ORD-1003");
+        expect(response.data[1].id).toBe("ORD-1002");
+
+        expect(response.pagination).toEqual({
+            currentPage: 2,
+            pageSize: 2,
+            totalRecords: 5,
+            totalPages: 3
+        });
+    });
+    test("Should return the correct records when page size is 3", async () => {
+        await seedOrders();
+
+        const req = {
+            query: {
+                page: "1",
+                limit: "3"
+            }
+        };
+
+        const res = mockResponse();
+
+        await getAllOrdersController(req, res, jest.fn());
+
+        const response = res.json.mock.calls[0][0];
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(response.data).toHaveLength(3);
+
+        expect(response.data[0].id).toBe("ORD-1005");
+        expect(response.data[1].id).toBe("ORD-1004");
+        expect(response.data[2].id).toBe("ORD-1003");
+
+        expect(response.pagination).toEqual({
+            currentPage: 1,
+            pageSize: 3,
+            totalRecords: 5,
+            totalPages: 2
+        });
+    });
+    test.each(["0", "-1", "abc", "1.5"])(
+        "Should reject invalid page value: %s",
+        async (page) => {
+            const req = {
+                query: { page, limit: "2" }
+            };
+
+            const res = mockResponse();
+
+            await getAllOrdersController(req, res, jest.fn());
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json.mock.calls[0][0].success).toBe(false);
+        }
+    );
+
+    test.each(["0", "-1", "abc", "1.5"])(
+        "Should reject invalid limit value: %s",
+        async (limit) => {
+            const req = {
+                query: { page: "1", limit }
+            };
+
+            const res = mockResponse();
+
+            await getAllOrdersController(req, res, jest.fn());
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json.mock.calls[0][0].success).toBe(false);
+        }
+    );
+
+    test("Should reject limit greater than 50", async () => {
+        const req = {
+            query: {
+                page: "1",
+                limit: "51"
+            }
+        };
+
+        const res = mockResponse();
+
+        await getAllOrdersController(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json.mock.calls[0][0].message)
+            .toBe("Page size cannot exceed 50");
+    });
     test("Should retrieve an existing order by ID", async () => {
         const createReq = {
             body: {
