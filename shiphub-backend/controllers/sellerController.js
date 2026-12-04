@@ -5,8 +5,6 @@ import {
     updateSeller,
     deleteSeller
 } from "../services/sellerService.js";
-
-// Create seller
 export const createSellerController = async (req, res, next) => {
     try {
         const {
@@ -65,8 +63,6 @@ export const createSellerController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get all sellers
 export const getAllSellersController = async (req, res, next) => {
     try {
         const sellers = await getAllSellers();
@@ -80,8 +76,6 @@ export const getAllSellersController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get seller by ID
 export const getSellerByIdController = async (req, res, next) => {
     try {
         const sellerId = Number(req.params.id);
@@ -110,8 +104,6 @@ export const getSellerByIdController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Update seller
 export const updateSellerController = async (req, res, next) => {
     try {
         const sellerId = Number(req.params.id);
@@ -186,8 +178,6 @@ export const updateSellerController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Delete seller
 export const deleteSellerController = async (req, res, next) => {
     try {
         const sellerId = Number(req.params.id);
