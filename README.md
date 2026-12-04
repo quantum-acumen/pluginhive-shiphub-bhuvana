@@ -232,6 +232,131 @@ Verify seller-carrier relationships:
 SELECT * FROM seller_carriers;
 ```
 
+## 4.  Idempotency Testing
+
+
+| Test | Action | Expected Result |
+|---|---|---|
+| First request | Send a new request with an idempotency key | Shipment created |
+| Duplicate request | Repeat the same request with the same key | Existing result returned without creating a duplicate |
+| Different request body | Reuse the same key with different data | Conflict response |
+| New idempotency key | Send a request with a new key | Request processed separately |
+
+### Shipment Validation
+
+Test:
+
+- Missing tracking number.
+- Tracking number shorter than 5 characters.
+- Tracking number longer than 40 characters.
+- Unknown request fields.
+- Invalid order ID.
+- Non-existing order ID.
+
+## 5. Seller API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Sellers | `{{baseUrl}}/sellers` |
+| GET | Get Seller By ID | `{{baseUrl}}/sellers/{{sellerId}}` |
+| POST | Create Seller | `{{baseUrl}}/sellers` |
+| PUT | Update Seller | `{{baseUrl}}/sellers/{{sellerId}}` |
+
+### Example Create Seller Request
+
+```json
+{
+  "seller_code": "SELL-006",
+  "name": "Example Seller",
+  "contact_email": "seller@example.com",
+  "city": "Bengaluru",
+  "pickup_pincode": "560001",
+  "is_active": true
+}
+```
+
+## 6. Carrier API Testing
+
+| Method | Request | URL |
+|---|---|---|
+| GET | Get All Carriers | `{{baseUrl}}/carriers` |
+| GET | Get Carrier By ID | `{{baseUrl}}/carriers/{{carrierId}}` |
+| POST | Create Carrier | `{{baseUrl}}/carriers` |
+| PUT | Update Carrier | `{{baseUrl}}/carriers/{{carrierId}}` |
+
+### Example Create Carrier Request
+
+```json
+{
+  "carrier_code": "TEST-CARRIER",
+  "name": "Test Carrier",
+  "tracking_url_template": "https://example.com/track/{trackingNumber}",
+  "is_active": true
+}
+```
+
+## 7. Negative Testing
+
+The following scenarios should also be verified:
+
+| Module | Test Scenario |
+|---|---|
+| Orders | Missing required fields |
+| Orders | Invalid order ID |
+| Orders | Non-existing order |
+| Orders | Invalid status |
+| Orders | Invalid pagination values |
+| Shipments | Missing tracking number |
+| Shipments | Invalid tracking number length |
+| Shipments | Unknown request fields |
+| Shipments | Duplicate idempotency key |
+| Sellers | Missing required fields |
+| Sellers | Invalid seller ID |
+| Carriers | Missing required fields |
+| Carriers | Invalid tracking URL |
+| Carriers | Invalid carrier ID |
+
+## 8. Database Verification
+
+After performing API requests, verify that the records are stored correctly.
+
+### MongoDB
+
+```bash
+docker compose exec mongodb mongosh
+```
+
+Select the database and inspect its collections:
+
+```javascript
+use shiphub
+show collections
+```
+
+### PostgreSQL
+
+```bash
+docker compose exec postgres psql -U shiphub -d shiphub
+```
+
+Verify seller records:
+
+```sql
+SELECT * FROM sellers;
+```
+
+Verify carrier records:
+
+```sql
+SELECT * FROM carriers;
+```
+
+Verify seller-carrier relationships:
+
+```sql
+SELECT * FROM seller_carriers;
+```
+
 Exit PostgreSQL:
 
 ```sql
