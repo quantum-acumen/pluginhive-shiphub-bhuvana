@@ -86,28 +86,8 @@ Verify:
 - Empty pages are handled properly.
 - Invalid pagination values are rejected.
 
-## 4. Shipment API and Idempotency Testing
+## 4.  Idempotency Testing
 
-| Method | Request | URL |
-|---|---|---|
-| POST | Create Shipment | `{{baseUrl}}/orders/{{orderId}}/shipments` |
-
-Add these headers:
-
-| Key | Value |
-|---|---|
-| Content-Type | application/json |
-| Idempotency-Key | shipment-test-001 |
-
-Example request body:
-
-```json
-{
-  "trackingNumber": "TRACK123456"
-}
-```
-
-### Idempotency Test Cases
 
 | Test | Action | Expected Result |
 |---|---|---|
