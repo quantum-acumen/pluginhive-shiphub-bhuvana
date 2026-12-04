@@ -1,6 +1,8 @@
 services:
   mongodb:
     image: mongo:7.0
+    ports:
+    - "27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -9,15 +11,18 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
+    
   postgres:
     image: postgres:16-alpine
+    ports:
+      - "5433:5432"
     environment:
       POSTGRES_DB: shiphub
       POSTGRES_USER: shiphub
       POSTGRES_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U shiphub -d shiphub"]
       interval: 10s

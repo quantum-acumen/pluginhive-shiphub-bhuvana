@@ -197,6 +197,42 @@ Named Docker volumes are used to preserve database data across container restart
 
 ---
 
+---
+### PostgreSQL Schema Initialization
+
+The PostgreSQL database schema is automatically initialized when the PostgreSQL container starts with a new, empty database volume.
+
+Docker Compose mounts the schema file:
+
+```yaml
+volumes:
+  - postgres_data:/var/lib/postgresql/data
+  - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+```
+
+During the first initialization, PostgreSQL executes `01-schema.sql` and creates the required tables:
+
+- `sellers`
+- `carriers`
+- `seller_carriers`
+
+The schema file also contains sample data and SQL queries.
+
+**Important:** PostgreSQL initialization scripts run only when the database data directory is empty. If the database volume already exists, the initialization script will not run again automatically.
+
+To initialize the database from scratch (this deletes existing PostgreSQL volume data), run:
+
+```bash
+docker compose down -v
+docker compose up --build
+```
+
+To preserve existing database data, simply use:
+
+```bash
+docker compose up --build -d
+```
+
 ## Running the Frontend
 
 Open another terminal:
@@ -418,7 +454,6 @@ Supported order statuses:
 | PUT | `/carriers/:id` | Update carrier |
 | DELETE | `/carriers/:id` | Delete carrier |
 
----
 
 ## Database Schema
 
@@ -465,7 +500,7 @@ Run the Jest test suite:
 npm test -- --runInBand
 ```
 
-The tests cover order API functionality and pagination, along with the other configured test cases.
+The tests cover order creation, retrieval, pagination, filtering, idempotency, seller API operations, and carrier API operations using MongoDB and PostgreSQL test databases.
 
 ---
 

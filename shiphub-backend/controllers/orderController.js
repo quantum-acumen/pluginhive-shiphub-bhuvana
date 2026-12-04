@@ -62,7 +62,6 @@ export const createOrderController = async (req, res, next) => {
         next(error);
     }
 };
-
 export const getAllOrdersController = async (req, res, next) => {
     try {
         const { status } = req.query;
@@ -152,7 +151,7 @@ export const getOrderByIdController = async (req, res, next) => {
     try {
         const { id } = req.params;
 
-        if (!/^ORD-\d+$/.test(id)) {
+        if (!/^ORD-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order ID "

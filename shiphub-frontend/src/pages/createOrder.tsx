@@ -9,7 +9,9 @@ function CreateOrder() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
-
+    const [idempotencyKey, setIdempotencyKey] = useState(
+        () => crypto.randomUUID()
+    );
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
@@ -24,7 +26,7 @@ function CreateOrder() {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        "Idempotency-Key": crypto.randomUUID()
+                        "Idempotency-Key": idempotencyKey
                     },
                     body: JSON.stringify({
                         customer: customer.trim(),

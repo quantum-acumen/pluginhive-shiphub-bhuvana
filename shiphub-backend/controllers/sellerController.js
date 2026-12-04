@@ -14,16 +14,16 @@ export const createSellerController = async (req, res, next) => {
             city,
             pickup_pincode,
             is_active
-        } = req.body;
+        } = req.body || {};
 
-        if (!seller_code || seller_code.trim().length < 2) {
+        if (typeof seller_code !== "string" || seller_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid seller code is required"
             });
         }
 
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid seller name is required"
@@ -32,7 +32,7 @@ export const createSellerController = async (req, res, next) => {
 
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-        if (!contact_email || !emailRegex.test(contact_email)) {
+        if (typeof contact_email !== "string" || !emailRegex.test(contact_email.trim())) {
             return res.status(400).json({
                 success: false,
                 message: "Valid contact email is required"
@@ -122,16 +122,15 @@ export const updateSellerController = async (req, res, next) => {
             city,
             pickup_pincode,
             is_active
-        } = req.body;
-
-        if (!seller_code || seller_code.trim().length < 2) {
+        } = req.body || {};
+        if (typeof seller_code !== "string" || seller_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid seller code is required"
             });
         }
 
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid seller name is required"
@@ -140,7 +139,7 @@ export const updateSellerController = async (req, res, next) => {
 
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-        if (!contact_email || !emailRegex.test(contact_email)) {
+        if (typeof contact_email !== "string" || !emailRegex.test(contact_email.trim())) {
             return res.status(400).json({
                 success: false,
                 message: "Valid contact email is required"
@@ -158,8 +157,8 @@ export const updateSellerController = async (req, res, next) => {
             seller_code: seller_code.trim(),
             name: name.trim(),
             contact_email: contact_email.trim(),
-            city: city?.trim() || "Unknown",
-            pickup_pincode: pickup_pincode || "560001",
+            city: typeof city === "string" ? city.trim() || "Unknown" : "Unknown",
+            pickup_pincode: typeof pickup_pincode === "string" ? pickup_pincode : "560001",
             is_active: is_active ?? true
         });
 

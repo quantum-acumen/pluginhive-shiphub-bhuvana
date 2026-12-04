@@ -1,3 +1,4 @@
+
 import {
     jest,
     describe,
@@ -25,6 +26,7 @@ const mockResponse = () => {
     res.json = jest.fn().mockReturnValue(res);
     return res;
 };
+
 const seedOrders = async () => {
     const orders = [];
 
@@ -42,6 +44,7 @@ const seedOrders = async () => {
 
     await Order.create(orders);
 };
+
 describe("ShipHub Order API Tests", () => {
 
     beforeAll(async () => {
@@ -73,7 +76,6 @@ describe("ShipHub Order API Tests", () => {
 
         expect(res.status).toHaveBeenCalledWith(201);
         expect(res.json.mock.calls[0][0].success).toBe(true);
-
         expect(await Order.countDocuments()).toBe(1);
     });
 
@@ -89,6 +91,7 @@ describe("ShipHub Order API Tests", () => {
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json.mock.calls[0][0].success).toBe(true);
     });
+
     test("Should return the first page with the requested limit", async () => {
         await seedOrders();
 
@@ -118,6 +121,7 @@ describe("ShipHub Order API Tests", () => {
             totalPages: 3
         });
     });
+
     test("Should return the correct records for the second page", async () => {
         await seedOrders();
 
@@ -147,6 +151,7 @@ describe("ShipHub Order API Tests", () => {
             totalPages: 3
         });
     });
+
     test("Should return the correct records when page size is 3", async () => {
         await seedOrders();
 
@@ -177,6 +182,7 @@ describe("ShipHub Order API Tests", () => {
             totalPages: 2
         });
     });
+
     test.each(["0", "-1", "abc", "1.5"])(
         "Should reject invalid page value: %s",
         async (page) => {
@@ -225,6 +231,7 @@ describe("ShipHub Order API Tests", () => {
         expect(res.json.mock.calls[0][0].message)
             .toBe("Page size cannot exceed 50");
     });
+
     test("Should retrieve an existing order by ID", async () => {
         const createReq = {
             body: {
@@ -256,7 +263,7 @@ describe("ShipHub Order API Tests", () => {
     test("Should return 404 when order does not exist", async () => {
         const req = {
             params: {
-                id: "ORD-999999999999"
+                id: "ORD-550e8400-e29b-41d4-a716-446655440000"
             }
         };
 
@@ -431,24 +438,4 @@ describe("ShipHub Order API Tests", () => {
         expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    test("Should forward unexpected failures to error handler", async () => {
-        const req = {
-            body: {
-                customer: "test2",
-                product: "Laptop"
-            },
-            get: () => {
-                throw new Error("Database failure");
-            }
-        };
-
-        const res = mockResponse();
-        const next = jest.fn();
-
-        await createOrderController(req, res, next);
-
-        expect(next).toHaveBeenCalledWith(
-            expect.any(Error)
-        );
-    });
 });

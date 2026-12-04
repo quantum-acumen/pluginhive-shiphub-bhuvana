@@ -12,20 +12,23 @@ export const createCarrierController = async (req, res, next) => {
             name,
             tracking_url_template,
             is_active
-        } = req.body;
-        if (!carrier_code || carrier_code.trim().length < 2) {
+        } = req.body || {};
+        if (typeof carrier_code !== "string" || carrier_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier code is required"
             });
         }
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier name is required"
             });
         }
-        if (!tracking_url_template || !tracking_url_template.startsWith("https://")) {
+        if (
+            typeof tracking_url_template !== "string" ||
+            !tracking_url_template.trim().startsWith("https://")
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Valid HTTPS tracking URL template is required"
@@ -46,8 +49,6 @@ export const createCarrierController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get all carriers
 export const getAllCarriersController = async (req, res, next) => {
     try {
         const carriers = await getAllCarriers();
@@ -105,23 +106,26 @@ export const updateCarrierController = async (req, res, next) => {
             name,
             tracking_url_template,
             is_active
-        } = req.body;
+        } = req.body || {};
 
-        if (!carrier_code || carrier_code.trim().length < 2) {
+        if (typeof carrier_code !== "string" || carrier_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier code is required"
             });
         }
 
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier name is required"
             });
         }
 
-        if (!tracking_url_template || !tracking_url_template.startsWith("https://")) {
+        if (
+            typeof tracking_url_template !== "string" ||
+            !tracking_url_template.trim().startsWith("https://")
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Valid HTTPS tracking URL template is required"
