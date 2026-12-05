@@ -1,4 +1,5 @@
 import Order from "../models/order.js";
+import { randomUUID } from "node:crypto";
 export const createOrder = async (customer, product, idempotencyKey) => {
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
@@ -17,18 +18,43 @@ export const createOrder = async (customer, product, idempotencyKey) => {
         };
     }
     const newOrder = new Order({
-        id: `ORD-${Date.now()}`,
+        id: `ORD-${randomUUID()}`,
         customer: normalizedCustomer,
         product: normalizedProduct,
         status: "PENDING",
         idempotencyKey
     });
-    const savedOrder = await newOrder.save();
+    try {
+        const savedOrder = await newOrder.save();
 
-    return {
-        order: savedOrder,
-        duplicate: false
-    };
+        return {
+            order: savedOrder,
+            duplicate: false
+        };
+
+    } catch (error) {
+        if (error.code !== 11000) {
+            throw error;
+        }
+
+        const existingOrder = await Order.findOne({ idempotencyKey });
+
+        if (!existingOrder) {
+            throw error;
+        }
+
+        if (
+            existingOrder.customer !== normalizedCustomer ||
+            existingOrder.product !== normalizedProduct
+        ) {
+            return { conflict: true };
+        }
+
+        return {
+            order: existingOrder,
+            duplicate: true
+        };
+    }
 };
 export const getAllOrders = async (status, page, limit) => {
     const filter = {};

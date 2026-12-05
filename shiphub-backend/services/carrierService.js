@@ -1,6 +1,4 @@
 import postgresPool from "../config/postgres.js";
-
-// Create carrier
 export const createCarrier = async (carrier) => {
     const {
         carrier_code,
@@ -19,8 +17,6 @@ export const createCarrier = async (carrier) => {
 
     return result.rows[0];
 };
-
-// Get all carriers
 export const getAllCarriers = async () => {
     const result = await postgresPool.query(
         "SELECT * FROM carriers ORDER BY id"
@@ -28,8 +24,6 @@ export const getAllCarriers = async () => {
 
     return result.rows;
 };
-
-// Get carrier by ID
 export const getCarrierById = async (id) => {
     const result = await postgresPool.query(
         "SELECT * FROM carriers WHERE id = $1",
@@ -38,8 +32,6 @@ export const getCarrierById = async (id) => {
 
     return result.rows[0];
 };
-
-// Update carrier
 export const updateCarrier = async (carrierId, carrier) => {
     const {
         carrier_code,
@@ -61,8 +53,6 @@ export const updateCarrier = async (carrierId, carrier) => {
 
     return result.rows[0];
 };
-
-// Delete carrier
 export const deleteCarrier = async (id) => {
     const result = await postgresPool.query(
         "DELETE FROM carriers WHERE id = $1 RETURNING *",

@@ -5,8 +5,6 @@ import {
     updateCarrier,
     deleteCarrier
 } from "../services/carrierService.js";
-
-// Create carrier
 export const createCarrierController = async (req, res, next) => {
     try {
         const {
@@ -14,29 +12,28 @@ export const createCarrierController = async (req, res, next) => {
             name,
             tracking_url_template,
             is_active
-        } = req.body;
-
-        if (!carrier_code || carrier_code.trim().length < 2) {
+        } = req.body || {};
+        if (typeof carrier_code !== "string" || carrier_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier code is required"
             });
         }
-
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier name is required"
             });
         }
-
-        if (!tracking_url_template || !tracking_url_template.startsWith("https://")) {
+        if (
+            typeof tracking_url_template !== "string" ||
+            !tracking_url_template.trim().startsWith("https://")
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Valid HTTPS tracking URL template is required"
             });
         }
-
         const carrier = await createCarrier({
             carrier_code: carrier_code.trim(),
             name: name.trim(),
@@ -52,8 +49,6 @@ export const createCarrierController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get all carriers
 export const getAllCarriersController = async (req, res, next) => {
     try {
         const carriers = await getAllCarriers();
@@ -67,8 +62,6 @@ export const getAllCarriersController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get carrier by ID
 export const getCarrierByIdController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
@@ -97,8 +90,6 @@ export const getCarrierByIdController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Update carrier
 export const updateCarrierController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
@@ -115,23 +106,26 @@ export const updateCarrierController = async (req, res, next) => {
             name,
             tracking_url_template,
             is_active
-        } = req.body;
+        } = req.body || {};
 
-        if (!carrier_code || carrier_code.trim().length < 2) {
+        if (typeof carrier_code !== "string" || carrier_code.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier code is required"
             });
         }
 
-        if (!name || name.trim().length < 2) {
+        if (typeof name !== "string" || name.trim().length < 2) {
             return res.status(400).json({
                 success: false,
                 message: "Valid carrier name is required"
             });
         }
 
-        if (!tracking_url_template || !tracking_url_template.startsWith("https://")) {
+        if (
+            typeof tracking_url_template !== "string" ||
+            !tracking_url_template.trim().startsWith("https://")
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Valid HTTPS tracking URL template is required"
@@ -160,8 +154,6 @@ export const updateCarrierController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Delete carrier
 export const deleteCarrierController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);

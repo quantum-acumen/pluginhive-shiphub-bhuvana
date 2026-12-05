@@ -31,6 +31,12 @@ app.use((err, req, res, next) => {
     if (res.headersSent) {
         return next(err);
     }
+    if (err.type === "entity.parse.failed") {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid JSON format"
+        });
+    }
     if (err.name === "ValidationError") {
         return res.status(400).json({
             success: false,
@@ -74,7 +80,7 @@ app.use((err, req, res, next) => {
     });
 });
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const startServer = async () => {
     await connectDB();
     await connectPostgres();

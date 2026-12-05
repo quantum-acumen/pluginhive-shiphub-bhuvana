@@ -1,16 +1,12 @@
 import pg from "pg";
 import dotenv from "dotenv";
 import { readFileSync } from "node:fs";
-
 dotenv.config();
-
 const { Pool } = pg;
-
 const password = process.env.PG_PASSWORD ||
     (process.env.PG_PASSWORD_FILE
         ? readFileSync(process.env.PG_PASSWORD_FILE, "utf8").trim()
         : undefined);
-
 const postgresPool = new Pool({
     host: process.env.PG_HOST,
     port: Number(process.env.PG_PORT),
@@ -18,7 +14,6 @@ const postgresPool = new Pool({
     user: process.env.PG_USER,
     password
 });
-
 export const connectPostgres = async () => {
     try {
         const client = await postgresPool.connect();
@@ -29,5 +24,4 @@ export const connectPostgres = async () => {
         throw error;
     }
 };
-
 export default postgresPool;
