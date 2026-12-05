@@ -40,19 +40,24 @@ function Sellers() {
     const [form, setForm] = useState<SellerForm>(emptyForm);
     const [saving, setSaving] = useState(false);
 
+    const getSellers = async (): Promise<Seller[]> => {
+        const response = await fetch(`${API_URL}/sellers`);
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Failed to fetch sellers");
+        }
+
+        return result.data;
+    };
+
     const fetchSellers = async () => {
         try {
             setLoading(true);
             setError("");
 
-            const response = await fetch(`${API_URL}/sellers`);
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to fetch sellers");
-            }
-
-            setSellers(result.data);
+            const data = await getSellers();
+            setSellers(data);
         } catch (err) {
             setError(
                 err instanceof Error ? err.message : "Something went wrong"
@@ -62,10 +67,34 @@ function Sellers() {
         }
     };
 
-    useEffect(() => {
-        fetchSellers();
-    }, []);
+   useEffect(() => {
+        let cancelled = false;
 
+        getSellers()
+            .then((data) => {
+                if (!cancelled) {
+                    setSellers(data);
+                }
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Something went wrong"
+                    );
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
     const openAddForm = () => {
         setEditingId(null);
         setForm(emptyForm);

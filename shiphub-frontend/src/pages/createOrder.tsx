@@ -9,9 +9,7 @@ function CreateOrder() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
-    const [idempotencyKey, setIdempotencyKey] = useState(
-        () => crypto.randomUUID()
-    );
+    const [idempotencyKey] = useState(() => crypto.randomUUID());
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
@@ -36,7 +34,6 @@ function CreateOrder() {
             );
 
             const result = await response.json();
-
             if (!response.ok) {
                 throw new Error(result.message || "Failed to create order");
             }

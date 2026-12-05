@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-
 interface Carrier {
     id: number;
     carrier_code: string;
@@ -32,21 +31,27 @@ function Carriers() {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
 
+    const getCarriers = async (): Promise<Carrier[]> => {
+        const response = await fetch(
+            `${import.meta.env.VITE_API_URL}/carriers`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Failed to fetch carriers");
+        }
+
+        return result.data;
+    };
+
     const fetchCarriers = async () => {
         try {
             setLoading(true);
             setError("");
 
-            const response = await fetch(
-                `${import.meta.env.VITE_API_URL}/carriers`
-            );
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to fetch carriers");
-            }
-
-            setCarriers(result.data);
+            const data = await getCarriers();
+            setCarriers(data);
         } catch (err) {
             setError(
                 err instanceof Error ? err.message : "Something went wrong"
@@ -57,7 +62,32 @@ function Carriers() {
     };
 
     useEffect(() => {
-        fetchCarriers();
+        let cancelled = false;
+
+        getCarriers()
+            .then((data) => {
+                if (!cancelled) {
+                    setCarriers(data);
+                }
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Something went wrong"
+                    );
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const handleChange = (

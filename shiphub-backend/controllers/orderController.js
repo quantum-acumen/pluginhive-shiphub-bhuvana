@@ -151,7 +151,7 @@ export const getOrderByIdController = async (req, res, next) => {
     try {
         const { id } = req.params;
 
-        if (!/^ORD-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        if (!/^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order ID "

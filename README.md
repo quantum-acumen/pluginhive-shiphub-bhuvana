@@ -264,9 +264,13 @@ npm run dev
 
 Make sure the backend and databases are running before using the frontend.
 
----
-
 ### 1. Orders API
+
+**Base URL:**
+
+```text
+http://localhost:3000
+```
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -274,23 +278,123 @@ Make sure the backend and databases are running before using the frontend.
 | GET | `/orders` | Get all orders |
 | GET | `/orders/:id` | Get an order by ID |
 
-Order creation requires an `Idempotency-Key` header.
+#### Create an Order
 
-Example:
+**Endpoint:** `POST http://localhost:3000/orders`
+
+The request requires an `Idempotency-Key` header to prevent duplicate order creation.
+
+**Request headers:**
 
 ```http
-POST /orders
 Content-Type: application/json
 Idempotency-Key: unique-request-key
 ```
 
-The request body must contain the required fields accepted by the order API.
+**Request body:**
 
-**Idempotency behavior:**
-- A new key allows a new order to be created.
-- Reusing the same key with the same request returns the existing order.
-- Reusing the same key with different request data returns a conflict response.
-- Concurrent requests with the same key are handled by checking for the existing order.
+```json
+{
+  "customer": "John Smith",
+  "product": "Laptop"
+}
+```
+
+**Example using curl:**
+
+```bash
+curl -X POST http://localhost:3000/orders \
+-H "Content-Type: application/json" \
+-H "Idempotency-Key: unique-request-key" \
+-d '{"customer":"John Smith","product":"Laptop"}'
+```
+
+#### Response Examples
+
+**1. 201 Created – New order created successfully**
+
+```json
+{
+  "success": true,
+  "message": "Order created successfully",
+  "data": {
+    "orderId": "ORD-generated-uuid",
+    "customer": "John Smith",
+    "product": "Laptop",
+    "status": "PENDING"
+  }
+}
+```
+
+**2. 200 OK – Duplicate request with the same key and same data**
+
+The existing order is returned instead of creating another order.
+
+```json
+{
+  "success": true,
+  "message": "Duplicate request. Existing order returned.",
+  "data": {
+    "orderId": "ORD-generated-uuid",
+    "customer": "John Smith",
+    "product": "Laptop",
+    "status": "PENDING"
+  }
+}
+```
+
+**3. 409 Conflict – Same key used with different request data**
+
+```json
+{
+  "success": false,
+  "message": "Idempotency key already used with different request data"
+}
+```
+
+**4. 400 Bad Request – Validation errors**
+
+Missing customer:
+
+```json
+{
+  "success": false,
+  "message": "Customer name is required"
+}
+```
+
+Missing product:
+
+```json
+{
+  "success": false,
+  "message": "Product name is required"
+}
+```
+
+Missing idempotency key:
+
+```json
+{
+  "success": false,
+  "message": "Idempotency-Key header is required"
+}
+```
+
+Idempotency key exceeding 100 characters:
+
+```json
+{
+  "success": false,
+  "message": "Idempotency-Key cannot exceed 100 characters"
+}
+```
+
+#### Get All Orders
+
+**Endpoint:** `GET http://localhost:3000/orders`
+
+Returns the list of orders.
 
 **Order filtering example:**
 
@@ -303,6 +407,31 @@ GET /orders?status=PENDING
 ```text
 GET /orders?page=1&limit=10
 ```
+
+#### Get an Order by ID
+
+**Endpoint:**
+
+```text
+GET http://localhost:3000/orders/:id
+```
+
+Example:
+
+```text
+GET http://localhost:3000/orders/ORD-generated-uuid
+```
+
+Returns the requested order if it exists.
+
+**404 Not Found:** Returned when the requested order does not exist.
+
+#### Idempotency Behavior
+
+- A new idempotency key allows a new order to be created.
+- Reusing the same key with the same request data returns the existing order.
+- Reusing the same key with different request data returns `409 Conflict`.
+- Idempotency prevents duplicate orders when clients retry requests after network failures.
 
 ### 2. Sellers API
 
@@ -466,13 +595,52 @@ Exit PostgreSQL:
 
 ## Testing
 
+The backend uses Jest for automated API and database integration tests.
+
+### 1. Start the test environment
+
 Navigate to the backend folder:
 
 ```bash
 cd shiphub-backend
 ```
 
-Run the Jest test suite:
+Start the backend and databases using the test Docker Compose override:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.test.yaml up -d
+```
+
+Check that the containers are running and the databases are healthy:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.test.yaml ps
+```
+
+The test configuration exposes database ports only on localhost:
+
+- MongoDB: `127.0.0.1:27017`
+- PostgreSQL: `127.0.0.1:5433`
+
+### 2. Prepare the PostgreSQL test database
+
+Create the test database once:
+
+```bash
+docker compose exec postgres psql -U shiphub -d postgres -c "CREATE DATABASE shiphub_test;"
+```
+
+Initialize its tables and sample data:
+
+```bash
+docker compose exec -T postgres psql -U shiphub -d shiphub_test < database/schema.sql
+```
+
+The PostgreSQL tests use `shiphub_test`, keeping test data separate from the main `shiphub` database.
+
+### 3. Run the test suite
+
+Run all backend tests:
 
 ```bash
 npm test -- --runInBand
@@ -484,6 +652,8 @@ To check for open handles:
 npm test -- --runInBand --detectOpenHandles
 ```
 
+### 4. Test coverage
+
 The tests cover:
 
 - Order creation and retrieval.
@@ -494,9 +664,10 @@ The tests cover:
 - Request validation and error handling.
 - MongoDB and PostgreSQL database integration.
 
-The seller and carrier tests use a PostgreSQL test database, while order tests use MongoDB.
+Order tests use the MongoDB test database `shiphub_test`. Seller and carrier tests use the PostgreSQL test database `shiphub_test`.
 
----
+**Note:** Start the test environment and prepare the PostgreSQL test database before running the tests. The test database setup commands need to be performed only during initial setup.
+
 
 ## Frontend Production Build
 
