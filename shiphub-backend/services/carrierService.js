@@ -61,3 +61,29 @@ export const deleteCarrier = async (id) => {
 
     return result.rows[0];
 };
+
+export const getAvailableCarrierCodesForSeller = async (sellerId) => {
+    const result = await postgresPool.query(
+        `SELECT c.carrier_code
+         FROM carriers c
+         WHERE c.is_active = TRUE
+           AND (
+               NOT EXISTS (
+                   SELECT 1
+                   FROM seller_carriers sc
+                   WHERE sc.seller_id = $1
+               )
+               OR EXISTS (
+                   SELECT 1
+                   FROM seller_carriers sc
+                   WHERE sc.seller_id = $1
+                     AND sc.carrier_id = c.id
+                     AND sc.is_enabled = TRUE
+               )
+           )
+         ORDER BY c.id`,
+        [sellerId]
+    );
+
+    return result.rows.map((row) => row.carrier_code);
+};

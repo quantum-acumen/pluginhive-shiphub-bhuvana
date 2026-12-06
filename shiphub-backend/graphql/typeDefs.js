@@ -1,3 +1,4 @@
+
 import { parse } from "graphql";
 
 export const typeDefs = parse(`
@@ -17,6 +18,47 @@ export const typeDefs = parse(`
         country: String
     }
 
+    input ShippingAddressInput {
+        street: String
+        city: String
+        state: String
+        postalCode: String
+        country: String
+    }
+
+    type PackageDetails {
+        weightKg: Float!
+        lengthCm: Float!
+        widthCm: Float!
+        heightCm: Float!
+    }
+
+    input PackageDetailsInput {
+        weightKg: Float!
+        lengthCm: Float!
+        widthCm: Float!
+        heightCm: Float!
+    }
+
+    type ShippingRate {
+        carrierCode: String!
+        carrierName: String!
+        serviceType: String!
+        price: Float!
+        currency: String!
+        estimatedDeliveryDays: Int!
+    }
+
+    type SelectedShippingRate {
+        carrierCode: String!
+        carrierName: String!
+        serviceType: String!
+        price: Float!
+        currency: String!
+        estimatedDeliveryDays: Int!
+        selectedAt: String
+    }
+
     type Order {
         id: ID!
         customer: String!
@@ -25,6 +67,8 @@ export const typeDefs = parse(`
         sellerId: ID
         seller: Seller
         shippingAddress: ShippingAddress
+        packageDetails: PackageDetails
+        selectedShippingRate: SelectedShippingRate
         trackingNumber: String
         carrier: String
         createdAt: String
@@ -55,14 +99,6 @@ export const typeDefs = parse(`
         name: String!
         trackingUrlTemplate: String!
         isActive: Boolean!
-    }
-
-    input ShippingAddressInput {
-        street: String
-        city: String
-        state: String
-        postalCode: String
-        country: String
     }
 
     input UpdateOrderInput {
@@ -115,6 +151,8 @@ export const typeDefs = parse(`
 
         carriers: [Carrier!]!
         carrier(id: ID!): Carrier
+
+        shippingRates(orderId: ID!): [ShippingRate!]!
     }
 
     type Mutation {
@@ -123,9 +161,17 @@ export const typeDefs = parse(`
             product: String!
             sellerId: ID!
             idempotencyKey: String!
+            shippingAddress: ShippingAddressInput!
+            packageDetails: PackageDetailsInput!
         ): Order!
 
         updateOrder(id: ID!, input: UpdateOrderInput!): Order
+
+        selectShippingRate(
+            orderId: ID!
+            carrierCode: String!
+            serviceType: String!
+        ): Order!
 
         createSeller(input: CreateSellerInput!): Seller!
         updateSeller(id: ID!, input: UpdateSellerInput!): Seller

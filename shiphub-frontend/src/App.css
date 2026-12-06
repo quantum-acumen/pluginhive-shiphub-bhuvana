@@ -638,3 +638,133 @@
         flex-direction: column;
     }
 }
+
+/* Day 12 - Shipping rate shopping */
+
+.rate-list {
+    margin-top: 25px;
+}
+
+.rate-list h2 {
+    margin-bottom: 15px;
+}
+
+.rate-card,
+.selected-rate {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 18px;
+    margin-bottom: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+}
+
+.rate-card h3,
+.selected-rate h3 {
+    color: #1e293b;
+    margin: 0 0 8px;
+    font-size: 15px;
+}
+
+.rate-card p,
+.selected-rate p {
+    color: #64748b;
+    font-size: 13px;
+    margin: 5px 0;
+}
+
+.rate-card button {
+    padding: 9px 15px;
+    border: none;
+    border-radius: 6px;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.rate-card button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.selected-rate {
+    display: block;
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.create-order-page .form-card {
+    max-width: 750px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 28px;
+}
+
+.create-order-page .form-group {
+    margin-bottom: 18px;
+}
+
+.create-order-page .form-group label {
+    display: block;
+    margin-bottom: 7px;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.create-order-page .form-group input,
+.create-order-page .form-group select {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: white;
+    font-size: 14px;
+}
+
+.create-order-page .form-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.create-order-page .submit-button {
+    padding: 11px 17px;
+    border: none;
+    border-radius: 7px;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.create-order-page .submit-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.create-order-page .cancel-button {
+    padding: 10px 15px;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    font-size: 13px;
+}
+
+@media (max-width: 600px) {
+    .rate-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .create-order-page .form-card {
+        padding: 18px;
+    }
+}

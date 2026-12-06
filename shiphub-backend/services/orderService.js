@@ -1,10 +1,12 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
+
 export const createOrder = async (
     customer,
     product,
     idempotencyKey,
-    sellerId = null
+    sellerId = null,
+    shipmentDetails = {}
 ) => {
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
@@ -21,10 +23,7 @@ export const createOrder = async (
             return { conflict: true };
         }
 
-        return {
-            order: existingOrder,
-            duplicate: true
-        };
+        return { order: existingOrder, duplicate: true };
     }
 
     const newOrder = new Order({
@@ -32,6 +31,8 @@ export const createOrder = async (
         customer: normalizedCustomer,
         product: normalizedProduct,
         sellerId: sellerId === null ? undefined : Number(sellerId),
+        shippingAddress: shipmentDetails.shippingAddress,
+        packageDetails: shipmentDetails.packageDetails,
         status: "PENDING",
         idempotencyKey
     });
@@ -39,36 +40,31 @@ export const createOrder = async (
     try {
         const savedOrder = await newOrder.save();
 
-        return {
-            order: savedOrder,
-            duplicate: false
-        };
+        return { order: savedOrder, duplicate: false };
     } catch (error) {
         if (error.code !== 11000) {
             throw error;
         }
 
-        const existingOrder = await Order.findOne({ idempotencyKey });
+        const duplicateOrder = await Order.findOne({ idempotencyKey });
 
-        if (!existingOrder) {
+        if (!duplicateOrder) {
             throw error;
         }
 
         if (
-            existingOrder.customer !== normalizedCustomer ||
-            existingOrder.product !== normalizedProduct ||
+            duplicateOrder.customer !== normalizedCustomer ||
+            duplicateOrder.product !== normalizedProduct ||
             (sellerId !== null &&
-                existingOrder.sellerId !== Number(sellerId))
+                duplicateOrder.sellerId !== Number(sellerId))
         ) {
             return { conflict: true };
         }
 
-        return {
-            order: existingOrder,
-            duplicate: true
-        };
+        return { order: duplicateOrder, duplicate: true };
     }
 };
+
 export const getAllOrders = async (status, page, limit) => {
     const filter = {};
 
@@ -112,7 +108,8 @@ export const updateOrder = async (id, updates) => {
         "product",
         "status",
         "trackingNumber",
-        "carrier"
+        "carrier",
+        "packageDetails"
     ];
 
     for (const field of allowedFields) {
@@ -127,6 +124,23 @@ export const updateOrder = async (id, updates) => {
             ...updates.shippingAddress
         };
     }
+
+    return await order.save();
+};
+
+export const saveSelectedShippingRate = async (id, rate) => {
+    const order = await Order.findOne({ id });
+
+    if (!order) {
+        return null;
+    }
+
+    order.selectedShippingRate = {
+        ...rate,
+        selectedAt: new Date()
+    };
+
+    order.carrier = rate.carrierName;
 
     return await order.save();
 };

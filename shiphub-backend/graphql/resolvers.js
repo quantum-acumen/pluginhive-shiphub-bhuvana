@@ -1,10 +1,12 @@
+
 import { GraphQLError } from "graphql";
 
 import {
     createOrder,
     getAllOrders,
     getOrderById,
-    updateOrder
+    updateOrder,
+    saveSelectedShippingRate
 } from "../services/orderService.js";
 
 import {
@@ -20,8 +22,11 @@ import {
     getAllCarriers,
     getCarrierById,
     updateCarrier,
-    deleteCarrier
+    deleteCarrier,
+    getAvailableCarrierCodesForSeller
 } from "../services/carrierService.js";
+
+import { getShippingRates } from "../services/carrierRateService.js";
 
 const validOrderId = (id) =>
     /^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id);
@@ -50,6 +55,97 @@ const parseCarrierId = (id) => {
     return carrierId;
 };
 
+const validateShipment = (order) => {
+    const address = order.shippingAddress;
+    const pkg = order.packageDetails;
+
+    if (
+        !address?.city ||
+        !address?.postalCode ||
+        !/^\d{6}$/.test(address.postalCode)
+    ) {
+        throw new GraphQLError(
+            "A delivery city and valid 6-digit postal code are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    if (
+        !pkg ||
+        !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
+            (field) =>
+                Number.isFinite(pkg[field]) && pkg[field] > 0
+        )
+    ) {
+        throw new GraphQLError(
+            "Valid package weight and dimensions are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+};
+
+const loadRatesForOrder = async (order) => {
+    if (!order) {
+        throw new GraphQLError("Order not found", {
+            extensions: { code: "NOT_FOUND" }
+        });
+    }
+
+    if (!order.sellerId) {
+        throw new GraphQLError("Order has no seller assigned", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    validateShipment(order);
+
+    const seller = await getSellerById(Number(order.sellerId));
+
+    if (!seller || !seller.is_active) {
+        throw new GraphQLError("Seller not found or inactive", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    if (!seller.city || !/^\d{6}$/.test(seller.pickup_pincode || "")) {
+        throw new GraphQLError(
+            "Seller pickup city and valid 6-digit pincode are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    const allowedCarrierCodes =
+        await getAvailableCarrierCodesForSeller(Number(order.sellerId));
+
+    try {
+        return await getShippingRates({
+            pickup: {
+                city: seller.city,
+                pincode: seller.pickup_pincode
+            },
+            delivery: {
+                city: order.shippingAddress.city,
+                pincode: order.shippingAddress.postalCode
+            },
+            package: {
+                weightKg: order.packageDetails.weightKg,
+                lengthCm: order.packageDetails.lengthCm,
+                widthCm: order.packageDetails.widthCm,
+                heightCm: order.packageDetails.heightCm
+            },
+            allowedCarrierCodes
+        });
+    } catch (error) {
+        const code = error.code === "CARRIER_TIMEOUT"
+            ? "SERVICE_UNAVAILABLE"
+            : "CARRIER_ERROR";
+
+        throw new GraphQLError(error.message, {
+            extensions: { code }
+        });
+    }
+};
+
 export const resolvers = {
     Query: {
         orders: async (_, { status, page = 1, limit = 10 }) => {
@@ -66,31 +162,34 @@ export const resolvers = {
             return await getOrderById(id);
         },
 
-        sellers: async () => {
-            return await getAllSellers();
-        },
+        sellers: async () => await getAllSellers(),
 
         seller: async (_, { id }) => {
-            const sellerId = parseSellerId(id);
-            return await getSellerById(sellerId);
+            return await getSellerById(parseSellerId(id));
         },
 
-        carriers: async () => {
-            return await getAllCarriers();
-        },
+        carriers: async () => await getAllCarriers(),
 
         carrier: async (_, { id }) => {
-            const carrierId = parseCarrierId(id);
-            return await getCarrierById(carrierId);
+            return await getCarrierById(parseCarrierId(id));
+        },
+
+        shippingRates: async (_, { orderId }) => {
+            if (!validOrderId(orderId)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const order = await getOrderById(orderId);
+
+            return await loadRatesForOrder(order);
         }
     },
 
     Order: {
         seller: async (order) => {
-            if (!order.sellerId) {
-                return null;
-            }
-
+            if (!order.sellerId) return null;
             return await getSellerById(Number(order.sellerId));
         }
     },
@@ -109,7 +208,17 @@ export const resolvers = {
     },
 
     Mutation: {
-        createOrder: async (_, { customer, product, sellerId, idempotencyKey }) => {
+        createOrder: async (
+            _,
+            {
+                customer,
+                product,
+                sellerId,
+                idempotencyKey,
+                shippingAddress,
+                packageDetails
+            }
+        ) => {
             if (!idempotencyKey || idempotencyKey.length > 100) {
                 throw new GraphQLError(
                     "A valid idempotency key is required (maximum 100 characters)",
@@ -120,17 +229,42 @@ export const resolvers = {
             const parsedSellerId = parseSellerId(sellerId);
             const seller = await getSellerById(parsedSellerId);
 
-            if (!seller) {
-                throw new GraphQLError("Seller not found", {
+            if (!seller || !seller.is_active) {
+                throw new GraphQLError("Seller not found or inactive", {
                     extensions: { code: "BAD_USER_INPUT" }
                 });
+            }
+
+            if (
+                !shippingAddress?.city ||
+                !/^\d{6}$/.test(shippingAddress.postalCode || "")
+            ) {
+                throw new GraphQLError(
+                    "A delivery city and valid 6-digit postal code are required",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            if (
+                !packageDetails ||
+                !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
+                    (field) =>
+                        Number.isFinite(packageDetails[field]) &&
+                        packageDetails[field] > 0
+                )
+            ) {
+                throw new GraphQLError(
+                    "Valid package weight and dimensions are required",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
             }
 
             const result = await createOrder(
                 customer,
                 product,
                 idempotencyKey,
-                parsedSellerId
+                parsedSellerId,
+                { shippingAddress, packageDetails }
             );
 
             if (result.conflict) {
@@ -160,17 +294,44 @@ export const resolvers = {
             return await updateOrder(id, input);
         },
 
+        selectShippingRate: async (
+            _,
+            { orderId, carrierCode, serviceType }
+        ) => {
+            if (!validOrderId(orderId)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const order = await getOrderById(orderId);
+            const rates = await loadRatesForOrder(order);
+
+            const selectedRate = rates.find(
+                (rate) =>
+                    rate.carrierCode === carrierCode &&
+                    rate.serviceType === serviceType
+            );
+
+            if (!selectedRate) {
+                throw new GraphQLError(
+                    "This carrier service is unavailable. Please compare rates again.",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            return await saveSelectedShippingRate(orderId, selectedRate);
+        },
+
         createSeller: async (_, { input }) => {
-            const seller = {
+            return await createSeller({
                 seller_code: input.sellerCode,
                 name: input.name,
                 contact_email: input.contactEmail,
                 city: input.city,
                 pickup_pincode: input.pickupPincode,
                 is_active: input.isActive
-            };
-
-            return await createSeller(seller);
+            });
         },
 
         updateSeller: async (_, { id, input }) => {
@@ -183,21 +344,18 @@ export const resolvers = {
                 });
             }
 
-            const seller = {
+            return await updateSeller(sellerId, {
                 seller_code: input.sellerCode,
                 name: input.name,
                 contact_email: input.contactEmail,
                 city: input.city,
                 pickup_pincode: input.pickupPincode,
                 is_active: input.isActive
-            };
-
-            return await updateSeller(sellerId, seller);
+            });
         },
 
         deleteSeller: async (_, { id }) => {
-            const sellerId = parseSellerId(id);
-            const deletedSeller = await deleteSeller(sellerId);
+            const deletedSeller = await deleteSeller(parseSellerId(id));
 
             if (!deletedSeller) {
                 throw new GraphQLError("Seller not found", {
@@ -209,14 +367,12 @@ export const resolvers = {
         },
 
         createCarrier: async (_, { input }) => {
-            const carrier = {
+            return await createCarrier({
                 carrier_code: input.carrierCode,
                 name: input.name,
                 tracking_url_template: input.trackingUrlTemplate,
                 is_active: input.isActive ?? true
-            };
-
-            return await createCarrier(carrier);
+            });
         },
 
         updateCarrier: async (_, { id, input }) => {
@@ -229,19 +385,16 @@ export const resolvers = {
                 });
             }
 
-            const carrier = {
+            return await updateCarrier(carrierId, {
                 carrier_code: input.carrierCode,
                 name: input.name,
                 tracking_url_template: input.trackingUrlTemplate,
                 is_active: input.isActive
-            };
-
-            return await updateCarrier(carrierId, carrier);
+            });
         },
 
         deleteCarrier: async (_, { id }) => {
-            const carrierId = parseCarrierId(id);
-            const deletedCarrier = await deleteCarrier(carrierId);
+            const deletedCarrier = await deleteCarrier(parseCarrierId(id));
 
             if (!deletedCarrier) {
                 throw new GraphQLError("Carrier not found", {
