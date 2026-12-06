@@ -1,8 +1,8 @@
 # ShipHub – Shipping Management System
 
-ShipHub is a full-stack shipping management application that helps manage customer orders, sellers, and shipping carriers.
+ShipHub is a full-stack shipping management application that helps manage customer orders, sellers, shipping carriers, and shipment fulfilment.
 
-The application provides an interface to create and view orders, manage seller and carrier information, and maintain relationships between sellers and their available carriers.
+The application provides an interface to create and view orders, manage seller and carrier information, compare shipping rates, generate shipping labels, create manifests, and track shipment progress.
 
 ## Features
 
@@ -44,21 +44,35 @@ The application provides an interface to create and view orders, manage seller a
 - Store the selected shipping service with the corresponding order.
 - Handle unavailable services, carrier failures, and API timeouts.
 
+### 5. Shipping Label and Shipment Management – Day 13
+- Generate shipping labels using the selected shipping rate.
+- Integrate with the mock carrier API for label generation.
+- Generate tracking numbers and label references.
+- Store shipment information in MongoDB.
+- Prevent duplicate shipment and label creation for repeated requests.
+- Maintain shipment status history.
+- Validate shipment status transitions.
+- Create manifests for shipments.
+- Associate shipments with their respective manifests.
+- Update order status based on shipment progress.
+- Handle invalid shipment status transitions.
+- Preserve shipment and tracking information across backend restarts.
 
-### 5. Database Management
-- MongoDB stores order information.
+### 6. Database Management
+- MongoDB stores order, package, selected shipping rate, shipment, and manifest information.
 - PostgreSQL stores sellers, carriers, and seller-carrier relationships.
 - Primary key and foreign key constraints maintain relational integrity.
 - SQL JOIN and GROUP BY queries demonstrate relational data retrieval.
 
-### 6. Pagination and Filtering
+### 7. Pagination and Filtering
 - Display orders page by page.
 - Select the number of records per page.
 - Filter orders using their status.
 - Navigate between pages.
 
-### 7. Docker
+### 8. Docker
 - Run the backend with MongoDB and PostgreSQL using Docker Compose.
+- Run the mock carrier API as a separate service.
 - Use Docker volumes for database persistence.
 - Automatically initialize the PostgreSQL schema when using a fresh database volume.
 - Configure services using environment variables.
@@ -71,19 +85,41 @@ The application provides an interface to create and view orders, manage seller a
 |---|---|
 | Frontend | React, TypeScript, Vite |
 | Backend | Node.js, Express.js |
-| Order Database | MongoDB, Mongoose |
+| Order and Shipment Database | MongoDB, Mongoose |
 | Relational Database | PostgreSQL |
 | API Communication | REST API, GraphQL |
 | GraphQL Server | Apollo Server |
 | Testing | Jest |
 | Containerization | Docker, Docker Compose |
 | Version Control | Git, GitHub |
-| Mock Carrier Service | Node.js, Express.js, REST API |
+| Mock Carrier Service | Node.js, Express.js |
 
+---
+
+## Application Architecture
+
+```text
+                 React Frontend
+                       |
+                       v
+                GraphQL Backend
+                       |
+          +------------+------------+
+          |            |            |
+          v            v            v
+       MongoDB     PostgreSQL   Carrier Rate
+       Orders      Sellers      and Shipment
+       Shipments   Carriers     Services
+       Manifests      |            |
+                      |            v
+                      |      Mock Carrier API
+                      |            |
+                      +------------+
+```
 
 ### Carrier Integration Architecture
 
-The carrier rate-shopping feature uses a separate mock carrier service.
+The carrier integration uses a separate mock carrier service.
 
 ```text
              React Frontend
@@ -113,43 +149,68 @@ The carrier rate-shopping feature uses a separate mock carrier service.
 
 **Responsibilities:**
 
-- **Frontend:** Allows sellers to create shipment orders, compare rates, and select a shipping service.
-- **GraphQL Backend:** Handles rate-shopping queries and carrier selection.
-- **Carrier Rate Service:** Communicates with the external carrier API and handles timeouts and errors.
-- **Mock Carrier API:** Generates shipping rates based on shipment details and provides simulated carrier responses.
-- **MongoDB:** Stores order details, package information, delivery address, and selected shipping service.
+- **Frontend:** Allows sellers to create shipment orders, compare rates, select a shipping service, and view shipment information.
+- **GraphQL Backend:** Handles order, seller, carrier, rate-shopping, label-generation, and shipment-management operations.
+- **Carrier Rate Service:** Communicates with the mock carrier API and handles timeouts and errors.
+- **Shipment Service:** Handles label generation, shipment creation, manifest creation, status transitions, and shipment persistence.
+- **Mock Carrier API:** Generates shipping rates and simulates carrier responses.
+- **MongoDB:** Stores order details, package information, delivery address, selected shipping service, shipment details, and manifest references.
 - **PostgreSQL:** Stores seller information, carrier information, and seller-carrier relationships.
 
-### Database Responsibilities
+---
 
-**MongoDB**
+## Database Responsibilities
+
+### MongoDB
 - Stores order information.
+- Stores delivery address and package details.
+- Stores selected shipping service information.
+- Stores shipment records.
+- Stores tracking numbers and label references.
+- Stores shipment status history.
+- Stores manifest information and shipment associations.
 - Uses Mongoose schemas.
-- Supports order creation, retrieval, and updates.
+- Supports order and shipment creation, retrieval, and updates.
 - Uses a unique idempotency key to prevent duplicate order creation.
 
-**PostgreSQL**
+### PostgreSQL
 - Stores seller information.
 - Stores carrier information.
 - Stores seller-carrier relationships.
 - Uses primary keys and foreign keys.
 - Supports SQL JOIN and GROUP BY queries.
 
-### API Responsibilities
+### Database Mapping
 
-**REST API**
+| Resource | Database |
+|---|---|
+| Orders | MongoDB |
+| Shipments | MongoDB |
+| Manifests | MongoDB |
+| Sellers | PostgreSQL |
+| Carriers | PostgreSQL |
+| Seller-carrier relationships | PostgreSQL |
+
+---
+
+## API Responsibilities
+
+### REST API
 - Provides endpoints for orders, sellers, and carriers.
 - Handles HTTP requests through Express controllers.
 - Uses service functions to perform business operations.
 
-**GraphQL API**
+### GraphQL API
 - Provides a single `/graphql` endpoint.
 - Uses Apollo Server to process GraphQL queries and mutations.
 - Uses resolvers to connect GraphQL operations to existing service functions.
-- Retrieves orders from MongoDB and sellers from PostgreSQL.
+- Retrieves orders from MongoDB and sellers and carriers from PostgreSQL.
 - Allows clients to request only the fields they need.
+- Supports carrier rate shopping and shipment fulfilment operations.
 
-Both REST and GraphQL share the same underlying services and database records.
+Both REST and GraphQL share the same underlying services and database records where applicable.
+
+---
 
 ## Prerequisites
 
@@ -206,17 +267,18 @@ Navigate to the backend folder:
 cd shiphub-backend
 ```
 
-Build and start the backend and database services:
+Build and start the application:
 
 ```bash
 docker compose up --build -d
 ```
 
-Docker Compose starts the configured services:
+Docker Compose starts the following four services:
 
 - Backend API
 - MongoDB
 - PostgreSQL
+- Mock Carrier API
 
 Check running containers:
 
@@ -229,6 +291,13 @@ View application logs:
 ```bash
 docker compose logs -f
 ```
+
+View backend logs:
+
+```bash
+docker compose logs backend --tail=50
+```
+
 To stop the services:
 
 ```bash
@@ -237,7 +306,7 @@ docker compose down
 
 Named Docker volumes are used to preserve database data across container restarts.
 
-**Note:** Do not use `docker compose down -v` when you want to preserve database data.
+**Important:** Do not use `docker compose down -v` when you want to preserve database data. The `-v` option removes named volumes and can permanently delete stored database records.
 
 ---
 
@@ -300,16 +369,19 @@ Start the development server:
 npm run dev
 ```
 
-
 Make sure the backend and databases are running before using the frontend.
 
-### 1. Orders API
+---
+
+# REST API Documentation
 
 **Base URL:**
 
 ```text
 http://localhost:3000
 ```
+
+## 1. Orders API
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -318,7 +390,7 @@ http://localhost:3000
 | GET | `/orders/:id` | Get an order by ID |
 | PATCH | `/orders/:id` | Update an existing order |
 
-#### Create an Order
+### Create an Order
 
 **Endpoint:** `POST http://localhost:3000/orders`
 
@@ -349,7 +421,7 @@ curl -X POST http://localhost:3000/orders \
 -d '{"customer":"John Smith","product":"Laptop"}'
 ```
 
-#### Response Examples
+### Response Examples
 
 **1. 201 Created – New order created successfully**
 
@@ -430,25 +502,25 @@ Idempotency key exceeding 100 characters:
 }
 ```
 
-#### Get All Orders
+### Get All Orders
 
 **Endpoint:** `GET http://localhost:3000/orders`
 
 Returns the list of orders.
 
-**Order filtering example:**
+Order filtering example:
 
 ```text
 GET /orders?status=PENDING
 ```
 
-**Pagination example:**
+Pagination example:
 
 ```text
 GET /orders?page=1&limit=10
 ```
 
-#### Get an Order by ID
+### Get an Order by ID
 
 **Endpoint:**
 
@@ -466,7 +538,7 @@ Returns the requested order if it exists.
 
 **404 Not Found:** Returned when the requested order does not exist.
 
-#### Update an Order
+### Update an Order
 
 **Endpoint:** `PATCH http://localhost:3000/orders/:id`
 
@@ -480,14 +552,14 @@ curl -X PATCH http://localhost:3000/orders/ORD-generated-uuid \
 
 Updates the specified order if it exists.
 
-#### Idempotency Behavior
+### Idempotency Behavior
 
 - A new idempotency key allows a new order to be created.
 - Reusing the same key with the same request data returns the existing order.
 - Reusing the same key with different request data returns `409 Conflict`.
 - Idempotency prevents duplicate orders when clients retry requests after network failures.
 
-### 2. Sellers API
+## 2. Sellers API
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -510,7 +582,7 @@ Example create seller request:
 }
 ```
 
-### 3. Carriers API
+## 3. Carriers API
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -530,19 +602,20 @@ Example create carrier request:
   "is_active": true
 }
 ```
+
 ---
 
-## GraphQL API Integration
+# GraphQL API Integration
 
-### 1. Overview
+## 1. Overview
 
 GraphQL was integrated into the existing ShipHub backend using Apollo Server.
 
-It allows clients to retrieve and modify order and seller information through a single GraphQL endpoint.
+It allows clients to retrieve and modify order, seller, carrier, and shipment information through a single GraphQL endpoint.
 
 GraphQL works alongside the existing REST APIs without replacing them.
 
-### 2. GraphQL Configuration
+## 2. GraphQL Configuration
 
 **Endpoint:**
 
@@ -562,9 +635,7 @@ GraphQL was configured using:
 - `graphql`
 - `@as-integrations/express5`
 
-### 3. GraphQL Architecture
-
-The GraphQL implementation follows this flow:
+## 3. GraphQL Architecture
 
 ```text
 Client Request
@@ -581,16 +652,17 @@ GraphQL Resolvers
       v
 Existing Service Functions
       |
-      --------------------
-      |                  |
-      v                  v
-   MongoDB           PostgreSQL
-    Orders       Sellers and Carriers
+      +--------------------+
+      |                    |
+      v                    v
+   MongoDB              PostgreSQL
+ Orders, Shipments      Sellers and
+ and Manifests          Carriers
 ```
 
 Resolvers call existing service functions instead of directly accessing the database. This avoids duplicating business logic.
 
-### 4. GraphQL Schema
+## 4. GraphQL Schema
 
 The schema defines the available types, queries, and mutations.
 
@@ -600,22 +672,29 @@ The schema defines the available types, queries, and mutations.
 |---|---|
 | `Order` | Represents an order |
 | `Seller` | Represents a seller |
+| `Carrier` | Represents a shipping carrier |
 | `ShippingAddress` | Represents shipping address details |
+| `PackageDetails` | Represents parcel dimensions and weight |
+| `SelectedShippingRate` | Represents the selected shipping service |
 | `OrderPage` | Represents paginated order results |
+| `Shipment` | Represents shipment and tracking information |
+| `Manifest` | Represents a carrier manifest |
 | `OrderStatus` | Defines valid order statuses |
+| `ShipmentStatus` | Defines valid shipment statuses |
 | `ShippingAddressInput` | Input for shipping address information |
 | `UpdateOrderInput` | Input for updating an order |
-
-The Order type also supports a relationship with Seller through `sellerId` and the nested `seller` field.
 
 ### Database Mapping
 
 | GraphQL Resource | Database |
 |---|---|
 | Orders | MongoDB |
+| Shipments | MongoDB |
+| Manifests | MongoDB |
 | Sellers | PostgreSQL |
+| Carriers | PostgreSQL |
 
-### 5. GraphQL Queries
+## 5. GraphQL Queries
 
 Queries retrieve data without modifying database records.
 
@@ -625,8 +704,11 @@ Queries retrieve data without modifying database records.
 | `order(id)` | Retrieves a specific order |
 | `sellers` | Retrieves all sellers |
 | `seller(id)` | Retrieves a specific seller |
+| `carriers` | Retrieves all carriers |
+| `carrier(id)` | Retrieves a specific carrier |
+| `shippingRates(orderId)` | Retrieves available shipping rates |
 
-#### Retrieve Orders
+### Retrieve Orders
 
 ```graphql
 {
@@ -641,7 +723,7 @@ Queries retrieve data without modifying database records.
 }
 ```
 
-#### Retrieve a Specific Order
+### Retrieve a Specific Order
 
 ```graphql
 {
@@ -654,7 +736,7 @@ Queries retrieve data without modifying database records.
 }
 ```
 
-#### Retrieve Sellers
+### Retrieve Sellers
 
 ```graphql
 {
@@ -667,7 +749,7 @@ Queries retrieve data without modifying database records.
 }
 ```
 
-#### Retrieve a Specific Seller
+### Retrieve a Specific Seller
 
 ```graphql
 {
@@ -680,7 +762,7 @@ Queries retrieve data without modifying database records.
 }
 ```
 
-### 6. GraphQL Mutations
+## 6. GraphQL Mutations
 
 Mutations are used to create and modify records.
 
@@ -688,8 +770,12 @@ Mutations are used to create and modify records.
 |---|---|
 | `createOrder` | Creates a new order |
 | `updateOrder` | Updates an existing order |
+| `selectShippingRate` | Selects a shipping service |
+| `generateShippingLabel` | Generates a shipping label and creates a shipment |
+| `updateShipmentStatus` | Updates shipment status |
+| `createManifest` | Creates a manifest for shipments |
 
-#### Create an Order
+### Create an Order
 
 ```graphql
 mutation {
@@ -710,7 +796,7 @@ mutation {
 
 The create order mutation validates the seller ID and checks whether the seller exists in PostgreSQL before creating the order.
 
-#### Update an Order
+### Update an Order
 
 ```graphql
 mutation {
@@ -728,7 +814,7 @@ mutation {
 }
 ```
 
-### 7. Error Handling
+## 7. Error Handling
 
 GraphQL handles invalid input and missing records.
 
@@ -738,9 +824,10 @@ Examples:
 - Missing records return `null`.
 - Empty update inputs are rejected.
 - Nonexistent sellers are rejected during order creation.
+- Invalid shipment transitions are rejected.
 - Meaningful error messages are returned for invalid operations.
 
-### 8. REST and GraphQL Integration
+## 8. REST and GraphQL Integration
 
 Both APIs access the same underlying services and databases.
 
@@ -755,7 +842,7 @@ The following integration scenarios were tested:
 
 These tests confirmed that changes made through one API are reflected when the same records are retrieved through the other API.
 
-### 9. GraphQL Testing
+## 9. GraphQL Testing
 
 GraphQL operations were tested using HTTP POST requests with curl.
 
@@ -767,9 +854,9 @@ curl -X POST http://localhost:3000/graphql \
 -d '{"query":"{ sellers { id name city sellerCode } }"}'
 ```
 
-The endpoint returned the expected seller information from PostgreSQL.
+The endpoint returns seller information from PostgreSQL.
 
-### 10. GraphQL Benefits
+## 10. GraphQL Benefits
 
 - Retrieves multiple related resources in one request.
 - Allows clients to select the required fields.
@@ -777,14 +864,12 @@ The endpoint returned the expected seller information from PostgreSQL.
 - Supports queries and mutations.
 - Reuses existing backend service functions.
 - Works alongside REST APIs.
----
-
 
 ---
 
-## Carrier Integration and Shipping Rate Shopping – Day 12
+# Carrier Integration and Shipping Rate Shopping – Day 12
 
-### 1. Overview
+## 1. Overview
 
 A carrier integration feature was implemented to allow sellers to compare shipping options from different carriers before selecting a preferred shipping service.
 
@@ -792,9 +877,7 @@ A separate mock carrier API was created to simulate third-party shipping carrier
 
 The backend communicates with this service through REST API requests, while the frontend uses GraphQL to retrieve and select shipping rates.
 
-### 2. Architecture
-
-The carrier integration follows this communication flow:
+## 2. Architecture
 
 ```text
 React Frontend
@@ -822,7 +905,7 @@ The carrier API is maintained separately from the main backend application.
 
 This keeps external API communication separate from the order business logic.
 
-### 3. Mock Carrier API
+## 3. Mock Carrier API
 
 A separate folder named `shiphub-carrier-mock` was created at the project root.
 
@@ -867,20 +950,20 @@ The response contains:
 - Currency.
 - Estimated delivery days.
 
-### 4. Multiple Carrier Options
+## 4. Multiple Carrier Options
 
 The mock service supports multiple carrier options and returns different shipping prices and delivery estimates.
 
-For example, the application can display:
+Example:
 
 | Carrier | Service | Price | Estimated Delivery |
 |---|---|---:|---|
 | Swift Post | Standard | INR 51.00 | 2 days |
 | Mock Express | Express | Based on rate response | Based on rate response |
 
-The actual available options depend on active carrier configuration and the shipment information.
+The actual available options depend on active carrier configuration and shipment information.
 
-### 5. Backend Integration
+## 5. Backend Integration
 
 A separate carrier rate service was implemented in the backend.
 
@@ -896,7 +979,7 @@ The backend:
 
 External API communication is handled separately from the order service.
 
-### 6. Rate Shopping with GraphQL
+## 6. Rate Shopping with GraphQL
 
 The following GraphQL operations were added.
 
@@ -945,9 +1028,9 @@ mutation {
 
 The backend retrieves the available rates again before saving the selection. This prevents the client from submitting an arbitrary shipping price or unavailable carrier service.
 
-### 7. Order and Shipment Information
+## 7. Order and Package Information
 
-Orders support additional shipment information:
+Orders support additional shipment information.
 
 **Delivery Address**
 - Street
@@ -973,7 +1056,7 @@ Orders support additional shipment information:
 
 The selected shipping service is stored with the corresponding order in MongoDB.
 
-### 8. Error Handling
+## 8. Error Handling
 
 The carrier integration handles external service failures.
 
@@ -989,11 +1072,11 @@ The following scenarios are supported:
 
 Environment variables are used to configure the mock carrier failure simulation and API timeout.
 
-### 9. Docker Compose Integration
+## 9. Docker Compose Integration
 
 The mock carrier service was added as a separate service in the existing Docker Compose configuration.
 
-The application now includes:
+The application includes:
 
 - MongoDB
 - PostgreSQL
@@ -1002,9 +1085,9 @@ The application now includes:
 
 The backend communicates with the mock carrier service using its Docker Compose service name and internal port.
 
-The carrier API has a health check, and the backend waits for the carrier service to become healthy before starting.
+The carrier API has a health check, and the backend is configured to wait for the carrier service to become healthy before starting.
 
-### 10. Environment Configuration
+## 10. Environment Configuration
 
 The following environment variables are used for carrier integration:
 
@@ -1017,7 +1100,7 @@ MOCK_CARRIER_DELAY_MS=0
 
 These settings configure the carrier API URL, request timeout, failure simulation, and simulated response delay.
 
-### 11. Testing and Verification
+## 11. Testing and Verification
 
 The following scenarios were tested:
 
@@ -1028,10 +1111,10 @@ The following scenarios were tested:
 5. Verified that the selected shipping service appeared in the order details.
 6. Verified active carrier configuration.
 7. Tested carrier failure and timeout simulation.
-8. Verified that the frontend production build completed successfully.
-9. Ran the backend automated test suite and confirmed that all test cases passed.
+8. Verified the frontend production build.
+9. Ran the backend automated test suite.
 
-### 12. Result
+## 12. Result
 
 The carrier rate-shopping feature was integrated into ShipHub.
 
@@ -1041,8 +1124,345 @@ The selected shipping service is associated with the correct order and stored in
 
 The mock carrier API runs independently and communicates with the backend through Docker Compose networking.
 
+---
 
-## Request Validation and Error Handling
+# Shipping Label Generation and Shipment Fulfilment – Day 13
+
+## 1. Overview
+
+After selecting a shipping service, the next step in the shipping process is shipment fulfilment.
+
+Day 13 introduces shipping label generation, shipment tracking, manifest creation, and shipment status management.
+
+The selected shipping rate is used to generate a shipping label through the mock carrier API.
+
+The backend stores the resulting shipment information in MongoDB and maintains the shipment lifecycle.
+
+## 2. Understanding the Fulfilment Process
+
+The shipping fulfilment process follows these steps:
+
+```text
+Order Created
+     |
+     v
+Shipping Rates Retrieved
+     |
+     v
+Shipping Service Selected
+     |
+     v
+Shipping Label Generated
+     |
+     v
+Shipment Created
+     |
+     v
+Manifest Created
+     |
+     v
+Shipment Picked Up
+     |
+     v
+In Transit
+     |
+     v
+Delivered
+```
+
+### Important Shipping Concepts
+
+**Order:** Represents the customer's purchase and the details of the items to be shipped.
+
+**Shipment:** Represents the physical parcel being transported by a carrier.
+
+**Shipping Label:** Contains shipping and tracking information required to identify and process the parcel.
+
+**Tracking Number:** A unique reference used to identify and track the shipment.
+
+**Manifest:** A document or record that groups shipments for carrier handover and collection.
+
+An order and a shipment are related, but they are not the same thing. An order represents the customer's purchase, while a shipment represents the parcel moving through the delivery process.
+
+## 3. Shipment Status Lifecycle
+
+The shipment lifecycle uses defined statuses to control the movement of a parcel.
+
+The supported shipment statuses are:
+
+| Status | Description |
+|---|---|
+| `PENDING` | Shipment has been created but the label is not yet generated |
+| `LABEL_CREATED` | Shipping label has been generated successfully |
+| `LABEL_FAILED` | Label generation failed |
+| `MANIFESTED` | Shipment has been added to a manifest |
+| `PICKED_UP` | Carrier has collected the shipment |
+| `IN_TRANSIT` | Shipment is moving through the delivery network |
+| `DELIVERED` | Shipment has reached its destination |
+| `CANCELLED` | Shipment has been cancelled |
+
+### Valid Status Transitions
+
+```text
+PENDING
+   |
+   +------> LABEL_CREATED
+   |
+   +------> LABEL_FAILED
+   |
+   +------> CANCELLED
+
+LABEL_FAILED
+   |
+   +------> LABEL_CREATED
+   |
+   +------> CANCELLED
+
+LABEL_CREATED
+   |
+   +------> MANIFESTED
+   |
+   +------> CANCELLED
+
+MANIFESTED
+   |
+   +------> PICKED_UP
+   |
+   v
+IN_TRANSIT
+   |
+   v
+DELIVERED
+```
+
+The backend validates status transitions before updating shipment records.
+
+Invalid transitions are rejected with a GraphQL `BAD_USER_INPUT` error.
+
+For example:
+- A shipment cannot move directly from `LABEL_CREATED` to `PICKED_UP`.
+- A delivered shipment cannot return to `IN_TRANSIT`.
+- A cancelled shipment cannot continue through the delivery process.
+
+This prevents invalid changes to shipment history.
+
+## 4. Order and Shipment Status Relationship
+
+Order status is updated based on shipment progress.
+
+| Shipment Status | Corresponding Order Status |
+|---|---|
+| `PENDING` | `PENDING` |
+| `LABEL_CREATED` | `PROCESSING` |
+| `LABEL_FAILED` | `PROCESSING` |
+| `MANIFESTED` | `PROCESSING` |
+| `PICKED_UP` | `SHIPPED` |
+| `IN_TRANSIT` | `SHIPPED` |
+| `DELIVERED` | `DELIVERED` |
+| `CANCELLED` | `CANCELLED` |
+
+This keeps the order status consistent with the shipment lifecycle.
+
+## 5. Shipping Label Generation
+
+The label-generation process uses the shipping service selected during Day 12.
+
+The backend:
+1. Retrieves the order from MongoDB.
+2. Checks that a shipping service has been selected.
+3. Sends the shipment details and selected service to the mock carrier API.
+4. Receives the tracking number and label information.
+5. Creates a shipment record.
+6. Stores the shipment information in MongoDB.
+7. Updates the order's shipment relationship and status.
+
+The shipment stores information such as:
+
+- Order ID
+- Carrier code
+- Carrier name
+- Service type
+- Shipping price
+- Currency
+- Estimated delivery days
+- Tracking number
+- Label reference
+- Label URL
+- Shipment status
+- Status history
+- Label error information
+- Manifest ID
+- Creation and update timestamps
+
+### GraphQL Mutation: `generateShippingLabel`
+
+This mutation generates a shipping label for an order.
+
+```graphql
+mutation {
+  generateShippingLabel(
+    orderId: "ORD-generated-uuid"
+  ) {
+    id
+    orderId
+    carrierCode
+    carrierName
+    serviceType
+    trackingNumber
+    labelReference
+    labelUrl
+    status
+    labelError
+    createdAt
+  }
+}
+```
+
+### Duplicate Request Protection
+
+Repeated requests to generate a label for the same order must not create duplicate shipments.
+
+The backend checks whether a shipment already exists for the order and returns the existing shipment information when appropriate.
+
+This prevents accidental duplicate label generation from repeated requests.
+
+## 6. Shipment Status Updates
+
+The backend provides a mutation to update shipment status.
+
+### GraphQL Mutation: `updateShipmentStatus`
+
+```graphql
+mutation {
+  updateShipmentStatus(
+    shipmentId: "shipment-id"
+    status: PICKED_UP
+  ) {
+    id
+    orderId
+    status
+    trackingNumber
+    statusHistory {
+      status
+      timestamp
+    }
+  }
+}
+```
+
+The backend:
+- Retrieves the shipment.
+- Checks its current status.
+- Validates the requested transition.
+- Updates the shipment status.
+- Adds the new status to status history.
+- Updates the corresponding order status.
+
+Invalid transitions are rejected instead of silently updating the shipment.
+
+## 7. Manifest Creation
+
+A manifest groups shipments that are ready for carrier handover.
+
+The manifest records carrier information and the shipments included in the handover.
+
+### GraphQL Mutation: `createManifest`
+
+```graphql
+mutation {
+  createManifest(
+    shipmentIds: ["shipment-id"]
+  ) {
+    id
+    manifestReference
+    carrierCode
+    carrierName
+    shipmentCount
+    trackingNumbers
+    createdAt
+  }
+}
+```
+
+The manifest contains:
+- Manifest ID
+- Manifest reference
+- Carrier code
+- Carrier name
+- Shipment count
+- Tracking numbers
+- Creation timestamp
+
+After successful manifest creation:
+- The manifest is stored in MongoDB.
+- The included shipments are associated with the manifest.
+- The shipment status changes to `MANIFESTED`.
+
+## 8. Database Persistence
+
+MongoDB stores shipment and manifest information.
+
+The shipment record is associated with its order using the order ID.
+
+The manifest record is associated with the shipments included in it.
+
+This allows the backend to retrieve:
+- Order information.
+- Shipment information.
+- Tracking details.
+- Label information.
+- Shipment status history.
+- Manifest information.
+
+Shipment information remains available after the backend process or container is restarted because the records are stored in MongoDB and Docker volumes preserve database data.
+
+## 9. Testing and Verification
+
+The following Day 13 scenarios were tested:
+
+1. Generated a shipping label for an order with a selected shipping service.
+2. Retrieved the generated shipment information.
+3. Verified the tracking number and label reference.
+4. Repeated the label-generation request and confirmed that the existing shipment was returned.
+5. Tested an invalid shipment status transition.
+6. Created a manifest for the shipment.
+7. Verified the manifest reference and tracking number.
+8. Confirmed that the shipment status changed to `MANIFESTED`.
+9. Updated the shipment through `PICKED_UP`.
+10. Updated the shipment through `IN_TRANSIT`.
+11. Updated the shipment to `DELIVERED`.
+12. Verified that the order status also changed to `DELIVERED`.
+13. Attempted an invalid reverse transition from `DELIVERED` to `IN_TRANSIT` and confirmed that it was rejected.
+14. Restarted the backend container.
+15. Queried the order again through GraphQL and confirmed that the shipment, tracking number, label reference, and manifest ID were still available.
+
+### Verified Persistence Example
+
+The following information was confirmed after restarting the backend:
+
+| Field | Verified Value |
+|---|---|
+| Customer | Chethana |
+| Order status | `DELIVERED` |
+| Shipment ID | `6b1589e9ba44f45370c7243b` |
+| Shipment status | `DELIVERED` |
+| Tracking number | `TRK-0DD0AE12-D26` |
+| Label reference | `LBL-A6617745-00B` |
+| Manifest ID | `6b158a71ba44f45370c7243c` |
+
+This confirmed that shipment and manifest information persisted across a backend restart.
+
+## 10. Result
+
+The Day 13 backend fulfilment workflow was implemented and its main lifecycle operations were verified.
+
+The application can generate shipping labels, create shipment records, maintain tracking information, create manifests, validate shipment status transitions, and update order status based on shipment progress.
+
+The shipment and manifest information is persisted in MongoDB and remains available after a backend restart.
+
+---
+
+# Request Validation and Error Handling
 
 The backend validates incoming requests and handles invalid input.
 
@@ -1053,20 +1473,25 @@ Examples of validation scenarios:
 - Invalid order IDs.
 - Non-existing records.
 - Invalid order status.
+- Invalid shipment status.
+- Invalid shipment status transitions.
 - Invalid pagination values.
 - Invalid tracking URL.
 - Duplicate idempotency keys.
 - Malformed JSON request bodies.
+- Carrier API failures.
+- Carrier API timeouts.
+- Database connection failures.
 
-Appropriate HTTP status codes are returned for validation errors, conflicts, missing resources, and database availability errors.
+Appropriate HTTP status codes and GraphQL errors are returned for validation errors, conflicts, missing resources, and database availability errors.
 
 ---
 
-## Database Schema
+# Database Schema
 
 The PostgreSQL database contains three main tables.
 
-### Sellers
+## Sellers
 
 Stores seller information, including:
 - Seller code
@@ -1076,7 +1501,7 @@ Stores seller information, including:
 - Pickup pincode
 - Active status
 
-### Carriers
+## Carriers
 
 Stores carrier information, including:
 - Carrier code
@@ -1084,7 +1509,7 @@ Stores carrier information, including:
 - Tracking URL template
 - Active status
 
-### Seller_Carriers
+## Seller_Carriers
 
 Maintains relationships between sellers and carriers using foreign keys.
 
@@ -1101,13 +1526,15 @@ It includes:
 - SQL JOIN queries.
 - SQL GROUP BY queries.
 
+MongoDB stores orders, shipments, and manifests using Mongoose models.
+
 ---
 
-## Database Verification
+# Database Verification
 
 After performing API requests, verify that records are stored correctly.
 
-### MongoDB
+## MongoDB
 
 Connect to MongoDB:
 
@@ -1122,7 +1549,27 @@ use shiphub
 show collections
 ```
 
-### PostgreSQL
+Inspect orders:
+
+```javascript
+db.orders.find().pretty()
+```
+
+Inspect shipments:
+
+```javascript
+db.shipments.find().pretty()
+```
+
+Inspect manifests:
+
+```javascript
+db.manifests.find().pretty()
+```
+
+The exact collection names depend on the Mongoose model configuration.
+
+## PostgreSQL
 
 Connect to PostgreSQL:
 
@@ -1156,11 +1603,11 @@ Exit PostgreSQL:
 
 ---
 
-## Testing
+# Testing
 
 The backend uses Jest for automated API and database integration tests.
 
-### 1. Start the test environment
+## 1. Start the test environment
 
 Navigate to the backend folder:
 
@@ -1185,7 +1632,7 @@ The test configuration exposes database ports only on localhost:
 - MongoDB: `127.0.0.1:27017`
 - PostgreSQL: `127.0.0.1:5433`
 
-### 2. Prepare the PostgreSQL test database
+## 2. Prepare the PostgreSQL test database
 
 Create the test database once:
 
@@ -1201,7 +1648,7 @@ docker compose exec -T postgres psql -U shiphub -d shiphub_test < database/schem
 
 The PostgreSQL tests use `shiphub_test`, keeping test data separate from the main `shiphub` database.
 
-### 3. Run the test suite
+## 3. Run the test suite
 
 Run all backend tests:
 
@@ -1215,9 +1662,9 @@ To check for open handles:
 npm test -- --runInBand --detectOpenHandles
 ```
 
-### 4. Test coverage
+## 4. Test coverage
 
-The tests cover:
+The automated tests cover:
 
 - Order creation and retrieval.
 - Order pagination and filtering.
@@ -1227,12 +1674,13 @@ The tests cover:
 - Request validation and error handling.
 - MongoDB and PostgreSQL database integration.
 
-Order tests use the MongoDB test database `shiphub_test`. Seller and carrier tests use the PostgreSQL test database `shiphub_test`.
+Additional Day 13 fulfilment scenarios were verified through GraphQL requests, including label generation, duplicate label request protection, manifest creation, valid and invalid shipment transitions, order status synchronization, and persistence after backend restart.
 
 **Note:** Start the test environment and prepare the PostgreSQL test database before running the tests. The test database setup commands need to be performed only during initial setup.
 
+---
 
-## Frontend Production Build
+# Frontend Production Build
 
 Navigate to the frontend folder:
 
@@ -1256,15 +1704,32 @@ The frontend displays data received from the backend, while the backend handles 
 - Display loading messages while fetching data.
 - Show error messages when API requests fail.
 - Handle requests for routes that do not exist.
+- Compare available shipping rates.
+- Select a preferred shipping service.
 
 ---
 
-## Conclusion
+# Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 
-The project covers REST API development, GraphQL integration, relational and NoSQL database operations, seller and carrier management, idempotency, request validation, automated testing, and Docker-based application setup.
+The project covers:
 
-The carrier integration feature additionally demonstrates third-party REST API communication, mock carrier services, shipping rate calculation, rate comparison, carrier selection, timeout handling, and external service error handling.
+- REST API development.
+- GraphQL integration.
+- Relational and NoSQL database operations.
+- Seller and carrier management.
+- Idempotency and request validation.
+- Automated testing.
+- Docker-based application setup.
+- Third-party REST API communication.
+- Mock carrier services.
+- Shipping rate calculation and comparison.
+- Carrier selection.
+- Shipping label generation.
+- Shipment and tracking management.
+- Manifest creation.
+- Shipment status lifecycle management.
+- Database persistence across backend restarts.
 
 The application provides a foundation for managing orders, sellers, carriers, and shipping fulfilment workflows.
