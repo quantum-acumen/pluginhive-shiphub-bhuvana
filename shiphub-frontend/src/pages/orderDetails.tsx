@@ -1,9 +1,96 @@
 
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import type { Order, ShippingRate } from "../types/order";
+
+import type {
+    Order,
+    ShippingRate,
+    Shipment,
+    ShipmentStatus
+} from "../types/order";
 
 const API_URL = import.meta.env.VITE_API_URL;
+
+const graphqlRequest = async (
+    query: string,
+    variables: Record<string, unknown>
+) => {
+    const response = await fetch(`${API_URL}/graphql`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || result.errors) {
+        throw new Error(
+            result.errors?.[0]?.message || "Request failed"
+        );
+    }
+
+    return result.data;
+};
+
+const orderFields = `
+    id
+    customer
+    product
+    status
+    trackingNumber
+    carrier
+    sellerId
+    shippingAddress {
+        street
+        city
+        state
+        postalCode
+        country
+    }
+    packageDetails {
+        weightKg
+        lengthCm
+        widthCm
+        heightCm
+    }
+    selectedShippingRate {
+        carrierCode
+        carrierName
+        serviceType
+        price
+        currency
+        estimatedDeliveryDays
+        selectedAt
+    }
+    shipment {
+        id
+        orderId
+        carrierCode
+        carrierName
+        serviceType
+        price
+        currency
+        estimatedDeliveryDays
+        trackingNumber
+        labelReference
+        labelUrl
+        status
+        labelError
+        manifestId
+        statusHistory {
+            status
+            note
+            changedAt
+        }
+    }
+`;
+
+const nextStatuses: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
+    LABEL_CREATED: ["CANCELLED"],
+    MANIFESTED: ["PICKED_UP"],
+    PICKED_UP: ["IN_TRANSIT"],
+    IN_TRANSIT: ["DELIVERED"]
+};
 
 function OrderDetails() {
     const { id } = useParams();
@@ -11,11 +98,11 @@ function OrderDetails() {
     const [order, setOrder] = useState<Order | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
 
     const [isEditing, setIsEditing] = useState(false);
     const [customer, setCustomer] = useState("");
     const [product, setProduct] = useState("");
-    const [status, setStatus] = useState("");
     const [saving, setSaving] = useState(false);
 
     const [rates, setRates] = useState<ShippingRate[]>([]);
@@ -23,66 +110,31 @@ function OrderDetails() {
     const [ratesError, setRatesError] = useState("");
     const [selectingRate, setSelectingRate] = useState("");
 
+    const [labelLoading, setLabelLoading] = useState(false);
+    const [statusLoading, setStatusLoading] = useState(false);
+    const [manifestLoading, setManifestLoading] = useState(false);
+
     const fetchOrder = async () => {
-        const response = await fetch(`${API_URL}/graphql`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                query: `
-                    query GetOrder($id: ID!) {
-                        order(id: $id) {
-                            id
-                            customer
-                            product
-                            status
-                            trackingNumber
-                            carrier
-                            sellerId
-                            shippingAddress {
-                                street
-                                city
-                                state
-                                postalCode
-                                country
-                            }
-                            packageDetails {
-                                weightKg
-                                lengthCm
-                                widthCm
-                                heightCm
-                            }
-                            selectedShippingRate {
-                                carrierCode
-                                carrierName
-                                serviceType
-                                price
-                                currency
-                                estimatedDeliveryDays
-                                selectedAt
-                            }
-                        }
+        const data = await graphqlRequest(
+            `
+                query GetOrder($id: ID!) {
+                    order(id: $id) {
+                        ${orderFields}
                     }
-                `,
-                variables: { id }
-            })
-        });
+                }
+            `,
+            { id }
+        );
 
-        const result = await response.json();
-
-        if (result.errors) {
-            throw new Error(result.errors[0].message);
-        }
-
-        if (!response.ok || !result.data.order) {
+        if (!data.order) {
             throw new Error("Order not found");
         }
 
-        const fetchedOrder = result.data.order as Order;
+        const fetchedOrder = data.order as Order;
 
         setOrder(fetchedOrder);
         setCustomer(fetchedOrder.customer);
         setProduct(fetchedOrder.product);
-        setStatus(fetchedOrder.status);
     };
 
     useEffect(() => {
@@ -108,44 +160,37 @@ function OrderDetails() {
 
     const saveOrder = async () => {
         setSaving(true);
+        setError("");
+        setSuccess("");
 
         try {
-            const response = await fetch(`${API_URL}/graphql`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    query: `
-                        mutation UpdateOrder(
-                            $id: ID!
-                            $input: UpdateOrderInput!
-                        ) {
-                            updateOrder(id: $id, input: $input) {
-                                id
-                                customer
-                                product
-                                status
-                                carrier
-                            }
+            await graphqlRequest(
+                `
+                    mutation UpdateOrder(
+                        $id: ID!
+                        $input: UpdateOrderInput!
+                    ) {
+                        updateOrder(id: $id, input: $input) {
+                            id
+                            customer
+                            product
                         }
-                    `,
-                    variables: {
-                        id,
-                        input: { customer, product, status }
                     }
-                })
-            });
-
-            const result = await response.json();
-
-            if (result.errors) {
-                throw new Error(result.errors[0].message);
-            }
+                `,
+                {
+                    id,
+                    input: { customer, product }
+                }
+            );
 
             await fetchOrder();
             setIsEditing(false);
+            setSuccess("Order details updated successfully.");
         } catch (err) {
             setError(
-                err instanceof Error ? err.message : "Unable to update order"
+                err instanceof Error
+                    ? err.message
+                    : "Unable to update order"
             );
         } finally {
             setSaving(false);
@@ -158,36 +203,26 @@ function OrderDetails() {
         setRates([]);
 
         try {
-            const response = await fetch(`${API_URL}/graphql`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    query: `
-                        query ShippingRates($orderId: ID!) {
-                            shippingRates(orderId: $orderId) {
-                                carrierCode
-                                carrierName
-                                serviceType
-                                price
-                                currency
-                                estimatedDeliveryDays
-                            }
+            const data = await graphqlRequest(
+                `
+                    query ShippingRates($orderId: ID!) {
+                        shippingRates(orderId: $orderId) {
+                            carrierCode
+                            carrierName
+                            serviceType
+                            price
+                            currency
+                            estimatedDeliveryDays
                         }
-                    `,
-                    variables: { orderId: id }
-                })
-            });
+                    }
+                `,
+                { orderId: id }
+            );
 
-            const result = await response.json();
+            setRates(data.shippingRates);
 
-            if (result.errors) {
-                throw new Error(result.errors[0].message);
-            }
-
-            setRates(result.data.shippingRates);
-
-            if (result.data.shippingRates.length === 0) {
-                setRatesError("No shipping rates are available for this order.");
+            if (data.shippingRates.length === 0) {
+                setRatesError("No shipping rates are available.");
             }
         } catch (err) {
             setRatesError(
@@ -203,53 +238,36 @@ function OrderDetails() {
     const selectRate = async (rate: ShippingRate) => {
         setSelectingRate(rate.carrierCode);
         setRatesError("");
+        setError("");
+        setSuccess("");
 
         try {
-            const response = await fetch(`${API_URL}/graphql`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    query: `
-                        mutation SelectShippingRate(
-                            $orderId: ID!
-                            $carrierCode: String!
-                            $serviceType: String!
+            await graphqlRequest(
+                `
+                    mutation SelectShippingRate(
+                        $orderId: ID!
+                        $carrierCode: String!
+                        $serviceType: String!
+                    ) {
+                        selectShippingRate(
+                            orderId: $orderId
+                            carrierCode: $carrierCode
+                            serviceType: $serviceType
                         ) {
-                            selectShippingRate(
-                                orderId: $orderId
-                                carrierCode: $carrierCode
-                                serviceType: $serviceType
-                            ) {
-                                id
-                                carrier
-                                selectedShippingRate {
-                                    carrierCode
-                                    carrierName
-                                    serviceType
-                                    price
-                                    currency
-                                    estimatedDeliveryDays
-                                    selectedAt
-                                }
-                            }
+                            id
                         }
-                    `,
-                    variables: {
-                        orderId: id,
-                        carrierCode: rate.carrierCode,
-                        serviceType: rate.serviceType
                     }
-                })
-            });
-
-            const result = await response.json();
-
-            if (result.errors) {
-                throw new Error(result.errors[0].message);
-            }
+                `,
+                {
+                    orderId: id,
+                    carrierCode: rate.carrierCode,
+                    serviceType: rate.serviceType
+                }
+            );
 
             await fetchOrder();
             setRates([]);
+            setSuccess("Shipping service selected successfully.");
         } catch (err) {
             setRatesError(
                 err instanceof Error
@@ -258,6 +276,122 @@ function OrderDetails() {
             );
         } finally {
             setSelectingRate("");
+        }
+    };
+
+    const generateLabel = async () => {
+        setLabelLoading(true);
+        setError("");
+        setSuccess("");
+
+        try {
+            await graphqlRequest(
+                `
+                    mutation GenerateShippingLabel($orderId: ID!) {
+                        generateShippingLabel(orderId: $orderId) {
+                            id
+                            trackingNumber
+                            labelReference
+                            status
+                        }
+                    }
+                `,
+                { orderId: id }
+            );
+
+            await fetchOrder();
+            setSuccess("Shipping label generated successfully.");
+        } catch (err) {
+            await fetchOrder().catch(() => undefined);
+
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to generate shipping label"
+            );
+        } finally {
+            setLabelLoading(false);
+        }
+    };
+
+    const changeShipmentStatus = async (status: ShipmentStatus) => {
+        if (!order?.shipment) return;
+
+        setStatusLoading(true);
+        setError("");
+        setSuccess("");
+
+        try {
+            await graphqlRequest(
+                `
+                    mutation UpdateShipmentStatus(
+                        $shipmentId: ID!
+                        $status: ShipmentStatus!
+                    ) {
+                        updateShipmentStatus(
+                            shipmentId: $shipmentId
+                            status: $status
+                        ) {
+                            id
+                            status
+                        }
+                    }
+                `,
+                {
+                    shipmentId: order.shipment.id,
+                    status
+                }
+            );
+
+            await fetchOrder();
+            setSuccess(`Shipment status updated to ${status}.`);
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to update shipment status"
+            );
+        } finally {
+            setStatusLoading(false);
+        }
+    };
+
+    const createManifest = async () => {
+        if (!order?.shipment) return;
+
+        setManifestLoading(true);
+        setError("");
+        setSuccess("");
+
+        try {
+            const data = await graphqlRequest(
+                `
+                    mutation CreateManifest($shipmentIds: [ID!]!) {
+                        createManifest(shipmentIds: $shipmentIds) {
+                            id
+                            manifestReference
+                            shipmentCount
+                        }
+                    }
+                `,
+                {
+                    shipmentIds: [order.shipment.id]
+                }
+            );
+
+            await fetchOrder();
+
+            setSuccess(
+                `Manifest ${data.createManifest.manifestReference} created successfully.`
+            );
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to create manifest"
+            );
+        } finally {
+            setManifestLoading(false);
         }
     };
 
@@ -280,18 +414,27 @@ function OrderDetails() {
         return <p className="message">Order not found.</p>;
     }
 
+    const shipment = order.shipment;
+
+    const availableStatuses = shipment
+        ? nextStatuses[shipment.status] || []
+        : [];
+
     return (
         <div className="order-details-page">
             <div className="page-heading">
                 <div>
                     <h1>Order Details</h1>
-                    <p>View shipment information and compare carrier rates.</p>
+                    <p>Manage carrier selection and order fulfilment.</p>
                 </div>
 
                 <Link to="/orders" className="back-button">
                     ← Back to Orders
                 </Link>
             </div>
+
+            {error && <p className="error-message">{error}</p>}
+            {success && <p className="success-message">{success}</p>}
 
             <div className="details-card">
                 <div className="details-header">
@@ -300,19 +443,18 @@ function OrderDetails() {
                         <h2>{order.id}</h2>
                     </div>
 
+                    <span className={`status-badge ${order.status.toLowerCase()}`}>
+                        {order.status}
+                    </span>
+
                     {!isEditing && (
-                        <>
-                            <span className={`status-badge ${order.status.toLowerCase()}`}>
-                                {order.status}
-                            </span>
-                            <button type="button" onClick={() => setIsEditing(true)}>
-                                Edit Order
-                            </button>
-                        </>
+                        <button type="button" onClick={() => setIsEditing(true)}>
+                            Edit Order
+                        </button>
                     )}
                 </div>
 
-                <div className="details-divider"></div>
+                <div className="details-divider" />
 
                 {isEditing ? (
                     <div className="details-grid">
@@ -320,7 +462,7 @@ function OrderDetails() {
                             <p>Customer Name</p>
                             <input
                                 value={customer}
-                                onChange={(e) => setCustomer(e.target.value)}
+                                onChange={e => setCustomer(e.target.value)}
                             />
                         </div>
 
@@ -328,25 +470,15 @@ function OrderDetails() {
                             <p>Product Name</p>
                             <input
                                 value={product}
-                                onChange={(e) => setProduct(e.target.value)}
+                                onChange={e => setProduct(e.target.value)}
                             />
                         </div>
 
-                        <div className="detail-item">
-                            <p>Order Status</p>
-                            <select
-                                value={status}
-                                onChange={(e) => setStatus(e.target.value)}
-                            >
-                                <option value="PENDING">PENDING</option>
-                                <option value="PROCESSING">PROCESSING</option>
-                                <option value="SHIPPED">SHIPPED</option>
-                                <option value="DELIVERED">DELIVERED</option>
-                                <option value="CANCELLED">CANCELLED</option>
-                            </select>
-                        </div>
-
-                        <button type="button" onClick={saveOrder} disabled={saving}>
+                        <button
+                            type="button"
+                            onClick={saveOrder}
+                            disabled={saving}
+                        >
                             {saving ? "Saving..." : "Save Changes"}
                         </button>
 
@@ -355,7 +487,6 @@ function OrderDetails() {
                             onClick={() => {
                                 setCustomer(order.customer);
                                 setProduct(order.product);
-                                setStatus(order.status);
                                 setIsEditing(false);
                             }}
                         >
@@ -386,7 +517,7 @@ function OrderDetails() {
                     </div>
                 )}
 
-                <div className="details-divider"></div>
+                <div className="details-divider" />
 
                 <h2>Delivery Address</h2>
 
@@ -413,7 +544,7 @@ function OrderDetails() {
                     <p>Delivery address not available.</p>
                 )}
 
-                <div className="details-divider"></div>
+                <div className="details-divider" />
 
                 <h2>Package Details</h2>
 
@@ -437,10 +568,10 @@ function OrderDetails() {
                         </div>
                     </div>
                 ) : (
-                    <p>Package details not available for this older order.</p>
+                    <p>Package details not available.</p>
                 )}
 
-                <div className="details-divider"></div>
+                <div className="details-divider" />
 
                 <h2>Selected Shipping Service</h2>
 
@@ -465,26 +596,32 @@ function OrderDetails() {
                     type="button"
                     className="submit-button"
                     onClick={compareRates}
-                    disabled={ratesLoading || !order.packageDetails}
+                    disabled={
+                        ratesLoading ||
+                        !order.packageDetails ||
+                        Boolean(shipment)
+                    }
                 >
                     {ratesLoading ? "Comparing..." : "Compare Shipping Rates"}
                 </button>
 
-                {ratesError && (
-                    <p className="error-message">{ratesError}</p>
-                )}
+                {ratesError && <p className="error-message">{ratesError}</p>}
 
                 {rates.length > 0 && (
                     <div className="rate-list">
                         <h2>Available Shipping Rates</h2>
 
-                        {rates.map((rate) => (
-                            <div className="rate-card" key={`${rate.carrierCode}-${rate.serviceType}`}>
+                        {rates.map(rate => (
+                            <div
+                                className="rate-card"
+                                key={`${rate.carrierCode}-${rate.serviceType}`}
+                            >
                                 <div>
                                     <h3>{rate.carrierName}</h3>
                                     <p>{rate.serviceType}</p>
                                     <p>
-                                        Estimated delivery: {rate.estimatedDeliveryDays} days
+                                        Estimated delivery:{" "}
+                                        {rate.estimatedDeliveryDays} days
                                     </p>
                                 </div>
 
@@ -504,6 +641,137 @@ function OrderDetails() {
                                 </div>
                             </div>
                         ))}
+                    </div>
+                )}
+
+                <div className="details-divider" />
+
+                <h2>Shipment and Fulfilment</h2>
+
+                {!shipment ? (
+                    <>
+                        <p>
+                            No shipment has been created for this order yet.
+                        </p>
+
+                        <button
+                            type="button"
+                            className="submit-button"
+                            onClick={generateLabel}
+                            disabled={
+                                labelLoading ||
+                                !order.selectedShippingRate
+                            }
+                        >
+                            {labelLoading
+                                ? "Generating label..."
+                                : "Generate Shipping Label"}
+                        </button>
+
+                        {!order.selectedShippingRate && (
+                            <p>Select a shipping service before generating a label.</p>
+                        )}
+                    </>
+                ) : (
+                    <div className="shipment-panel">
+                        <div className="shipment-heading">
+                            <h3>Shipment Status</h3>
+                            <span className={`status-badge ${shipment.status.toLowerCase()}`}>
+                                {shipment.status.replaceAll("_", " ")}
+                            </span>
+                        </div>
+
+                        <div className="details-grid">
+                            <div className="detail-item">
+                                <p>Carrier</p>
+                                <h3>{shipment.carrierName}</h3>
+                            </div>
+
+                            <div className="detail-item">
+                                <p>Service</p>
+                                <h3>{shipment.serviceType}</h3>
+                            </div>
+
+                            <div className="detail-item">
+                                <p>Tracking Number</p>
+                                <h3>{shipment.trackingNumber || "Not generated"}</h3>
+                            </div>
+
+                            <div className="detail-item">
+                                <p>Label Reference</p>
+                                <h3>{shipment.labelReference || "Not generated"}</h3>
+                            </div>
+
+                            <div className="detail-item">
+                                <p>Manifest ID</p>
+                                <h3>{shipment.manifestId || "Not manifested"}</h3>
+                            </div>
+                        </div>
+
+                        {shipment.labelError && (
+                            <p className="error-message">
+                                Label error: {shipment.labelError}
+                            </p>
+                        )}
+
+                        {shipment.status === "LABEL_FAILED" && (
+                            <button
+                                type="button"
+                                className="submit-button"
+                                onClick={generateLabel}
+                                disabled={labelLoading}
+                            >
+                                {labelLoading ? "Retrying..." : "Retry Label Generation"}
+                            </button>
+                        )}
+
+                        {shipment.status === "LABEL_CREATED" && (
+                            <button
+                                type="button"
+                                className="submit-button"
+                                onClick={createManifest}
+                                disabled={manifestLoading}
+                            >
+                                {manifestLoading
+                                    ? "Creating manifest..."
+                                    : "Create Manifest"}
+                            </button>
+                        )}
+
+                        {availableStatuses.length > 0 && (
+                            <div className="shipment-actions">
+                                <h3>Available Status Actions</h3>
+
+                                {availableStatuses.map(status => (
+                                    <button
+                                        type="button"
+                                        key={status}
+                                        onClick={() => changeShipmentStatus(status)}
+                                        disabled={statusLoading}
+                                    >
+                                        {statusLoading
+                                            ? "Updating..."
+                                            : `Mark ${status.replaceAll("_", " ")}`}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="shipment-history">
+                            <h3>Shipment History</h3>
+
+                            {shipment.statusHistory.map((event, index) => (
+                                <div className="history-item" key={`${event.status}-${index}`}>
+                                    <strong>
+                                        {event.status.replaceAll("_", " ")}
+                                    </strong>
+                                    <p>{event.note}</p>
+                                    <small>
+                                        {new Date(event.changedAt).toLocaleString()}
+                                    </small>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 )}
             </div>

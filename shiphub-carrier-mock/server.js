@@ -1,55 +1,66 @@
 
 import express from "express";
+import { randomUUID } from "node:crypto";
 
 const app = express();
-app.use(express.json());
-
 const PORT = process.env.PORT || 4000;
 
+app.use(express.json());
+
+const generatedLabels = new Map();
+const generatedManifests = new Map();
+
 app.get("/health", (req, res) => {
-    res.status(200).json({
+    res.json({
         success: true,
-        service: "ShipHub Mock Carrier API"
+        service: "ShipHub Mock Carrier",
+        status: "healthy"
     });
 });
 
-const isValidLocation = (location) => {
+const validateAddress = (address) => {
     return (
-        location &&
-        typeof location.city === "string" &&
-        location.city.trim().length > 0 &&
-        typeof location.pincode === "string" &&
-        /^\d{6}$/.test(location.pincode)
+        address &&
+        typeof address.city === "string" &&
+        address.city.trim().length > 0 &&
+        /^\d{6}$/.test(String(address.postalCode))
     );
 };
 
-const isValidPackage = (pkg) => {
-    if (!pkg) return false;
-
-    return ["weightKg", "lengthCm", "widthCm", "heightCm"].every(
-        (field) =>
-            typeof pkg[field] === "number" &&
-            Number.isFinite(pkg[field]) &&
-            pkg[field] > 0
+const validatePackage = (details) => {
+    return (
+        details &&
+        Number(details.weightKg) > 0 &&
+        Number(details.lengthCm) > 0 &&
+        Number(details.widthCm) > 0 &&
+        Number(details.heightCm) > 0
     );
 };
 
-const calculateRates = (shipment, allowedCarrierCodes) => {
-    const { pickup, delivery, package: pkg } = shipment;
+// Existing Day 12 rate calculation
+
+const calculateRates = (shipment) => {
+    const {
+        pickup,
+        delivery,
+        packageDetails,
+        allowedCarrierCodes = []
+    } = shipment;
 
     const volumetricWeight =
-        (pkg.lengthCm * pkg.widthCm * pkg.heightCm) / 5000;
+        (packageDetails.lengthCm *
+            packageDetails.widthCm *
+            packageDetails.heightCm) / 5000;
 
     const chargeableWeight = Math.max(
-        pkg.weightKg,
+        packageDetails.weightKg,
         volumetricWeight
     );
 
     const sameCity =
-        pickup.city.trim().toLowerCase() ===
-        delivery.city.trim().toLowerCase();
+        pickup.city.toLowerCase() === delivery.city.toLowerCase();
 
-    const routeMultiplier = sameCity ? 1 : 1.35;
+    const cityMultiplier = sameCity ? 1 : 1.35;
 
     const carriers = [
         {
@@ -79,18 +90,19 @@ const calculateRates = (shipment, allowedCarrierCodes) => {
     ];
 
     return carriers
-        .filter((carrier) =>
+        .filter(carrier =>
+            allowedCarrierCodes.length === 0 ||
             allowedCarrierCodes.includes(carrier.carrierCode)
         )
-        .map((carrier) => ({
+        .map(carrier => ({
             carrierCode: carrier.carrierCode,
             carrierName: carrier.carrierName,
             serviceType: carrier.serviceType,
             price: Number(
                 (
                     (carrier.basePrice +
-                        chargeableWeight * carrier.perKg) *
-                    routeMultiplier
+                        carrier.perKg * chargeableWeight) *
+                    cityMultiplier
                 ).toFixed(2)
             ),
             currency: "INR",
@@ -101,75 +113,195 @@ const calculateRates = (shipment, allowedCarrierCodes) => {
 
 app.post("/api/rates", async (req, res) => {
     try {
-        const { pickup, delivery, package: pkg, allowedCarrierCodes } =
-            req.body;
-
-        if (!isValidLocation(pickup)) {
-            return res.status(400).json({
-                success: false,
-                message: "Pickup city and a valid 6-digit pincode are required"
-            });
-        }
-
-        if (!isValidLocation(delivery)) {
-            return res.status(400).json({
-                success: false,
-                message: "Delivery city and a valid 6-digit pincode are required"
-            });
-        }
-
-        if (!isValidPackage(pkg)) {
-            return res.status(400).json({
-                success: false,
-                message: "Weight and all package dimensions must be positive numbers"
-            });
-        }
+        const {
+            pickup,
+            delivery,
+            packageDetails,
+            allowedCarrierCodes
+        } = req.body;
 
         if (
-            !Array.isArray(allowedCarrierCodes) ||
-            allowedCarrierCodes.length === 0
+            !validateAddress(pickup) ||
+            !validateAddress(delivery) ||
+            !validatePackage(packageDetails)
         ) {
-            return res.status(200).json({
-                success: true,
-                rates: [],
-                message: "No carriers are available for this seller"
+            return res.status(400).json({
+                success: false,
+                message: "Invalid shipment information"
             });
         }
 
-        // Simulate an unavailable external carrier service.
         if (process.env.MOCK_CARRIER_FAIL === "true") {
             return res.status(503).json({
                 success: false,
-                message: "Mock carrier service is temporarily unavailable"
+                message: "Mock carrier is temporarily unavailable"
             });
         }
 
-        // Simulate a slow external API for timeout testing.
         const delay = Number(process.env.MOCK_CARRIER_DELAY_MS || 0);
 
         if (delay > 0) {
-            await new Promise((resolve) => setTimeout(resolve, delay));
+            await new Promise(resolve => setTimeout(resolve, delay));
         }
 
-        const rates = calculateRates(
-            { pickup, delivery, package: pkg },
+        const rates = calculateRates({
+            pickup,
+            delivery,
+            packageDetails,
             allowedCarrierCodes
-        );
+        });
 
-        return res.status(200).json({
+        return res.json({
             success: true,
             rates
         });
     } catch (error) {
-        console.error("Mock carrier API error:", error);
+        console.error("Rate error:", error);
 
         return res.status(500).json({
             success: false,
-            message: "Unable to calculate carrier rates"
+            message: "Unable to calculate shipping rates"
         });
     }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Mock carrier API running on port ${PORT}`);
+// Generate a shipping label
+
+app.post("/api/labels", async (req, res) => {
+    try {
+        const {
+            shipmentId,
+            orderId,
+            carrierCode,
+            carrierName,
+            serviceType
+        } = req.body;
+
+        if (
+            !shipmentId ||
+            !orderId ||
+            !carrierCode ||
+            !carrierName ||
+            !serviceType
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Required label information is missing"
+            });
+        }
+
+        // Same shipment must always return the same label.
+        if (generatedLabels.has(shipmentId)) {
+            return res.json({
+                success: true,
+                label: generatedLabels.get(shipmentId),
+                reused: true
+            });
+        }
+
+        if (process.env.MOCK_CARRIER_FAIL === "true") {
+            return res.status(503).json({
+                success: false,
+                message: "Carrier label service is unavailable"
+            });
+        }
+
+        const label = {
+            shipmentId,
+            orderId,
+            carrierCode,
+            carrierName,
+            serviceType,
+            trackingNumber: `TRK-${randomUUID().slice(0, 12).toUpperCase()}`,
+            labelReference: `LBL-${randomUUID().slice(0, 12).toUpperCase()}`,
+            labelUrl: `https://mock-carrier.local/labels/${shipmentId}`,
+            createdAt: new Date().toISOString()
+        };
+
+        generatedLabels.set(shipmentId, label);
+
+        return res.status(201).json({
+            success: true,
+            label,
+            reused: false
+        });
+    } catch (error) {
+        console.error("Label error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to generate shipping label"
+        });
+    }
+});
+
+// Create a carrier manifest
+
+app.post("/api/manifests", async (req, res) => {
+    try {
+        const {
+            carrierCode,
+            shipmentIds,
+            trackingNumbers
+        } = req.body;
+
+        if (
+            !carrierCode ||
+            !Array.isArray(shipmentIds) ||
+            shipmentIds.length === 0 ||
+            !Array.isArray(trackingNumbers) ||
+            trackingNumbers.length !== shipmentIds.length
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Valid shipment IDs and tracking numbers are required"
+            });
+        }
+
+        const existingKey = [...shipmentIds].sort().join(":");
+
+        if (generatedManifests.has(existingKey)) {
+            return res.json({
+                success: true,
+                manifest: generatedManifests.get(existingKey),
+                reused: true
+            });
+        }
+
+        if (process.env.MOCK_CARRIER_FAIL === "true") {
+            return res.status(503).json({
+                success: false,
+                message: "Carrier manifest service is unavailable"
+            });
+        }
+
+        const manifest = {
+            manifestReference:
+                `MAN-${randomUUID().slice(0, 12).toUpperCase()}`,
+            carrierCode,
+            shipmentIds,
+            trackingNumbers,
+            shipmentCount: shipmentIds.length,
+            createdAt: new Date().toISOString()
+        };
+
+        generatedManifests.set(existingKey, manifest);
+
+        return res.status(201).json({
+            success: true,
+            manifest,
+            reused: false
+        });
+    } catch (error) {
+        console.error("Manifest error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to create manifest"
+        });
+    }
+});
+
+app.listen(PORT, () => {
+    console.log(`Mock carrier running on port ${PORT}`);
 });

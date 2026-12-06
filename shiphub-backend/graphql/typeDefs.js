@@ -10,6 +10,55 @@ export const typeDefs = parse(`
         CANCELLED
     }
 
+    enum ShipmentStatus {
+        PENDING
+        LABEL_CREATED
+        LABEL_FAILED
+        MANIFESTED
+        PICKED_UP
+        IN_TRANSIT
+        DELIVERED
+        CANCELLED
+    }
+
+    type ShipmentStatusEvent {
+        status: ShipmentStatus!
+        note: String
+        changedAt: String
+    }
+
+    type Shipment {
+        id: ID!
+        orderId: ID!
+        carrierCode: String!
+        carrierName: String!
+        serviceType: String!
+        price: Float!
+        currency: String!
+        estimatedDeliveryDays: Int!
+        trackingNumber: String
+        labelReference: String
+        labelUrl: String
+        status: ShipmentStatus!
+        statusHistory: [ShipmentStatusEvent!]!
+        labelError: String
+        manifestId: ID
+        createdAt: String
+        updatedAt: String
+    }
+
+    type Manifest {
+        id: ID!
+        manifestReference: String!
+        carrierCode: String!
+        carrierName: String!
+        shipmentIds: [ID!]!
+        trackingNumbers: [String!]!
+        shipmentCount: Int!
+        createdAt: String
+    }
+
+
     type ShippingAddress {
         street: String
         city: String
@@ -73,6 +122,7 @@ export const typeDefs = parse(`
         carrier: String
         createdAt: String
         updatedAt: String
+        shipment: Shipment
     }
 
     type OrderPage {
@@ -153,6 +203,8 @@ export const typeDefs = parse(`
         carrier(id: ID!): Carrier
 
         shippingRates(orderId: ID!): [ShippingRate!]!
+        shipment(orderId: ID!): Shipment
+        manifest(id: ID!): Manifest
     }
 
     type Mutation {
@@ -180,5 +232,12 @@ export const typeDefs = parse(`
         createCarrier(input: CreateCarrierInput!): Carrier!
         updateCarrier(id: ID!, input: UpdateCarrierInput!): Carrier
         deleteCarrier(id: ID!): Carrier
+        generateShippingLabel(orderId: ID!): Shipment!
+        updateShipmentStatus(
+            shipmentId: ID!
+            status: ShipmentStatus!
+        ): Shipment!
+
+        createManifest(shipmentIds: [ID!]!): Manifest!
     }
 `);
