@@ -1,48 +1,69 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+
 import orderRoutes from "./routes/orderRoutes.js";
-import connectDB from "./config/db.js";
-import { connectPostgres } from "./config/postgres.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
+import webhookRoutes from "./routes/webhookRoutes.js";
+
+import connectDB from "./config/db.js";
+import { connectPostgres } from "./config/postgres.js";
+
 import { ApolloServer } from "@apollo/server";
 import { expressMiddleware } from "@as-integrations/express5";
+
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
+
 dotenv.config();
+
 const app = express();
+
 const apolloServer = new ApolloServer({
     typeDefs,
     resolvers
 });
+
 app.use(cors({
     origin: process.env.FRONTEND_URL
 }));
+
 app.use(express.json());
+
 app.use((req, res, next) => {
     console.log(`${req.method} ${req.url}`);
     next();
 });
+
+// Day 14: carrier tracking webhook
+app.use("/webhooks", webhookRoutes);
+
+// Existing REST routes
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
 app.use("/carriers", carrierRoutes);
+
 const PORT = process.env.PORT || 3000;
 
 const startServer = async () => {
     await connectDB();
     await connectPostgres();
+
     await apolloServer.start();
+
     app.use(
         "/graphql",
         expressMiddleware(apolloServer)
     );
+
     app.use((req, res) => {
         res.status(404).json({
             success: false,
             message: "Route not found"
         });
     });
+
     app.use((err, req, res, next) => {
         console.error("Server Error:", err);
 
@@ -61,7 +82,9 @@ const startServer = async () => {
             return res.status(400).json({
                 success: false,
                 message: "Validation failed",
-                errors: Object.values(err.errors).map(error => error.message)
+                errors: Object.values(err.errors).map(
+                    error => error.message
+                )
             });
         }
 
@@ -105,9 +128,11 @@ const startServer = async () => {
             message: "Internal server error"
         });
     });
+
     app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
         console.log(`GraphQL endpoint: http://localhost:${PORT}/graphql`);
+        console.log(`Carrier webhook: http://localhost:${PORT}/webhooks/carrier`);
     });
 };
 

@@ -58,19 +58,34 @@ The application provides an interface to create and view orders, manage seller a
 - Handle invalid shipment status transitions.
 - Preserve shipment and tracking information across backend restarts.
 
-### 6. Database Management
-- MongoDB stores order, package, selected shipping rate, shipment, and manifest information.
+### 6. Tracking Webhooks and Reliability – Day 14
+- Receive shipment tracking events from the mock carrier API through webhooks.
+- Validate incoming tracking event information.
+- Authenticate webhook requests using a shared secret.
+- Process `PICKED_UP`, `IN_TRANSIT`, and `DELIVERED` tracking events.
+- Identify shipments using shipment ID, carrier code, and tracking number.
+- Store received tracking events in MongoDB.
+- Prevent duplicate event processing using unique event IDs.
+- Handle unknown shipments and invalid status transitions.
+- Retry failed webhook deliveries.
+- Implement exponential backoff with retry delays of 1, 2, 4, and 8 seconds.
+- Limit webhook delivery to five attempts.
+- Implement a circuit breaker with `CLOSED`, `OPEN`, and `HALF_OPEN` states.
+- Test circuit breaker recovery when the backend becomes available again.
+
+### 7. Database Management
+- MongoDB stores order, package, selected shipping rate, shipment, manifest, and tracking event information.
 - PostgreSQL stores sellers, carriers, and seller-carrier relationships.
 - Primary key and foreign key constraints maintain relational integrity.
 - SQL JOIN and GROUP BY queries demonstrate relational data retrieval.
 
-### 7. Pagination and Filtering
+### 8. Pagination and Filtering
 - Display orders page by page.
 - Select the number of records per page.
 - Filter orders using their status.
 - Navigate between pages.
 
-### 8. Docker
+### 9. Docker
 - Run the backend with MongoDB and PostgreSQL using Docker Compose.
 - Run the mock carrier API as a separate service.
 - Use Docker volumes for database persistence.
@@ -111,8 +126,8 @@ The application provides an interface to create and view orders, manage seller a
        Orders      Sellers      and Shipment
        Shipments   Carriers     Services
        Manifests      |            |
-                      |            v
-                      |      Mock Carrier API
+       Tracking       |            v
+       Events         |      Mock Carrier API
                       |            |
                       +------------+
 ```
@@ -153,8 +168,8 @@ The carrier integration uses a separate mock carrier service.
 - **GraphQL Backend:** Handles order, seller, carrier, rate-shopping, label-generation, and shipment-management operations.
 - **Carrier Rate Service:** Communicates with the mock carrier API and handles timeouts and errors.
 - **Shipment Service:** Handles label generation, shipment creation, manifest creation, status transitions, and shipment persistence.
-- **Mock Carrier API:** Generates shipping rates and simulates carrier responses.
-- **MongoDB:** Stores order details, package information, delivery address, selected shipping service, shipment details, and manifest references.
+- **Mock Carrier API:** Generates shipping rates, simulates carrier responses, and sends shipment tracking webhooks.
+- **MongoDB:** Stores order details, package information, delivery address, selected shipping service, shipment details, manifest information, and tracking events.
 - **PostgreSQL:** Stores seller information, carrier information, and seller-carrier relationships.
 
 ---
@@ -169,9 +184,11 @@ The carrier integration uses a separate mock carrier service.
 - Stores tracking numbers and label references.
 - Stores shipment status history.
 - Stores manifest information and shipment associations.
+- Stores carrier tracking event information and processing status.
 - Uses Mongoose schemas.
 - Supports order and shipment creation, retrieval, and updates.
 - Uses a unique idempotency key to prevent duplicate order creation.
+- Uses unique tracking event IDs to prevent duplicate event processing.
 
 ### PostgreSQL
 - Stores seller information.
@@ -187,6 +204,7 @@ The carrier integration uses a separate mock carrier service.
 | Orders | MongoDB |
 | Shipments | MongoDB |
 | Manifests | MongoDB |
+| Tracking Events | MongoDB |
 | Sellers | PostgreSQL |
 | Carriers | PostgreSQL |
 | Seller-carrier relationships | PostgreSQL |
@@ -199,6 +217,7 @@ The carrier integration uses a separate mock carrier service.
 - Provides endpoints for orders, sellers, and carriers.
 - Handles HTTP requests through Express controllers.
 - Uses service functions to perform business operations.
+- Provides a webhook endpoint to receive carrier tracking events.
 
 ### GraphQL API
 - Provides a single `/graphql` endpoint.
@@ -1462,6 +1481,549 @@ The shipment and manifest information is persisted in MongoDB and remains availa
 
 ---
 
+# Tracking Webhooks and Reliability – Day 14
+
+## 1. Overview
+
+Day 14 introduces reliable shipment tracking updates through webhooks.
+
+After a carrier collects a parcel, its tracking status changes as it moves through the delivery network.
+
+Instead of the backend continuously asking the carrier for tracking updates, the carrier can send notifications to the backend whenever a tracking event occurs.
+
+These notifications are called **webhooks**.
+
+The mock carrier API sends tracking events to the ShipHub backend, and the backend processes those events to update the corresponding shipment status.
+
+The implementation also handles duplicate events, temporary delivery failures, retries, and backend availability using a circuit breaker.
+
+## 2. Understanding Webhooks
+
+A webhook is an HTTP request sent automatically by one application to another when a particular event occurs.
+
+In ShipHub:
+
+- The mock carrier API acts as the webhook sender.
+- The ShipHub backend acts as the webhook receiver.
+- The carrier sends tracking information to the backend.
+- The backend validates the event and updates shipment information.
+
+### API Request vs Webhook
+
+| API Request | Webhook |
+|---|---|
+| The client requests information or an operation. | The sender notifies another application about an event. |
+| The client initiates the request. | The event source initiates the notification. |
+| Example: Backend requests available shipping rates. | Example: Carrier notifies backend that a shipment was picked up. |
+
+### Webhook Flow
+
+```text
+Mock Carrier API
+       |
+       | Shipment Tracking Event
+       v
+ShipHub Backend
+       |
+       v
+Webhook Receiver
+       |
+       v
+Validate Webhook
+       |
+       v
+Identify Shipment
+       |
+       v
+Process Tracking Event
+       |
+       v
+Update Shipment Status
+       |
+       v
+Update Order Status
+```
+
+## 3. Tracking Events
+
+The mock carrier API supports the following tracking event types:
+
+| Event Type | Description |
+|---|---|
+| `PICKED_UP` | Carrier has collected the shipment |
+| `IN_TRANSIT` | Shipment is moving through the carrier network |
+| `DELIVERED` | Shipment has reached its destination |
+
+Each tracking event contains information such as:
+
+- Event ID
+- Shipment ID
+- Tracking number
+- Carrier code
+- Event type
+- Event timestamp
+
+### Example Tracking Event
+
+```json
+{
+  "eventId": "EVT-example-001",
+  "shipmentId": "shipment-id",
+  "trackingNumber": "TRK-example",
+  "carrierCode": "SWIFT_POST",
+  "eventType": "PICKED_UP",
+  "timestamp": "2026-12-06T17:00:00.000Z"
+}
+```
+
+The unique event ID helps identify individual webhook notifications and prevent duplicate processing.
+
+## 4. Backend Webhook Receiver
+
+The backend provides the following webhook endpoint:
+
+```http
+POST /webhooks/carrier
+```
+
+The mock carrier sends tracking events to this endpoint.
+
+The backend performs the following operations:
+
+1. Receives the webhook request.
+2. Checks whether the webhook secret is configured.
+3. Validates the shared webhook secret.
+4. Validates the tracking event fields.
+5. Checks the event type and timestamp.
+6. Identifies the shipment using shipment ID, carrier code, and tracking number.
+7. Checks whether the event has already been processed.
+8. Validates the shipment status transition.
+9. Updates the shipment and corresponding order when the transition is valid.
+10. Records the event processing result.
+
+### Webhook Authentication
+
+The mock carrier sends the shared secret using the following HTTP header:
+
+```http
+x-webhook-secret: configured-webhook-secret
+```
+
+The backend compares the received secret with its configured secret.
+
+An invalid secret is rejected with HTTP `401 Unauthorized`.
+
+If the webhook secret is not configured, the receiver returns HTTP `503 Service Unavailable`.
+
+The secret is configured through environment variables and should not be exposed in source code or public documentation.
+
+## 5. Tracking Event Persistence
+
+Tracking events are stored in MongoDB using a dedicated tracking event model.
+
+The stored information includes:
+
+- Event ID
+- Carrier code
+- Shipment ID
+- Tracking number
+- Event type
+- Event timestamp
+- Processing status
+- Number of processing attempts
+- Last processing error
+- Ignored reason
+- Received timestamp
+- Processed timestamp
+
+### Processing Statuses
+
+| Status | Description |
+|---|---|
+| `RECEIVED` | Event has been received |
+| `PROCESSING` | Backend is processing the event |
+| `PROCESSED` | Event was processed successfully |
+| `IGNORED` | Event was not applied, for example because the shipment status transition was invalid |
+| `FAILED` | Event processing failed |
+
+A unique event ID is used to prevent the same tracking event from being processed more than once.
+
+## 6. Idempotent Webhook Processing
+
+Webhook senders may deliver the same event more than once.
+
+This can happen when:
+- The sender does not receive a response.
+- The network connection fails.
+- The sender retries a request.
+- A delivery operation is repeated.
+
+The backend uses the unique tracking event ID to identify duplicate events.
+
+If an event has already been processed or ignored, the backend does not process it again and returns a successful response for the duplicate.
+
+This prevents duplicate status history entries and repeated processing of the same tracking event.
+
+### Example
+
+If the carrier sends the same event twice with the same event ID:
+
+```text
+First Request
+     |
+     v
+Event Stored and Processed
+     |
+     v
+Second Request
+     |
+     v
+Existing Event Identified
+     |
+     v
+Duplicate Processing Prevented
+```
+
+## 7. Shipment Status Synchronization
+
+The webhook service uses the existing shipment service to update shipment status.
+
+The supported tracking events correspond to the shipment lifecycle:
+
+| Tracking Event | Shipment Status |
+|---|---|
+| `PICKED_UP` | `PICKED_UP` |
+| `IN_TRANSIT` | `IN_TRANSIT` |
+| `DELIVERED` | `DELIVERED` |
+
+The backend validates the transition before updating the shipment.
+
+If the event cannot be applied because the shipment is already in a later or terminal state, the event is marked as `IGNORED`.
+
+For valid transitions:
+- Shipment status is updated.
+- Shipment status history is maintained.
+- Corresponding order status is updated.
+
+Unknown shipments are not processed and result in an appropriate not-found response.
+
+## 8. Webhook Retry Mechanism
+
+A webhook delivery can fail because of temporary network problems or backend unavailability.
+
+To handle temporary failures, the mock carrier API retries webhook delivery.
+
+The implementation supports:
+- Maximum of five delivery attempts.
+- Retry delays of 1, 2, 4, and 8 seconds.
+- A request timeout of 5 seconds for each webhook attempt.
+- Retries for network errors, HTTP 5xx responses, and HTTP 429 responses.
+- No retry for other permanent HTTP 4xx responses.
+
+### Exponential Backoff
+
+Exponential backoff increases the waiting time between consecutive retry attempts.
+
+| Attempt | Retry Delay |
+|---|---:|
+| 1 | Initial request |
+| 2 | 1 second |
+| 3 | 2 seconds |
+| 4 | 4 seconds |
+| 5 | 8 seconds |
+
+### Retry Flow
+
+```text
+Send Webhook
+     |
+     v
+Did Delivery Succeed?
+     |
+  +--+--+
+  |     |
+ Yes    No
+  |     |
+  v     v
+Return  Check Error
+Success |
+        v
+  Is Error Temporary?
+        |
+     +--+--+
+     |     |
+    Yes    No
+     |     |
+     v     v
+  Retry   Stop
+     |
+     v
+Wait Using
+Exponential Backoff
+     |
+     v
+Next Attempt
+```
+
+If all five attempts fail, the mock carrier records the failed delivery and returns an error response.
+
+The delivery record includes:
+- Event information.
+- Attempt number.
+- Attempt timestamp.
+- HTTP response status, when available.
+- Success or failure.
+- Error details.
+
+The mock carrier also provides a delivery inspection endpoint:
+
+```http
+GET /api/tracking-events/:eventId/delivery
+```
+
+This endpoint returns the recorded delivery attempts for an event.
+
+## 9. Circuit Breaker
+
+Repeatedly sending webhook requests to an unavailable backend wastes time and resources.
+
+To prevent repeated requests during an outage, the mock carrier API implements a circuit breaker.
+
+The circuit breaker temporarily blocks webhook delivery after repeated failures.
+
+The implementation uses three states.
+
+### CLOSED
+
+- Normal webhook delivery is allowed.
+- The carrier sends webhook requests to the backend.
+- Failed delivery batches increase the failure count.
+- Three failed delivery batches open the circuit.
+
+### OPEN
+
+- Webhook delivery is temporarily blocked.
+- New webhook requests are rejected without attempting delivery.
+- The circuit remains open for 15 seconds.
+- After the waiting period, the circuit allows a recovery test.
+
+### HALF_OPEN
+
+- The circuit allows one recovery test request.
+- Other requests are blocked while the test is running.
+- If the test succeeds, the circuit returns to `CLOSED`.
+- If the test fails, the circuit returns to `OPEN`.
+
+### Circuit Breaker Flow
+
+```text
+             CLOSED
+                |
+                |
+       3 Failed Delivery Batches
+                |
+                v
+              OPEN
+                |
+                |
+          Wait 15 Seconds
+                |
+                v
+            HALF_OPEN
+                |
+          Recovery Test
+           /        \
+          /          \
+      Success       Failure
+        |              |
+        v              v
+      CLOSED          OPEN
+```
+
+### Circuit Breaker Configuration
+
+| Setting | Value |
+|---|---:|
+| Failure threshold | 3 failed delivery batches |
+| Open duration | 15 seconds |
+| Normal delivery attempts | Maximum 5 |
+| Recovery test attempts | 1 |
+
+The circuit breaker state and delivery records are maintained in memory by the mock carrier service. They reset when the mock carrier process restarts.
+
+### Circuit Breaker Status Endpoint
+
+The mock carrier provides an endpoint to inspect the current circuit breaker state:
+
+```http
+GET /api/circuit-breaker
+```
+
+Example response:
+
+```json
+{
+  "state": "CLOSED",
+  "failureCount": 0,
+  "failureThreshold": 3,
+  "openDurationMs": 15000,
+  "probeInProgress": false
+}
+```
+
+## 10. Docker Compose Integration
+
+The mock carrier API sends webhooks to the backend using the Docker Compose service name.
+
+The webhook URL is configured as:
+
+```text
+http://backend:3000/webhooks/carrier
+```
+
+The backend and mock carrier communicate over the Docker Compose network.
+
+The mock carrier uses the following environment variables:
+
+```env
+SHIPHUB_WEBHOOK_URL=http://backend:3000/webhooks/carrier
+CARRIER_WEBHOOK_SECRET=your-configured-secret
+```
+
+The backend uses the same configured webhook secret to authenticate incoming requests.
+
+The secret value should be kept in the environment configuration and must not be committed to the public repository.
+
+## 11. Testing and Verification
+
+The Day 14 webhook and reliability implementation was verified using curl requests and Docker Compose.
+
+### Test 1: Successful Tracking Event Delivery
+
+A tracking event was sent from the mock carrier API to the backend.
+
+The event was successfully delivered with HTTP `200 OK`.
+
+The shipment status history showed the tracking lifecycle:
+
+```text
+PENDING
+   |
+   v
+LABEL_CREATED
+   |
+   v
+MANIFESTED
+   |
+   v
+PICKED_UP
+   |
+   v
+IN_TRANSIT
+   |
+   v
+DELIVERED
+```
+
+### Test 2: Duplicate Event Processing
+
+The same event ID was sent more than once.
+
+The backend stored only one tracking event record and marked the event as `IGNORED` when the requested transition was invalid for the already delivered shipment.
+
+The duplicate request did not create another tracking event record.
+
+### Test 3: Retry Mechanism
+
+The backend container was temporarily stopped to simulate backend unavailability.
+
+A tracking event was sent from the mock carrier API.
+
+All five delivery attempts failed with network errors.
+
+The recorded attempt timestamps confirmed the exponential backoff delays:
+
+- Approximately 1 second.
+- Approximately 2 seconds.
+- Approximately 4 seconds.
+- Approximately 8 seconds.
+
+This verified the maximum retry limit and exponential backoff implementation.
+
+### Test 4: Circuit Breaker CLOSED State
+
+Initially, the circuit breaker status endpoint returned:
+
+```json
+{
+  "state": "CLOSED",
+  "failureCount": 0,
+  "failureThreshold": 3,
+  "openDurationMs": 15000,
+  "probeInProgress": false
+}
+```
+
+Webhook delivery was allowed.
+
+### Test 5: Circuit Breaker OPEN State
+
+The backend was stopped, and three separate webhook delivery batches were attempted.
+
+Each delivery batch failed after five attempts.
+
+The failure count increased from 0 to 1, then 2, and finally 3.
+
+The circuit breaker changed to:
+
+```json
+{
+  "state": "OPEN",
+  "failureCount": 3,
+  "failureThreshold": 3,
+  "openDurationMs": 15000,
+  "probeInProgress": false
+}
+```
+
+This verified that the circuit breaker opens after three failed delivery batches.
+
+### Test 6: Circuit Breaker Recovery
+
+The backend was restarted after the circuit breaker entered the `OPEN` state.
+
+After the 15-second waiting period, a new tracking event was sent.
+
+The mock carrier allowed one recovery test request.
+
+The backend returned HTTP `200 OK`, and the circuit breaker returned to `CLOSED`.
+
+The final webhook response confirmed:
+
+```json
+{
+  "success": true,
+  "message": "Tracking event delivered",
+  "circuitState": "CLOSED"
+}
+```
+
+The event was accepted by the backend. Because the test shipment was already `DELIVERED`, its `PICKED_UP` transition could be ignored by the shipment state machine while still confirming that the backend was reachable.
+
+## 12. Result
+
+The Day 14 tracking webhook and reliability functionality was implemented and verified.
+
+The mock carrier API can send shipment tracking events to the backend.
+
+The backend validates incoming webhook requests, identifies shipments, prevents duplicate event processing, and updates shipment and order statuses when valid.
+
+The mock carrier API also supports retry delivery with exponential backoff and a circuit breaker to handle backend unavailability.
+
+The circuit breaker was tested through its `CLOSED`, `OPEN`, and recovery behavior, including successful return to `CLOSED` after the backend became available again.
+
+---
+
 # Request Validation and Error Handling
 
 The backend validates incoming requests and handles invalid input.
@@ -1481,6 +2043,9 @@ Examples of validation scenarios:
 - Malformed JSON request bodies.
 - Carrier API failures.
 - Carrier API timeouts.
+- Invalid webhook authentication.
+- Invalid tracking event information.
+- Unknown shipment tracking events.
 - Database connection failures.
 
 Appropriate HTTP status codes and GraphQL errors are returned for validation errors, conflicts, missing resources, and database availability errors.
@@ -1526,7 +2091,7 @@ It includes:
 - SQL JOIN queries.
 - SQL GROUP BY queries.
 
-MongoDB stores orders, shipments, and manifests using Mongoose models.
+MongoDB stores orders, shipments, manifests, and tracking events using Mongoose models.
 
 ---
 
@@ -1565,6 +2130,12 @@ Inspect manifests:
 
 ```javascript
 db.manifests.find().pretty()
+```
+
+Inspect tracking events:
+
+```javascript
+db.trackingevents.find().pretty()
 ```
 
 The exact collection names depend on the Mongoose model configuration.
@@ -1674,7 +2245,18 @@ The automated tests cover:
 - Request validation and error handling.
 - MongoDB and PostgreSQL database integration.
 
-Additional Day 13 fulfilment scenarios were verified through GraphQL requests, including label generation, duplicate label request protection, manifest creation, valid and invalid shipment transitions, order status synchronization, and persistence after backend restart.
+Additional Day 13 and Day 14 scenarios were verified through GraphQL operations, webhook requests, and Docker Compose testing.
+
+These included:
+- Label generation and duplicate label request protection.
+- Manifest creation.
+- Valid and invalid shipment status transitions.
+- Order status synchronization.
+- Persistence after backend restart.
+- Successful tracking webhook delivery.
+- Duplicate tracking event handling.
+- Webhook retry behavior and exponential backoff.
+- Circuit breaker state changes and recovery.
 
 **Note:** Start the test environment and prepare the PostgreSQL test database before running the tests. The test database setup commands need to be performed only during initial setup.
 
@@ -1730,6 +2312,10 @@ The project covers:
 - Shipment and tracking management.
 - Manifest creation.
 - Shipment status lifecycle management.
+- Carrier tracking webhooks.
+- Duplicate tracking event prevention.
+- Webhook retry mechanisms with exponential backoff.
+- Circuit breaker implementation and recovery.
 - Database persistence across backend restarts.
 
-The application provides a foundation for managing orders, sellers, carriers, and shipping fulfilment workflows.
+The application provides a foundation for managing orders, sellers, carriers, shipping fulfilment, and reliable shipment tracking workflows.

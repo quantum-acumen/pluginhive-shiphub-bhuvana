@@ -34,6 +34,10 @@ services:
       PORT: 4000
       MOCK_CARRIER_FAIL: ${MOCK_CARRIER_FAIL:-false}
       MOCK_CARRIER_DELAY_MS: ${MOCK_CARRIER_DELAY_MS:-0}
+      SHIPHUB_WEBHOOK_URL: http://backend:3000/webhooks/carrier
+      CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
+    ports:
+      - "4000:4000"
     expose:
       - "4000"
     healthcheck:

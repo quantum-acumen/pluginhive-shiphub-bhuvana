@@ -146,7 +146,7 @@ const loadRatesForOrder = async (order) => {
                 city: order.shippingAddress.city,
                 pincode: order.shippingAddress.postalCode
             },
-            package: {
+            packageDetails: {
                 weightKg: order.packageDetails.weightKg,
                 lengthCm: order.packageDetails.lengthCm,
                 widthCm: order.packageDetails.widthCm,
