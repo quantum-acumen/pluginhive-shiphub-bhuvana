@@ -3,9 +3,9 @@ const orderSchema = new mongoose.Schema(
     {
         id: {
             type: String,
-            required: true,
             unique: true,
-            trim: true
+            trim: true,
+            required: true
         },
         customer: {
             type: String,
@@ -20,6 +20,9 @@ const orderSchema = new mongoose.Schema(
             trim: true,
             minlength: 2,
             maxlength: 150
+        },
+        sellerId: {
+            type: Number,
         },
         status: {
             type: String,

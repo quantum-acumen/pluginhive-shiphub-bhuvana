@@ -1,13 +1,22 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
-export const createOrder = async (customer, product, idempotencyKey) => {
+export const createOrder = async (
+    customer,
+    product,
+    idempotencyKey,
+    sellerId = null
+) => {
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
+
     const existingOrder = await Order.findOne({ idempotencyKey });
+
     if (existingOrder) {
         if (
             existingOrder.customer !== normalizedCustomer ||
-            existingOrder.product !== normalizedProduct
+            existingOrder.product !== normalizedProduct ||
+            (sellerId !== null &&
+                existingOrder.sellerId !== Number(sellerId))
         ) {
             return { conflict: true };
         }
@@ -17,13 +26,16 @@ export const createOrder = async (customer, product, idempotencyKey) => {
             duplicate: true
         };
     }
+
     const newOrder = new Order({
         id: `ORD-${randomUUID()}`,
         customer: normalizedCustomer,
         product: normalizedProduct,
+        sellerId: sellerId === null ? undefined : Number(sellerId),
         status: "PENDING",
         idempotencyKey
     });
+
     try {
         const savedOrder = await newOrder.save();
 
@@ -31,7 +43,6 @@ export const createOrder = async (customer, product, idempotencyKey) => {
             order: savedOrder,
             duplicate: false
         };
-
     } catch (error) {
         if (error.code !== 11000) {
             throw error;
@@ -45,7 +56,9 @@ export const createOrder = async (customer, product, idempotencyKey) => {
 
         if (
             existingOrder.customer !== normalizedCustomer ||
-            existingOrder.product !== normalizedProduct
+            existingOrder.product !== normalizedProduct ||
+            (sellerId !== null &&
+                existingOrder.sellerId !== Number(sellerId))
         ) {
             return { conflict: true };
         }
@@ -85,4 +98,35 @@ export const getAllOrders = async (status, page, limit) => {
 
 export const getOrderById = async (id) => {
     return await Order.findOne({ id });
+};
+
+export const updateOrder = async (id, updates) => {
+    const order = await Order.findOne({ id });
+
+    if (!order) {
+        return null;
+    }
+
+    const allowedFields = [
+        "customer",
+        "product",
+        "status",
+        "trackingNumber",
+        "carrier"
+    ];
+
+    for (const field of allowedFields) {
+        if (updates[field] !== undefined) {
+            order[field] = updates[field];
+        }
+    }
+
+    if (updates.shippingAddress !== undefined) {
+        order.shippingAddress = {
+            ...(order.shippingAddress?.toObject?.() || {}),
+            ...updates.shippingAddress
+        };
+    }
+
+    return await order.save();
 };

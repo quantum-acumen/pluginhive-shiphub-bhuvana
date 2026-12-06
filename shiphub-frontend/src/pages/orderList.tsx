@@ -31,36 +31,68 @@ function OrderList() {
             setError("");
 
             try {
-                const params = new URLSearchParams({
-                    page: String(page),
-                    limit: String(limit)
-                });
-
-                if (status) {
-                    params.append("status", status);
-                }
+                const query = `
+                    query GetOrders($status: OrderStatus, $page: Int, $limit: Int) {
+                        orders(status: $status, page: $page, limit: $limit) {
+                            data {
+                                id
+                                customer
+                                product
+                                status
+                            }
+                            currentPage
+                            pageSize
+                            totalRecords
+                            totalPages
+                        }
+                    }
+                `;
 
                 const response = await fetch(
-                    `${import.meta.env.VITE_API_URL}/orders?${params}`
+                    `${import.meta.env.VITE_API_URL}/graphql`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            query,
+                            variables: {
+                                status: status || null,
+                                page,
+                                limit
+                            }
+                        })
+                    }
                 );
 
                 const result = await response.json();
 
-                if (!response.ok) {
-                    throw new Error(result.message || "Failed to fetch orders");
+                if (result.errors) {
+                    throw new Error(result.errors[0].message);
                 }
 
-                setOrders(result.data);
-                setPagination(result.pagination);
+                if (!response.ok) {
+                    throw new Error("Failed to fetch orders");
+                }
 
-            } catch (err) {
-                setError(
-                    err instanceof Error ? err.message : "Something went wrong"
-                );
-            } finally {
-                setLoading(false);
-            }
-        };
+                setOrders(result.data.orders.data);
+
+                setPagination({
+                    currentPage: result.data.orders.currentPage,
+                    pageSize: result.data.orders.pageSize,
+                    totalRecords: result.data.orders.totalRecords,
+                    totalPages: result.data.orders.totalPages
+                });
+
+                } catch (err) {
+                    setError(
+                        err instanceof Error ? err.message : "Something went wrong"
+                    );
+                } finally {
+                    setLoading(false);
+                }
+            };
 
         fetchOrders();
     }, [page, limit, status]);

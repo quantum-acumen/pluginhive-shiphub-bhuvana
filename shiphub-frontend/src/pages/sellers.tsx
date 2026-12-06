@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 
 interface Seller {
     id: number;
-    seller_code: string;
+    sellerCode: string;
     name: string;
-    contact_email: string;
+    contactEmail: string;
     city: string;
-    pickup_pincode: string;
-    is_active: boolean;
+    pickupPincode: string;
+    isActive: boolean;
 }
 
 interface SellerForm {
@@ -41,14 +41,39 @@ function Sellers() {
     const [saving, setSaving] = useState(false);
 
     const getSellers = async (): Promise<Seller[]> => {
-        const response = await fetch(`${API_URL}/sellers`);
+        const query = `
+            query GetSellers {
+                sellers {
+                    id
+                    sellerCode
+                    name
+                    contactEmail
+                    city
+                    pickupPincode
+                    isActive
+                }
+            }
+        `;
+
+        const response = await fetch(`${API_URL}/graphql`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ query })
+        });
+
         const result = await response.json();
 
-        if (!response.ok) {
-            throw new Error(result.message || "Failed to fetch sellers");
+        if (result.errors) {
+            throw new Error(result.errors[0].message);
         }
 
-        return result.data;
+        if (!response.ok) {
+            throw new Error("Failed to fetch sellers");
+        }
+
+        return result.data.sellers;
     };
 
     const fetchSellers = async () => {
@@ -107,19 +132,18 @@ function Sellers() {
         setEditingId(seller.id);
 
         setForm({
-            seller_code: seller.seller_code,
+            seller_code: seller.sellerCode,
             name: seller.name,
-            contact_email: seller.contact_email,
+            contact_email: seller.contactEmail,
             city: seller.city,
-            pickup_pincode: seller.pickup_pincode,
-            is_active: seller.is_active
+            pickup_pincode: seller.pickupPincode,
+            is_active: seller.isActive
         });
 
         setError("");
         setSuccess("");
         setShowForm(true);
     };
-
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
@@ -127,24 +151,63 @@ function Sellers() {
         setError("");
         setSuccess("");
 
-        try {
-            const response = await fetch(
-                editingId
-                    ? `${API_URL}/sellers/${editingId}`
-                    : `${API_URL}/sellers`,
-                {
-                    method: editingId ? "PUT" : "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(form)
+        const mutation = editingId
+            ? `
+                mutation UpdateSeller($id: ID!, $input: UpdateSellerInput!) {
+                    updateSeller(id: $id, input: $input) {
+                        id
+                        sellerCode
+                        name
+                        contactEmail
+                        city
+                        pickupPincode
+                        isActive
+                    }
                 }
-            );
+            `
+            : `
+                mutation CreateSeller($input: CreateSellerInput!) {
+                    createSeller(input: $input) {
+                        id
+                        sellerCode
+                        name
+                        contactEmail
+                        city
+                        pickupPincode
+                        isActive
+                    }
+                }
+            `;
+
+        const variables = {
+            ...(editingId ? { id: String(editingId) } : {}),
+            input: {
+                sellerCode: form.seller_code,
+                name: form.name,
+                contactEmail: form.contact_email,
+                city: form.city,
+                pickupPincode: form.pickup_pincode,
+                isActive: form.is_active
+            }
+        };
+
+        try {
+            const response = await fetch(`${API_URL}/graphql`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ query: mutation, variables })
+            });
 
             const result = await response.json();
 
+            if (result.errors) {
+                throw new Error(result.errors[0].message);
+            }
+
             if (!response.ok) {
-                throw new Error(result.message || "Failed to save seller");
+                throw new Error("Failed to save seller");
             }
 
             setShowForm(false);
@@ -166,7 +229,7 @@ function Sellers() {
             setSaving(false);
         }
     };
-
+    
     const handleDelete = async (id: number) => {
         const confirmed = window.confirm(
             "Are you sure you want to delete this seller?"
@@ -177,15 +240,36 @@ function Sellers() {
         setError("");
         setSuccess("");
 
+        const mutation = `
+            mutation DeleteSeller($id: ID!) {
+                deleteSeller(id: $id) {
+                    id
+                    sellerCode
+                    name
+                }
+            }
+        `;
+
         try {
-            const response = await fetch(`${API_URL}/sellers/${id}`, {
-                method: "DELETE"
+            const response = await fetch(`${API_URL}/graphql`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    query: mutation,
+                    variables: { id: String(id) }
+                })
             });
 
             const result = await response.json();
 
+            if (result.errors) {
+                throw new Error(result.errors[0].message);
+            }
+
             if (!response.ok) {
-                throw new Error(result.message || "Failed to delete seller");
+                throw new Error("Failed to delete seller");
             }
 
             setSuccess("Seller deleted successfully.");
@@ -196,6 +280,7 @@ function Sellers() {
             );
         }
     };
+
 
     return (
         <div className="orders-page">
@@ -376,50 +461,42 @@ function Sellers() {
                             </thead>
 
                             <tbody>
-                                {sellers.map((seller) => (
-                                    <tr key={seller.id}>
-                                        <td>{seller.id}</td>
-                                        <td>{seller.seller_code}</td>
-                                        <td>{seller.name}</td>
-                                        <td>{seller.contact_email}</td>
-                                        <td>{seller.city}</td>
-                                        <td>{seller.pickup_pincode}</td>
-                                        <td>
-                                            <span
-                                                className={`status-badge ${
-                                                    seller.is_active
-                                                        ? "delivered"
-                                                        : "cancelled"
-                                                }`}
-                                            >
-                                                {seller.is_active
-                                                    ? "Active"
-                                                    : "Inactive"}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <div className="action-buttons">
-                                                <button
-                                                    className="edit-button"
-                                                    onClick={() =>
-                                                        openEditForm(seller)
-                                                    }
+                                    {sellers.map((seller) => (
+                                        <tr key={seller.id}>
+                                            <td>{seller.id}</td>
+                                            <td>{seller.sellerCode}</td>
+                                            <td>{seller.name}</td>
+                                            <td>{seller.contactEmail}</td>
+                                            <td>{seller.city}</td>
+                                            <td>{seller.pickupPincode}</td>
+                                            <td>
+                                                <span
+                                                    className={`status-badge ${
+                                                        seller.isActive ? "delivered" : "cancelled"
+                                                    }`}
                                                 >
-                                                    Edit
-                                                </button>
+                                                    {seller.isActive ? "Active" : "Inactive"}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div className="action-buttons">
+                                                    <button
+                                                        className="edit-button"
+                                                        onClick={() => openEditForm(seller)}
+                                                    >
+                                                        Edit
+                                                    </button>
 
-                                                <button
-                                                    className="delete-button"
-                                                    onClick={() =>
-                                                        handleDelete(seller.id)
-                                                    }
-                                                >
-                                                    Delete
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                                    <button
+                                                        className="delete-button"
+                                                        onClick={() => handleDelete(seller.id)}
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
                             </tbody>
                         </table>
                     </div>

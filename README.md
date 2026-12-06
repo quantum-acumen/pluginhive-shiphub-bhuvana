@@ -14,6 +14,7 @@ The application provides an interface to create and view orders, manage seller a
 - Paginate order records.
 - Use idempotency keys to prevent duplicate order creation.
 - Generate unique order IDs.
+- Update existing orders.
 
 ### 2. Seller Management
 - Create sellers.
@@ -60,39 +61,48 @@ The application provides an interface to create and view orders, manage seller a
 | Backend | Node.js, Express.js |
 | Order Database | MongoDB, Mongoose |
 | Relational Database | PostgreSQL |
-| API Communication | REST API |
+| API Communication | REST API, GraphQL |
+| GraphQL Server | Apollo Server |
 | Testing | Jest |
 | Containerization | Docker, Docker Compose |
 | Version Control | Git, GitHub |
 
----
-
 ## Architecture
 
-ShipHub uses a separated frontend and backend architecture.
+ShipHub uses a separated frontend and backend architecture. The frontend communicates with the backend using both REST APIs and GraphQL.
 
 ```text
-                 User
-                   |
-                   v
-          React + TypeScript
-              Frontend
-                   |
-               REST APIs
-                   |
-                   v
-           Node.js + Express
-               Backend
-                   |
-          -------------------
-          |                 |
-          v                 v
-       MongoDB          PostgreSQL
-          |                 |
-        Orders       Sellers and Carriers
-                            |
-                     Seller-Carriers
-                       Relationship
+                  User
+                    |
+                    v
+           React + TypeScript
+               Frontend
+                    |
+             ----------------
+             |              |
+             v              v
+          REST API       GraphQL
+             |              |
+             v              v
+          ----------------------
+          |                    |
+          v                    v
+       Express             Apollo Server
+          |                    |
+          ----------- ----------
+                    |
+                    v
+             Shared Services
+                    |
+          ---------------------
+          |                   |
+          v                   v
+       MongoDB            PostgreSQL
+          |                   |
+        Orders        Sellers and Carriers
+                             |
+                      Seller-Carriers
+                        Relationship
 ```
 
 ### Database Responsibilities
@@ -100,7 +110,7 @@ ShipHub uses a separated frontend and backend architecture.
 **MongoDB**
 - Stores order information.
 - Uses Mongoose schemas.
-- Supports order creation and retrieval.
+- Supports order creation, retrieval, and updates.
 - Uses a unique idempotency key to prevent duplicate order creation.
 
 **PostgreSQL**
@@ -110,7 +120,21 @@ ShipHub uses a separated frontend and backend architecture.
 - Uses primary keys and foreign keys.
 - Supports SQL JOIN and GROUP BY queries.
 
----
+### API Responsibilities
+
+**REST API**
+- Provides endpoints for orders, sellers, and carriers.
+- Handles HTTP requests through Express controllers.
+- Uses service functions to perform business operations.
+
+**GraphQL API**
+- Provides a single `/graphql` endpoint.
+- Uses Apollo Server to process GraphQL queries and mutations.
+- Uses resolvers to connect GraphQL operations to existing service functions.
+- Retrieves orders from MongoDB and sellers from PostgreSQL.
+- Allows clients to request only the fields they need.
+
+Both REST and GraphQL share the same underlying services and database records.
 
 ## Prerequisites
 
@@ -277,6 +301,7 @@ http://localhost:3000
 | POST | `/orders` | Create an order |
 | GET | `/orders` | Get all orders |
 | GET | `/orders/:id` | Get an order by ID |
+| PATCH | `/orders/:id` | Update an existing order |
 
 #### Create an Order
 
@@ -426,6 +451,20 @@ Returns the requested order if it exists.
 
 **404 Not Found:** Returned when the requested order does not exist.
 
+#### Update an Order
+
+**Endpoint:** `PATCH http://localhost:3000/orders/:id`
+
+Example:
+
+```bash
+curl -X PATCH http://localhost:3000/orders/ORD-generated-uuid \
+-H "Content-Type: application/json" \
+-d '{"customer":"Updated Customer"}'
+```
+
+Updates the specified order if it exists.
+
 #### Idempotency Behavior
 
 - A new idempotency key allows a new order to be created.
@@ -476,7 +515,253 @@ Example create carrier request:
   "is_active": true
 }
 ```
+---
 
+## GraphQL API Integration
+
+### 1. Overview
+
+GraphQL was integrated into the existing ShipHub backend using Apollo Server.
+
+It allows clients to retrieve and modify order and seller information through a single GraphQL endpoint.
+
+GraphQL works alongside the existing REST APIs without replacing them.
+
+### 2. GraphQL Configuration
+
+**Endpoint:**
+
+```text
+POST http://localhost:3000/graphql
+```
+
+**Request Header:**
+
+```http
+Content-Type: application/json
+```
+
+GraphQL was configured using:
+
+- `@apollo/server`
+- `graphql`
+- `@as-integrations/express5`
+
+### 3. GraphQL Architecture
+
+The GraphQL implementation follows this flow:
+
+```text
+Client Request
+      |
+      v
+GraphQL Endpoint
+      |
+      v
+Apollo Server
+      |
+      v
+GraphQL Resolvers
+      |
+      v
+Existing Service Functions
+      |
+      --------------------
+      |                  |
+      v                  v
+   MongoDB           PostgreSQL
+    Orders       Sellers and Carriers
+```
+
+Resolvers call existing service functions instead of directly accessing the database. This avoids duplicating business logic.
+
+### 4. GraphQL Schema
+
+The schema defines the available types, queries, and mutations.
+
+**Main Types:**
+
+| Type | Description |
+|---|---|
+| `Order` | Represents an order |
+| `Seller` | Represents a seller |
+| `ShippingAddress` | Represents shipping address details |
+| `OrderPage` | Represents paginated order results |
+| `OrderStatus` | Defines valid order statuses |
+| `ShippingAddressInput` | Input for shipping address information |
+| `UpdateOrderInput` | Input for updating an order |
+
+The Order type also supports a relationship with Seller through `sellerId` and the nested `seller` field.
+
+### Database Mapping
+
+| GraphQL Resource | Database |
+|---|---|
+| Orders | MongoDB |
+| Sellers | PostgreSQL |
+
+### 5. GraphQL Queries
+
+Queries retrieve data without modifying database records.
+
+| Query | Description |
+|---|---|
+| `orders` | Retrieves orders with pagination and optional status filtering |
+| `order(id)` | Retrieves a specific order |
+| `sellers` | Retrieves all sellers |
+| `seller(id)` | Retrieves a specific seller |
+
+#### Retrieve Orders
+
+```graphql
+{
+  orders(page: 1, limit: 10) {
+    data {
+      id
+      customer
+      product
+      status
+    }
+  }
+}
+```
+
+#### Retrieve a Specific Order
+
+```graphql
+{
+  order(id: "ORD-123") {
+    id
+    customer
+    product
+    status
+  }
+}
+```
+
+#### Retrieve Sellers
+
+```graphql
+{
+  sellers {
+    id
+    name
+    city
+    sellerCode
+  }
+}
+```
+
+#### Retrieve a Specific Seller
+
+```graphql
+{
+  seller(id: "1") {
+    id
+    name
+    city
+    sellerCode
+  }
+}
+```
+
+### 6. GraphQL Mutations
+
+Mutations are used to create and modify records.
+
+| Mutation | Description |
+|---|---|
+| `createOrder` | Creates a new order |
+| `updateOrder` | Updates an existing order |
+
+#### Create an Order
+
+```graphql
+mutation {
+  createOrder(
+    customer: "Test Customer"
+    product: "Laptop"
+    sellerId: "1"
+    idempotencyKey: "graphql-example-001"
+  ) {
+    id
+    customer
+    product
+    status
+    sellerId
+  }
+}
+```
+
+The create order mutation validates the seller ID and checks whether the seller exists in PostgreSQL before creating the order.
+
+#### Update an Order
+
+```graphql
+mutation {
+  updateOrder(
+    id: "ORD-123"
+    input: {
+      customer: "Updated Customer"
+    }
+  ) {
+    id
+    customer
+    product
+    status
+  }
+}
+```
+
+### 7. Error Handling
+
+GraphQL handles invalid input and missing records.
+
+Examples:
+
+- Invalid IDs return a `BAD_USER_INPUT` error.
+- Missing records return `null`.
+- Empty update inputs are rejected.
+- Nonexistent sellers are rejected during order creation.
+- Meaningful error messages are returned for invalid operations.
+
+### 8. REST and GraphQL Integration
+
+Both APIs access the same underlying services and databases.
+
+The following integration scenarios were tested:
+
+1. Retrieved orders through REST and GraphQL.
+2. Retrieved sellers through REST and GraphQL.
+3. Updated an order through GraphQL and verified the changes through REST.
+4. Updated an order through REST and verified the changes through GraphQL.
+5. Verified that GraphQL retrieves seller information from PostgreSQL.
+6. Verified that GraphQL retrieves order information from MongoDB.
+
+These tests confirmed that changes made through one API are reflected when the same records are retrieved through the other API.
+
+### 9. GraphQL Testing
+
+GraphQL operations were tested using HTTP POST requests with curl.
+
+Example:
+
+```bash
+curl -X POST http://localhost:3000/graphql \
+-H "Content-Type: application/json" \
+-d '{"query":"{ sellers { id name city sellerCode } }"}'
+```
+
+The endpoint returned the expected seller information from PostgreSQL.
+
+### 10. GraphQL Benefits
+
+- Retrieves multiple related resources in one request.
+- Allows clients to select the required fields.
+- Uses a defined schema and type system.
+- Supports queries and mutations.
+- Reuses existing backend service functions.
+- Works alongside REST APIs.
 ---
 
 ## Request Validation and Error Handling

@@ -3,4 +3,6 @@ export interface Order {
     customer: string;
     product: string;
     status: string;
+    trackingNumber?: string | null;
+    carrier?: string | null;
 }

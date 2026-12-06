@@ -6,8 +6,16 @@ import connectDB from "./config/db.js";
 import { connectPostgres } from "./config/postgres.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
+import { ApolloServer } from "@apollo/server";
+import { expressMiddleware } from "@as-integrations/express5";
+import { typeDefs } from "./graphql/typeDefs.js";
+import { resolvers } from "./graphql/resolvers.js";
 dotenv.config();
 const app = express();
+const apolloServer = new ApolloServer({
+    typeDefs,
+    resolvers
+});
 app.use(cors({
     origin: process.env.FRONTEND_URL
 }));
@@ -19,74 +27,87 @@ app.use((req, res, next) => {
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
 app.use("/carriers", carrierRoutes);
-app.use((req, res) => {
-    res.status(404).json({
-        success: false,
-        message: "Route not found"
-    });
-});
-app.use((err, req, res, next) => {
-    console.error("Server Error:", err);
-
-    if (res.headersSent) {
-        return next(err);
-    }
-    if (err.type === "entity.parse.failed") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid JSON format"
-        });
-    }
-    if (err.name === "ValidationError") {
-        return res.status(400).json({
-            success: false,
-            message: "Validation failed",
-            errors: Object.values(err.errors).map(error => error.message)
-        });
-    }
-    if (err.code === 11000) {
-        return res.status(409).json({
-            success: false,
-            message: "Duplicate value already exists"
-        });
-    }
-    if (err.name === "CastError") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid data format"
-        });
-    }
-    if (err.code === "23505") {
-        return res.status(409).json({
-            success: false,
-            message: "Record already exists"
-        });
-    }
-    if (err.code === "23503") {
-        return res.status(409).json({
-            success: false,
-            message: "Cannot modify or delete this record because it is referenced by another record"
-        });
-    }
-    if (err.code === "23502" || err.code === "22P02") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid or missing database field"
-        });
-    }
-    return res.status(500).json({
-        success: false,
-        message: "Internal server error"
-    });
-});
-
 const PORT = process.env.PORT || 3000;
+
 const startServer = async () => {
     await connectDB();
     await connectPostgres();
+    await apolloServer.start();
+    app.use(
+        "/graphql",
+        expressMiddleware(apolloServer)
+    );
+    app.use((req, res) => {
+        res.status(404).json({
+            success: false,
+            message: "Route not found"
+        });
+    });
+    app.use((err, req, res, next) => {
+        console.error("Server Error:", err);
 
+        if (res.headersSent) {
+            return next(err);
+        }
+
+        if (err.type === "entity.parse.failed") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid JSON format"
+            });
+        }
+
+        if (err.name === "ValidationError") {
+            return res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: Object.values(err.errors).map(error => error.message)
+            });
+        }
+
+        if (err.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: "Duplicate value already exists"
+            });
+        }
+
+        if (err.name === "CastError") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid data format"
+            });
+        }
+
+        if (err.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "Record already exists"
+            });
+        }
+
+        if (err.code === "23503") {
+            return res.status(409).json({
+                success: false,
+                message: "Cannot modify or delete this record because it is referenced by another record"
+            });
+        }
+
+        if (err.code === "23502" || err.code === "22P02") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid or missing database field"
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    });
     app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
+        console.log(`GraphQL endpoint: http://localhost:${PORT}/graphql`);
     });
 };
 

@@ -1,7 +1,8 @@
 import {
     createOrder,
     getAllOrders,
-    getOrderById
+    getOrderById,
+    updateOrder
 } from "../services/orderService.js";
 export const createOrderController = async (req, res, next) => {
     try {
@@ -170,6 +171,84 @@ export const getOrderByIdController = async (req, res, next) => {
         return res.status(200).json({
             success: true,
             data: order
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+export const updateOrderController = async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        const updates = req.body || {};
+
+        if (!/^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid order ID"
+            });
+        }
+
+        if (!Object.keys(updates).length) {
+            return res.status(400).json({
+                success: false,
+                message: "Provide at least one field to update"
+            });
+        }
+
+        const allowedFields = [
+            "customer",
+            "product",
+            "status",
+            "trackingNumber",
+            "carrier",
+            "shippingAddress"
+        ];
+
+        const invalidFields = Object.keys(updates).filter(
+            field => !allowedFields.includes(field)
+        );
+
+        if (invalidFields.length) {
+            return res.status(400).json({
+                success: false,
+                message: `Invalid fields: ${invalidFields.join(", ")}`
+            });
+        }
+
+        if (
+            updates.customer !== undefined &&
+            (typeof updates.customer !== "string" || !updates.customer.trim())
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Customer must be a non-empty string"
+            });
+        }
+
+        if (
+            updates.product !== undefined &&
+            (typeof updates.product !== "string" || !updates.product.trim())
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Product must be a non-empty string"
+            });
+        }
+
+        const updatedOrder = await updateOrder(id, updates);
+
+        if (!updatedOrder) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Order updated successfully",
+            data: updatedOrder
         });
 
     } catch (error) {

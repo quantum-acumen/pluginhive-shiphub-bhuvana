@@ -32,19 +32,47 @@ function Carriers() {
     const [success, setSuccess] = useState("");
 
     const getCarriers = async (): Promise<Carrier[]> => {
+        const query = `
+            query GetCarriers {
+                carriers {
+                    id
+                    carrierCode
+                    name
+                    trackingUrlTemplate
+                    isActive
+                }
+            }
+        `;
+
         const response = await fetch(
-            `${import.meta.env.VITE_API_URL}/carriers`
+            `${import.meta.env.VITE_API_URL}/graphql`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ query })
+            }
         );
 
         const result = await response.json();
 
-        if (!response.ok) {
-            throw new Error(result.message || "Failed to fetch carriers");
+        if (result.errors) {
+            throw new Error(result.errors[0].message);
         }
 
-        return result.data;
-    };
+        if (!response.ok) {
+            throw new Error("Failed to fetch carriers");
+        }
 
+        return result.data.carriers.map((carrier: any) => ({
+            id: Number(carrier.id),
+            carrier_code: carrier.carrierCode,
+            name: carrier.name,
+            tracking_url_template: carrier.trackingUrlTemplate,
+            is_active: carrier.isActive
+        }));
+    };
     const fetchCarriers = async () => {
         try {
             setLoading(true);
@@ -116,22 +144,63 @@ function Carriers() {
             setSuccess("");
 
             const isEditing = editingId !== null;
-            const url = isEditing
-                ? `${import.meta.env.VITE_API_URL}/carriers/${editingId}`
-                : `${import.meta.env.VITE_API_URL}/carriers`;
 
-            const response = await fetch(url, {
-                method: isEditing ? "PUT" : "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(form),
-            });
+            const mutation = isEditing
+                ? `
+                    mutation UpdateCarrier(
+                        $id: ID!,
+                        $input: UpdateCarrierInput!
+                    ) {
+                        updateCarrier(id: $id, input: $input) {
+                            id
+                            carrierCode
+                            name
+                            trackingUrlTemplate
+                            isActive
+                        }
+                    }
+                `
+                : `
+                    mutation CreateCarrier($input: CreateCarrierInput!) {
+                        createCarrier(input: $input) {
+                            id
+                            carrierCode
+                            name
+                            trackingUrlTemplate
+                            isActive
+                        }
+                    }
+                `;
+
+            const variables = {
+                ...(isEditing ? { id: String(editingId) } : {}),
+                input: {
+                    carrierCode: form.carrier_code,
+                    name: form.name,
+                    trackingUrlTemplate: form.tracking_url_template,
+                    isActive: form.is_active
+                }
+            };
+
+            const response = await fetch(
+                `${import.meta.env.VITE_API_URL}/graphql`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ query: mutation, variables })
+                }
+            );
 
             const result = await response.json();
 
+            if (result.errors) {
+                throw new Error(result.errors[0].message);
+            }
+
             if (!response.ok) {
-                throw new Error(result.message || "Failed to save carrier");
+                throw new Error("Failed to save carrier");
             }
 
             setSuccess(
@@ -150,7 +219,57 @@ function Carriers() {
             setSaving(false);
         }
     };
+    const handleDelete = async (id: number) => {
+        if (!window.confirm("Are you sure you want to delete this carrier?")) {
+            return;
+        }
 
+        try {
+            setError("");
+            setSuccess("");
+
+            const mutation = `
+                mutation DeleteCarrier($id: ID!) {
+                    deleteCarrier(id: $id) {
+                        id
+                        carrierCode
+                        name
+                    }
+                }
+            `;
+
+            const response = await fetch(
+                `${import.meta.env.VITE_API_URL}/graphql`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        query: mutation,
+                        variables: { id: String(id) }
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (result.errors) {
+                throw new Error(result.errors[0].message);
+            }
+
+            if (!response.ok) {
+                throw new Error("Failed to delete carrier");
+            }
+
+            setSuccess("Carrier deleted successfully.");
+            await fetchCarriers();
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Something went wrong"
+            );
+        }
+    };
     const handleEdit = (carrier: Carrier) => {
         setForm({
             carrier_code: carrier.carrier_code,
@@ -163,35 +282,6 @@ function Carriers() {
         setShowForm(true);
         setError("");
         setSuccess("");
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!window.confirm("Are you sure you want to delete this carrier?")) {
-            return;
-        }
-
-        try {
-            setError("");
-            setSuccess("");
-
-            const response = await fetch(
-                `${import.meta.env.VITE_API_URL}/carriers/${id}`,
-                { method: "DELETE" }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to delete carrier");
-            }
-
-            setSuccess("Carrier deleted successfully.");
-            await fetchCarriers();
-        } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Something went wrong"
-            );
-        }
     };
 
     return (

@@ -1,0 +1,138 @@
+import { parse } from "graphql";
+
+export const typeDefs = parse(`
+    enum OrderStatus {
+        PENDING
+        PROCESSING
+        SHIPPED
+        DELIVERED
+        CANCELLED
+    }
+
+    type ShippingAddress {
+        street: String
+        city: String
+        state: String
+        postalCode: String
+        country: String
+    }
+
+    type Order {
+        id: ID!
+        customer: String!
+        product: String!
+        status: OrderStatus!
+        sellerId: ID
+        seller: Seller
+        shippingAddress: ShippingAddress
+        trackingNumber: String
+        carrier: String
+        createdAt: String
+        updatedAt: String
+    }
+
+    type OrderPage {
+        data: [Order!]!
+        currentPage: Int!
+        pageSize: Int!
+        totalRecords: Int!
+        totalPages: Int!
+    }
+
+    type Seller {
+        id: ID!
+        sellerCode: String
+        name: String!
+        contactEmail: String
+        city: String
+        pickupPincode: String
+        isActive: Boolean
+    }
+
+    type Carrier {
+        id: ID!
+        carrierCode: String!
+        name: String!
+        trackingUrlTemplate: String!
+        isActive: Boolean!
+    }
+
+    input ShippingAddressInput {
+        street: String
+        city: String
+        state: String
+        postalCode: String
+        country: String
+    }
+
+    input UpdateOrderInput {
+        customer: String
+        product: String
+        status: OrderStatus
+        shippingAddress: ShippingAddressInput
+        trackingNumber: String
+        carrier: String
+    }
+
+    input CreateSellerInput {
+        sellerCode: String!
+        name: String!
+        contactEmail: String!
+        city: String
+        pickupPincode: String
+        isActive: Boolean
+    }
+
+    input UpdateSellerInput {
+        sellerCode: String!
+        name: String!
+        contactEmail: String!
+        city: String
+        pickupPincode: String
+        isActive: Boolean
+    }
+
+    input CreateCarrierInput {
+        carrierCode: String!
+        name: String!
+        trackingUrlTemplate: String!
+        isActive: Boolean
+    }
+
+    input UpdateCarrierInput {
+        carrierCode: String!
+        name: String!
+        trackingUrlTemplate: String!
+        isActive: Boolean!
+    }
+
+    type Query {
+        orders(status: OrderStatus, page: Int, limit: Int): OrderPage!
+        order(id: ID!): Order
+
+        sellers: [Seller!]!
+        seller(id: ID!): Seller
+
+        carriers: [Carrier!]!
+        carrier(id: ID!): Carrier
+    }
+
+    type Mutation {
+        createOrder(
+            customer: String!
+            product: String!
+            sellerId: ID!
+            idempotencyKey: String!
+        ): Order!
+
+        updateOrder(id: ID!, input: UpdateOrderInput!): Order
+
+        createSeller(input: CreateSellerInput!): Seller!
+        updateSeller(id: ID!, input: UpdateSellerInput!): Seller
+        deleteSeller(id: ID!): Seller
+
+        createCarrier(input: CreateCarrierInput!): Carrier!
+        updateCarrier(id: ID!, input: UpdateCarrierInput!): Carrier
+        deleteCarrier(id: ID!): Carrier
+    }
+`);
