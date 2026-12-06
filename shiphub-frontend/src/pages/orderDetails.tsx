@@ -5,7 +5,6 @@ import { useParams, Link } from "react-router-dom";
 import type {
     Order,
     ShippingRate,
-    Shipment,
     ShipmentStatus
 } from "../types/order";
 
