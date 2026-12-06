@@ -33,19 +33,31 @@ The application provides an interface to create and view orders, manage seller a
 - Manage carrier active/inactive status.
 - Store tracking URL templates.
 
-### 4. Database Management
+### 4. Carrier Rate Shopping
+- Integrate a separate mock carrier REST API.
+- Retrieve shipping rates based on pickup and delivery locations.
+- Calculate rates using package weight and dimensions.
+- Support multiple carrier options and shipping services.
+- Display carrier names, service types, prices, and estimated delivery times.
+- Allow sellers to compare available shipping options.
+- Allow sellers to select a preferred shipping service.
+- Store the selected shipping service with the corresponding order.
+- Handle unavailable services, carrier failures, and API timeouts.
+
+
+### 5. Database Management
 - MongoDB stores order information.
 - PostgreSQL stores sellers, carriers, and seller-carrier relationships.
 - Primary key and foreign key constraints maintain relational integrity.
 - SQL JOIN and GROUP BY queries demonstrate relational data retrieval.
 
-### 5. Pagination and Filtering
+### 6. Pagination and Filtering
 - Display orders page by page.
 - Select the number of records per page.
 - Filter orders using their status.
 - Navigate between pages.
 
-### 6. Docker
+### 7. Docker
 - Run the backend with MongoDB and PostgreSQL using Docker Compose.
 - Use Docker volumes for database persistence.
 - Automatically initialize the PostgreSQL schema when using a fresh database volume.
@@ -66,44 +78,47 @@ The application provides an interface to create and view orders, manage seller a
 | Testing | Jest |
 | Containerization | Docker, Docker Compose |
 | Version Control | Git, GitHub |
+| Mock Carrier Service | Node.js, Express.js, REST API |
 
-## Architecture
 
-ShipHub uses a separated frontend and backend architecture. The frontend communicates with the backend using both REST APIs and GraphQL.
+### Carrier Integration Architecture
+
+The carrier rate-shopping feature uses a separate mock carrier service.
 
 ```text
-                  User
-                    |
-                    v
-           React + TypeScript
-               Frontend
-                    |
-             ----------------
-             |              |
-             v              v
-          REST API       GraphQL
-             |              |
-             v              v
-          ----------------------
-          |                    |
-          v                    v
-       Express             Apollo Server
-          |                    |
-          ----------- ----------
-                    |
-                    v
-             Shared Services
-                    |
-          ---------------------
-          |                   |
-          v                   v
-       MongoDB            PostgreSQL
-          |                   |
-        Orders        Sellers and Carriers
-                             |
-                      Seller-Carriers
-                        Relationship
+             React Frontend
+                   |
+                   v
+             GraphQL Backend
+                   |
+                   v
+          Carrier Rate Service
+                   |
+             HTTP REST Request
+                   |
+                   v
+          Mock Carrier API
+                   |
+             Shipping Rates
+                   |
+                   v
+          Carrier Rate Service
+                   |
+                   v
+             GraphQL Backend
+                   |
+                   v
+              Frontend
 ```
+
+**Responsibilities:**
+
+- **Frontend:** Allows sellers to create shipment orders, compare rates, and select a shipping service.
+- **GraphQL Backend:** Handles rate-shopping queries and carrier selection.
+- **Carrier Rate Service:** Communicates with the external carrier API and handles timeouts and errors.
+- **Mock Carrier API:** Generates shipping rates based on shipment details and provides simulated carrier responses.
+- **MongoDB:** Stores order details, package information, delivery address, and selected shipping service.
+- **PostgreSQL:** Stores seller information, carrier information, and seller-carrier relationships.
 
 ### Database Responsibilities
 
@@ -764,6 +779,269 @@ The endpoint returned the expected seller information from PostgreSQL.
 - Works alongside REST APIs.
 ---
 
+
+---
+
+## Carrier Integration and Shipping Rate Shopping – Day 12
+
+### 1. Overview
+
+A carrier integration feature was implemented to allow sellers to compare shipping options from different carriers before selecting a preferred shipping service.
+
+A separate mock carrier API was created to simulate third-party shipping carrier communication.
+
+The backend communicates with this service through REST API requests, while the frontend uses GraphQL to retrieve and select shipping rates.
+
+### 2. Architecture
+
+The carrier integration follows this communication flow:
+
+```text
+React Frontend
+      |
+      v
+GraphQL Backend
+      |
+      v
+Carrier Rate Service
+      |
+      v
+Mock Carrier REST API
+      |
+      v
+Shipping Rate Response
+      |
+      v
+GraphQL Backend
+      |
+      v
+React Frontend
+```
+
+The carrier API is maintained separately from the main backend application.
+
+This keeps external API communication separate from the order business logic.
+
+### 3. Mock Carrier API
+
+A separate folder named `shiphub-carrier-mock` was created at the project root.
+
+The mock carrier service provides an API to retrieve shipping rates.
+
+**Responsibilities:**
+- Accept shipment information.
+- Validate pickup and delivery locations.
+- Validate package weight and dimensions.
+- Return available carrier services.
+- Generate different shipping prices and delivery estimates.
+- Simulate carrier failures and delays.
+
+The mock carrier service uses Express.js and exposes REST API endpoints.
+
+**Health Check Endpoint:**
+
+```http
+GET /health
+```
+
+**Shipping Rates Endpoint:**
+
+```http
+POST /api/rates
+```
+
+The shipping rate request includes:
+- Pickup city and pincode.
+- Delivery city and pincode.
+- Package weight.
+- Package length.
+- Package width.
+- Package height.
+- Available carrier codes.
+
+The response contains:
+- Carrier code.
+- Carrier name.
+- Service type.
+- Shipping price.
+- Currency.
+- Estimated delivery days.
+
+### 4. Multiple Carrier Options
+
+The mock service supports multiple carrier options and returns different shipping prices and delivery estimates.
+
+For example, the application can display:
+
+| Carrier | Service | Price | Estimated Delivery |
+|---|---|---:|---|
+| Swift Post | Standard | INR 51.00 | 2 days |
+| Mock Express | Express | Based on rate response | Based on rate response |
+
+The actual available options depend on active carrier configuration and the shipment information.
+
+### 5. Backend Integration
+
+A separate carrier rate service was implemented in the backend.
+
+Its responsibility is to communicate with the mock carrier API.
+
+The backend:
+- Retrieves the order from MongoDB.
+- Retrieves seller pickup information from PostgreSQL.
+- Uses the delivery address and package dimensions stored with the order.
+- Retrieves eligible carrier codes.
+- Sends shipment information to the mock carrier API.
+- Processes the returned shipping rates.
+
+External API communication is handled separately from the order service.
+
+### 6. Rate Shopping with GraphQL
+
+The following GraphQL operations were added.
+
+**Query: `shippingRates`**
+
+Retrieves available shipping rates for an order.
+
+```graphql
+query {
+  shippingRates(orderId: "ORD-generated-uuid") {
+    carrierCode
+    carrierName
+    serviceType
+    price
+    currency
+    estimatedDeliveryDays
+  }
+}
+```
+
+**Mutation: `selectShippingRate`**
+
+Allows the seller to select a preferred carrier service.
+
+```graphql
+mutation {
+  selectShippingRate(
+    orderId: "ORD-generated-uuid"
+    carrierCode: "SWIFT_POST"
+    serviceType: "Standard"
+  ) {
+    id
+    carrier
+    selectedShippingRate {
+      carrierCode
+      carrierName
+      serviceType
+      price
+      currency
+      estimatedDeliveryDays
+      selectedAt
+    }
+  }
+}
+```
+
+The backend retrieves the available rates again before saving the selection. This prevents the client from submitting an arbitrary shipping price or unavailable carrier service.
+
+### 7. Order and Shipment Information
+
+Orders support additional shipment information:
+
+**Delivery Address**
+- Street
+- City
+- State
+- Postal code
+- Country
+
+**Package Details**
+- Weight in kilograms
+- Length in centimetres
+- Width in centimetres
+- Height in centimetres
+
+**Selected Shipping Service**
+- Carrier code
+- Carrier name
+- Service type
+- Price
+- Currency
+- Estimated delivery days
+- Selection timestamp
+
+The selected shipping service is stored with the corresponding order in MongoDB.
+
+### 8. Error Handling
+
+The carrier integration handles external service failures.
+
+The following scenarios are supported:
+
+- Invalid shipment information.
+- Missing pickup or delivery details.
+- Invalid package dimensions.
+- No available carrier services.
+- Carrier API unavailable.
+- Carrier API timeout.
+- Invalid carrier service selection.
+
+Environment variables are used to configure the mock carrier failure simulation and API timeout.
+
+### 9. Docker Compose Integration
+
+The mock carrier service was added as a separate service in the existing Docker Compose configuration.
+
+The application now includes:
+
+- MongoDB
+- PostgreSQL
+- Backend
+- Mock Carrier API
+
+The backend communicates with the mock carrier service using its Docker Compose service name and internal port.
+
+The carrier API has a health check, and the backend waits for the carrier service to become healthy before starting.
+
+### 10. Environment Configuration
+
+The following environment variables are used for carrier integration:
+
+```env
+CARRIER_API_URL=http://carrier-api:4000
+CARRIER_API_TIMEOUT_MS=2500
+MOCK_CARRIER_FAIL=false
+MOCK_CARRIER_DELAY_MS=0
+```
+
+These settings configure the carrier API URL, request timeout, failure simulation, and simulated response delay.
+
+### 11. Testing and Verification
+
+The following scenarios were tested:
+
+1. Created a new order with seller, delivery address, and package dimensions.
+2. Retrieved shipping rates for the created order.
+3. Compared available carrier prices and delivery estimates.
+4. Selected a preferred carrier service.
+5. Verified that the selected shipping service appeared in the order details.
+6. Verified active carrier configuration.
+7. Tested carrier failure and timeout simulation.
+8. Verified that the frontend production build completed successfully.
+9. Ran the backend automated test suite and confirmed that all test cases passed.
+
+### 12. Result
+
+The carrier rate-shopping feature was integrated into ShipHub.
+
+Sellers can create shipment orders, retrieve available shipping options, compare carrier prices and delivery estimates, and select a preferred shipping service.
+
+The selected shipping service is associated with the correct order and stored in MongoDB.
+
+The mock carrier API runs independently and communicates with the backend through Docker Compose networking.
+
+
 ## Request Validation and Error Handling
 
 The backend validates incoming requests and handles invalid input.
@@ -983,6 +1261,10 @@ The frontend displays data received from the backend, while the backend handles 
 
 ## Conclusion
 
-ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, MongoDB, and PostgreSQL.
+ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 
-The project covers REST API development, relational database design, NoSQL database operations, idempotency, request validation, automated testing, and Docker-based application setup.
+The project covers REST API development, GraphQL integration, relational and NoSQL database operations, seller and carrier management, idempotency, request validation, automated testing, and Docker-based application setup.
+
+The carrier integration feature additionally demonstrates third-party REST API communication, mock carrier services, shipping rate calculation, rate comparison, carrier selection, timeout handling, and external service error handling.
+
+The application provides a foundation for managing orders, sellers, carriers, and shipping fulfilment workflows.
