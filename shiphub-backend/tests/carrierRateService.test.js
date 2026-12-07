@@ -174,3 +174,59 @@ describe("Carrier rate integration tests", () => {
         });
     });
 });
+    test("Should return multiple carrier rates for comparison", async () => {
+        const carrierRates = [
+            {
+                carrierCode: "SHIPHUB_ECONOMY",
+                carrierName: "ShipHub Economy",
+                serviceType: "Economy",
+                price: 100,
+                currency: "INR",
+                estimatedDeliveryDays: 5
+            },
+            {
+                carrierCode: "MOCK_EXPRESS",
+                carrierName: "Mock Express",
+                serviceType: "Express",
+                price: 250,
+                currency: "INR",
+                estimatedDeliveryDays: 2
+            },
+            {
+                carrierCode: "SWIFT_POST",
+                carrierName: "Swift Post",
+                serviceType: "Standard",
+                price: 180,
+                currency: "INR",
+                estimatedDeliveryDays: 3
+            }
+        ];
+
+        jest.spyOn(global, "fetch").mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                success: true,
+                rates: carrierRates
+            })
+        });
+
+        const rates = await getShippingRates({
+            pickup: { city: "Bengaluru", pincode: "560001" },
+            delivery: { city: "Kochi", pincode: "682001" },
+            packageDetails: {
+                weightKg: 5,
+                lengthCm: 30,
+                widthCm: 25,
+                heightCm: 20
+            }
+        });
+
+        expect(rates).toHaveLength(3);
+        expect(rates.map(rate => rate.carrierCode)).toEqual([
+            "SHIPHUB_ECONOMY",
+            "MOCK_EXPRESS",
+            "SWIFT_POST"
+        ]);
+
+        expect(rates.map(rate => rate.price)).toEqual([100, 250, 180]);
+    });

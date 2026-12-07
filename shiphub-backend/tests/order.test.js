@@ -14,10 +14,12 @@ import { randomUUID } from "node:crypto";
 
 import Order from "../models/order.js";
 
+
 import {
     createOrderController,
     getAllOrdersController,
-    getOrderByIdController
+    getOrderByIdController,
+    updateOrderController
 } from "../controllers/orderController.js";
 
 const mockResponse = () => {
@@ -50,7 +52,7 @@ describe("ShipHub Order API Tests", () => {
 
     beforeAll(async () => {
         await mongoose.connect(
-            "mongodb://127.0.0.1:27017/shiphub_test"
+            "mongodb://mongodb:27017/shiphub_test"
         );
     });
 
@@ -449,6 +451,89 @@ describe("ShipHub Order API Tests", () => {
         await createOrderController(req, res, jest.fn());
 
         expect(res.status).toHaveBeenCalledWith(400);
+    });
+    test("Seller should not retrieve another seller's order", async () => {
+        await Order.create({
+            id: "ORD-2001",
+            customer: "Seller Two Customer",
+            product: "Mobile",
+            sellerId: 2,
+            status: "PENDING",
+            idempotencyKey: randomUUID()
+        });
+
+        const req = {
+            params: { id: "ORD-2001" },
+            seller: { id: 1 }
+        };
+
+        const res = mockResponse();
+
+        await getOrderByIdController(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(404);
+    });
+
+    test("Seller should only retrieve their own orders", async () => {
+        await Order.create([
+            {
+                id: "ORD-2002",
+                customer: "Seller One Customer",
+                product: "Laptop",
+                sellerId: 1,
+                status: "PENDING",
+                idempotencyKey: randomUUID()
+            },
+            {
+                id: "ORD-2003",
+                customer: "Seller Two Customer",
+                product: "Mobile",
+                sellerId: 2,
+                status: "PENDING",
+                idempotencyKey: randomUUID()
+            }
+        ]);
+
+        const req = {
+            query: {},
+            seller: { id: 1 }
+        };
+
+        const res = mockResponse();
+
+        await getAllOrdersController(req, res, jest.fn());
+
+        const response = res.json.mock.calls[0][0];
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(response.data).toHaveLength(1);
+        expect(response.data[0].sellerId).toBe(1);
+    });
+
+    test("Seller should not update another seller's order", async () => {
+        await Order.create({
+            id: "ORD-2004",
+            customer: "Seller Two Customer",
+            product: "Mobile",
+            sellerId: 2,
+            status: "PENDING",
+            idempotencyKey: randomUUID()
+        });
+
+        const req = {
+            params: { id: "ORD-2004" },
+            body: { customer: "Changed Customer" },
+            seller: { id: 1 }
+        };
+
+        const res = mockResponse();
+
+        await updateOrderController(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(404);
+
+        const order = await Order.findOne({ id: "ORD-2004" });
+        expect(order.customer).toBe("Seller Two Customer");
     });
 
 });

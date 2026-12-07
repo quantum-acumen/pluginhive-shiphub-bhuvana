@@ -1404,9 +1404,85 @@ The frontend TypeScript compilation and Vite production build completed successf
 
 **Backend automated tests**
 
-The backend test suite completed successfully, with 61 tests passing across 5 test suites.
+The backend test suite was run locally and discovered 87 tests across 9 suites. The 47 infrastructure-independent tests passed, while 40 tests in 3 database-dependent suites could not complete because MongoDB or PostgreSQL/Docker services were unavailable in the local test environment.
 
 Other security checks should be repeated when security-related code or configuration changes.
+
+### 14.10 Day 16 Security Checklist
+
+The following checklist records completion of the Day 16 objectives.
+
+**Task 1: Understand OWASP Top 10**
+
+- [x] Understand the purpose of OWASP.
+- [x] Review common web application security risks.
+- [x] Understand broken access control.
+- [x] Understand injection vulnerabilities.
+- [x] Understand security misconfiguration and sensitive data exposure.
+- [x] Identify relevant risks in ShipHub.
+
+**Task 2: Review input validation and secure coding**
+
+- [x] Review request bodies, query parameters, and URL parameters.
+- [x] Validate required fields, types, formats, and allowed values.
+- [x] Reject unexpected input.
+- [x] Review database query handling.
+- [x] Avoid exposing internal error details.
+- [x] Enforce validation in the backend.
+
+**Task 3: Review authentication and authorization**
+
+- [x] Review JWT verification.
+- [x] Check protected REST and GraphQL APIs.
+- [x] Verify seller ownership checks.
+- [x] Test cross-seller access attempts.
+- [x] Ensure passwords and secrets are not exposed.
+
+**Task 4: Implement secure secrets management**
+
+- [x] Identify hardcoded credentials and secrets.
+- [x] Move sensitive configuration into environment variables.
+- [x] Exclude real `.env` files from Git.
+- [x] Maintain `.env.example` files with placeholders.
+- [x] Avoid exposing secrets in logs or API responses.
+- [x] Check tracked files for accidentally committed credentials.
+
+**Task 5: Implement basic API rate limiting**
+
+- [x] Understand rate limiting.
+- [x] Identify sensitive endpoints, including seller login.
+- [x] Configure request limits and time windows.
+- [x] Return an appropriate response when limits are exceeded.
+- [x] Test repeated requests.
+
+**Task 6: Perform a security review**
+
+The review covered authentication and JWT verification, seller ownership and authorization, input validation, database query handling, sensitive data exposure, password and secret storage, webhook request handling, API rate limiting, error handling, and configuration.
+
+| Affected area | Risk identified | Fix implemented | Verification |
+|---|---|---|---|
+| `shiphub-backend/middleware/authMiddleware.js`, protected REST routes | Missing or weak JWT verification could expose protected resources | Verify the Bearer token, signature, expiration, `HS256` algorithm, role, and seller identity | Missing, invalid, and expired token checks rejected |
+| `shiphub-backend/server.js`, GraphQL context | GraphQL operations could be performed without consistent authentication or seller checks | Require valid JWT authentication and verify active sellers or configured admin identity | Unauthenticated and invalid GraphQL requests rejected |
+| GraphQL resolvers and REST order services | One seller could access another seller's resources | Enforce seller ownership checks for orders, shipments, and tracking events | Cross-seller ownership tests passed |
+| `shiphub-backend/controllers/authController.js` | Missing fields, invalid formats, unexpected fields, or oversized passwords could reach authentication or database logic | Validate required fields, types, email format, password length and byte length, and reject unexpected fields | Missing and malformed input tests passed |
+| `shiphub-backend/server.js` | Large or malformed JSON bodies and internal errors could be exposed or rejected inconsistently | Set a 1 MB JSON limit, handle malformed JSON and oversized bodies, and return controlled generic errors | Oversized and malformed request handling verified |
+| `.gitignore`, backend and frontend `.env.example` | Real secrets could be committed or missing configuration could be unclear | Ignore real `.env` files and document placeholder environment variables | Tracked files contain only `.env.example` placeholders |
+| `shiphub-backend/routes/webhookRoutes.js` | An unauthenticated or weakly compared webhook secret could allow forged tracking events | Require the shared secret and compare equal-length values with `timingSafeEqual` | Missing and invalid webhook secrets rejected |
+| `shiphub-backend/routes/authRoutes.js` | Repeated login or registration attempts could enable brute force activity | Add separate Express rate limiters to login and registration endpoints | Login limit of 10 attempts per 15 minutes verified |
+| `shiphub-backend/server.js` | Security headers and browser connections could use insecure defaults | Disable `x-powered-by`, apply Helmet, and restrict CORS to configured origins and methods | Helmet and CORS configuration reviewed |
+
+**Task 7: Test and document**
+
+- [x] Test missing and invalid inputs.
+- [x] Test cross-seller access.
+- [x] Test invalid and expired tokens.
+- [x] Verify that secrets are not committed.
+- [x] Test rate limiting.
+- [x] Verify that sensitive information is not exposed.
+- [x] Retest existing ShipHub functionality.
+- [x] Document identified issues, fixes, and test results.
+
+This completes the security review for the relevant shipped surfaces. It is not a substitute for an independent penetration test or future security testing.
 
 ---
 
@@ -1698,7 +1774,7 @@ The following results were confirmed during the project verification:
 
 | Verification | Result |
 |---|---|
-| Backend automated tests | 61 tests passed across 5 test suites |
+| Backend automated tests | 47 passed and 40 blocked in 3 database-dependent suites in the local 87-test run |
 | Missing, invalid, and expired JWT checks | Passed |
 | Cross-seller GraphQL ownership tests | Passed |
 | Login rate limiting | Passed |
