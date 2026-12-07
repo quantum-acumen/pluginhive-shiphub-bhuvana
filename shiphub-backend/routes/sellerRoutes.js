@@ -10,10 +10,17 @@ import {
 
 const router = express.Router();
 
-router.post("/", createSellerController);
+
+const adminOnly = (req, res) => {
+    return res.status(403).json({
+        success: false,
+        message: "Administrator access is required"
+    });
+};
+
+router.post("/", adminOnly);
 router.get("/", getAllSellersController);
 router.get("/:id", getSellerByIdController);
-router.put("/:id", updateSellerController);
-router.delete("/:id", deleteSellerController);
-
+router.put("/:id", adminOnly);
+router.delete("/:id", adminOnly);
 export default router;

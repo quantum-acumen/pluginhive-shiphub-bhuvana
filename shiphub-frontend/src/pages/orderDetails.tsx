@@ -1,35 +1,24 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { graphqlRequest } from "../lib/api";
 
 import type {
     Order,
     ShippingRate,
-    ShipmentStatus
+    ShipmentStatus,
+    TrackingEvent
 } from "../types/order";
 
-const API_URL = import.meta.env.VITE_API_URL;
-
-const graphqlRequest = async (
-    query: string,
-    variables: Record<string, unknown>
-) => {
-    const response = await fetch(`${API_URL}/graphql`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, variables })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok || result.errors) {
-        throw new Error(
-            result.errors?.[0]?.message || "Request failed"
-        );
-    }
-
-    return result.data;
-};
+interface ManifestDetails {
+    id: string;
+    manifestReference: string;
+    carrierCode: string;
+    carrierName: string;
+    shipmentCount: number;
+    trackingNumbers: string[];
+    createdAt: string;
+}
 
 const orderFields = `
     id
@@ -113,8 +102,58 @@ function OrderDetails() {
     const [statusLoading, setStatusLoading] = useState(false);
     const [manifestLoading, setManifestLoading] = useState(false);
 
-    const fetchOrder = async () => {
-        const data = await graphqlRequest(
+    const [manifest, setManifest] = useState<ManifestDetails | null>(null);
+
+    // Day 14: Carrier tracking events
+    const [trackingEvents, setTrackingEvents] = useState<TrackingEvent[]>([]);
+    const [trackingLoading, setTrackingLoading] = useState(false);
+    const [trackingError, setTrackingError] = useState("");
+
+    // Fetch carrier tracking events for a shipment
+    const fetchTrackingEvents = useCallback(async (shipmentId: string) => {
+        setTrackingLoading(true);
+        setTrackingError("");
+
+        try {
+            const data = await graphqlRequest<{
+                trackingEvents: TrackingEvent[];
+            }>(
+                `
+                    query GetTrackingEvents($shipmentId: ID!) {
+                        trackingEvents(shipmentId: $shipmentId) {
+                            eventId
+                            shipmentId
+                            trackingNumber
+                            carrierCode
+                            eventType
+                            eventTimestamp
+                            processingStatus
+                            attempts
+                            ignoredReason
+                            receivedAt
+                            processedAt
+                        }
+                    }
+                `,
+                { shipmentId }
+            );
+
+            setTrackingEvents(data.trackingEvents);
+        } catch (err) {
+            setTrackingEvents([]);
+            setTrackingError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to load carrier tracking events"
+            );
+        } finally {
+            setTrackingLoading(false);
+        }
+    }, []);
+
+    // Fetch order, manifest and tracking information
+    const fetchOrder = useCallback(async () => {
+        const data = await graphqlRequest<{ order: Order | null }>(
             `
                 query GetOrder($id: ID!) {
                     order(id: $id) {
@@ -129,13 +168,46 @@ function OrderDetails() {
             throw new Error("Order not found");
         }
 
-        const fetchedOrder = data.order as Order;
+        setOrder(data.order);
+        setCustomer(data.order.customer);
+        setProduct(data.order.product);
 
-        setOrder(fetchedOrder);
-        setCustomer(fetchedOrder.customer);
-        setProduct(fetchedOrder.product);
-    };
+        // Fetch carrier tracking events
+        if (data.order.shipment?.id) {
+            await fetchTrackingEvents(data.order.shipment.id);
+        } else {
+            setTrackingEvents([]);
+            setTrackingError("");
+        }
 
+        // Fetch full manifest details if the shipment has a manifest
+        if (data.order.shipment?.manifestId) {
+            const manifestData = await graphqlRequest<{
+                manifest: ManifestDetails | null;
+            }>(
+                `
+                    query GetManifest($id: ID!) {
+                        manifest(id: $id) {
+                            id
+                            manifestReference
+                            carrierCode
+                            carrierName
+                            shipmentCount
+                            trackingNumbers
+                            createdAt
+                        }
+                    }
+                `,
+                { id: data.order.shipment.manifestId }
+            );
+
+            setManifest(manifestData.manifest);
+        } else {
+            setManifest(null);
+        }
+    }, [id, fetchTrackingEvents]);
+
+    // Load order when the page opens
     useEffect(() => {
         const loadOrder = async () => {
             setLoading(true);
@@ -155,8 +227,26 @@ function OrderDetails() {
         };
 
         loadOrder();
-    }, [id]);
+    }, [fetchOrder]);
 
+    // Refresh order, shipment and tracking information
+    const refreshShipmentData = async () => {
+        setError("");
+        setSuccess("");
+
+        try {
+            await fetchOrder();
+            setSuccess("Shipment and tracking information refreshed.");
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to refresh shipment information"
+            );
+        }
+    };
+
+    // Update order details
     const saveOrder = async () => {
         setSaving(true);
         setError("");
@@ -196,13 +286,16 @@ function OrderDetails() {
         }
     };
 
+    // Compare shipping rates
     const compareRates = async () => {
         setRatesLoading(true);
         setRatesError("");
         setRates([]);
 
         try {
-            const data = await graphqlRequest(
+            const data = await graphqlRequest<{
+                shippingRates: ShippingRate[];
+            }>(
                 `
                     query ShippingRates($orderId: ID!) {
                         shippingRates(orderId: $orderId) {
@@ -234,6 +327,7 @@ function OrderDetails() {
         }
     };
 
+    // Select a shipping rate
     const selectRate = async (rate: ShippingRate) => {
         setSelectingRate(rate.carrierCode);
         setRatesError("");
@@ -278,6 +372,7 @@ function OrderDetails() {
         }
     };
 
+    // Generate or retry shipping label
     const generateLabel = async () => {
         setLabelLoading(true);
         setError("");
@@ -313,6 +408,7 @@ function OrderDetails() {
         }
     };
 
+    // Change shipment status
     const changeShipmentStatus = async (status: ShipmentStatus) => {
         if (!order?.shipment) return;
 
@@ -355,6 +451,7 @@ function OrderDetails() {
         }
     };
 
+    // Create manifest
     const createManifest = async () => {
         if (!order?.shipment) return;
 
@@ -363,7 +460,13 @@ function OrderDetails() {
         setSuccess("");
 
         try {
-            const data = await graphqlRequest(
+            const data = await graphqlRequest<{
+                createManifest: {
+                    id: string;
+                    manifestReference: string;
+                    shipmentCount: number;
+                };
+            }>(
                 `
                     mutation CreateManifest($shipmentIds: [ID!]!) {
                         createManifest(shipmentIds: $shipmentIds) {
@@ -447,7 +550,10 @@ function OrderDetails() {
                     </span>
 
                     {!isEditing && (
-                        <button type="button" onClick={() => setIsEditing(true)}>
+                        <button
+                            type="button"
+                            onClick={() => setIsEditing(true)}
+                        >
                             Edit Order
                         </button>
                     )}
@@ -526,14 +632,17 @@ function OrderDetails() {
                             <p>Street</p>
                             <h3>{order.shippingAddress.street || "—"}</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>City</p>
                             <h3>{order.shippingAddress.city}</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>Pincode</p>
                             <h3>{order.shippingAddress.postalCode}</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>Country</p>
                             <h3>{order.shippingAddress.country}</h3>
@@ -553,14 +662,17 @@ function OrderDetails() {
                             <p>Weight</p>
                             <h3>{order.packageDetails.weightKg} kg</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>Length</p>
                             <h3>{order.packageDetails.lengthCm} cm</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>Width</p>
                             <h3>{order.packageDetails.widthCm} cm</h3>
                         </div>
+
                         <div className="detail-item">
                             <p>Height</p>
                             <h3>{order.packageDetails.heightCm} cm</h3>
@@ -628,6 +740,7 @@ function OrderDetails() {
                                     <h3>
                                         {rate.currency} {rate.price.toFixed(2)}
                                     </h3>
+
                                     <button
                                         type="button"
                                         onClick={() => selectRate(rate)}
@@ -668,13 +781,16 @@ function OrderDetails() {
                         </button>
 
                         {!order.selectedShippingRate && (
-                            <p>Select a shipping service before generating a label.</p>
+                            <p>
+                                Select a shipping service before generating a label.
+                            </p>
                         )}
                     </>
                 ) : (
                     <div className="shipment-panel">
                         <div className="shipment-heading">
                             <h3>Shipment Status</h3>
+
                             <span className={`status-badge ${shipment.status.toLowerCase()}`}>
                                 {shipment.status.replaceAll("_", " ")}
                             </span>
@@ -707,6 +823,55 @@ function OrderDetails() {
                             </div>
                         </div>
 
+                        {manifest && (
+                            <div className="manifest-panel">
+                                <h3>Manifest Details</h3>
+
+                                <div className="details-grid">
+                                    <div className="detail-item">
+                                        <p>Manifest ID</p>
+                                        <h3>{manifest.id}</h3>
+                                    </div>
+
+                                    <div className="detail-item">
+                                        <p>Manifest Reference</p>
+                                        <h3>{manifest.manifestReference}</h3>
+                                    </div>
+
+                                    <div className="detail-item">
+                                        <p>Carrier</p>
+                                        <h3>{manifest.carrierName}</h3>
+                                    </div>
+
+                                    <div className="detail-item">
+                                        <p>Shipment Count</p>
+                                        <h3>{manifest.shipmentCount}</h3>
+                                    </div>
+
+                                    <div className="detail-item">
+                                        <p>Created At</p>
+                                        <h3>
+                                            {new Date(manifest.createdAt).toLocaleString()}
+                                        </h3>
+                                    </div>
+                                </div>
+
+                                <h3>Included Shipments</h3>
+
+                                {manifest.trackingNumbers.length > 0 ? (
+                                    <ul>
+                                        {manifest.trackingNumbers.map(trackingNumber => (
+                                            <li key={trackingNumber}>
+                                                {trackingNumber}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p>No shipments included.</p>
+                                )}
+                            </div>
+                        )}
+
                         {shipment.labelError && (
                             <p className="error-message">
                                 Label error: {shipment.labelError}
@@ -720,7 +885,9 @@ function OrderDetails() {
                                 onClick={generateLabel}
                                 disabled={labelLoading}
                             >
-                                {labelLoading ? "Retrying..." : "Retry Label Generation"}
+                                {labelLoading
+                                    ? "Retrying..."
+                                    : "Retry Label Generation"}
                             </button>
                         )}
 
@@ -756,20 +923,100 @@ function OrderDetails() {
                             </div>
                         )}
 
+                        {/* Existing shipment status history */}
                         <div className="shipment-history">
                             <h3>Shipment History</h3>
 
                             {shipment.statusHistory.map((event, index) => (
-                                <div className="history-item" key={`${event.status}-${index}`}>
+                                <div
+                                    className="history-item"
+                                    key={`${event.status}-${index}`}
+                                >
                                     <strong>
                                         {event.status.replaceAll("_", " ")}
                                     </strong>
+
                                     <p>{event.note}</p>
+
                                     <small>
-                                        {new Date(event.changedAt).toLocaleString()}
+                                        {new Date(Number(event.changedAt)).toLocaleString()}
                                     </small>
                                 </div>
                             ))}
+                        </div>
+
+                        {/* Day 14: Carrier tracking events */}
+                        <div className="tracking-events">
+                            <div className="tracking-events-heading">
+                                <h3>Carrier Tracking Events</h3>
+
+                                <button
+                                    type="button"
+                                    onClick={refreshShipmentData}
+                                    disabled={loading || trackingLoading}
+                                >
+                                    {trackingLoading
+                                        ? "Refreshing..."
+                                        : "Refresh Tracking"}
+                                </button>
+                            </div>
+
+                            {trackingLoading ? (
+                                <p className="message">
+                                    Loading carrier tracking events...
+                                </p>
+                            ) : trackingError ? (
+                                <p className="error-message">
+                                    {trackingError}
+                                </p>
+                            ) : trackingEvents.length === 0 ? (
+                                <p className="tracking-empty">
+                                    No carrier tracking events have been received yet.
+                                </p>
+                            ) : (
+                                trackingEvents.map(event => (
+                                    <div
+                                        className="tracking-event-item"
+                                        key={event.eventId}
+                                    >
+                                        <div className="tracking-event-header">
+                                            <strong>
+                                                {event.eventType.replaceAll("_", " ")}
+                                            </strong>
+
+                                            <span
+                                                className={`tracking-processing-status ${event.processingStatus.toLowerCase()}`}
+                                            >
+                                                {event.processingStatus}
+                                            </span>
+                                        </div>
+
+                                        <p>
+                                            Tracking Number: {event.trackingNumber}
+                                        </p>
+
+                                        <p>
+                                            Carrier: {event.carrierCode}
+                                        </p>
+
+                                        <p>
+                                            Attempts: {event.attempts}
+                                        </p>
+
+                                        <small>
+                                            Event Time:{" "}
+                                            {new Date(event.eventTimestamp).toLocaleString()}
+                                        </small>
+
+                                        {event.processingStatus === "IGNORED" &&
+                                            event.ignoredReason && (
+                                                <p className="tracking-ignored-reason">
+                                                    Ignored Reason: {event.ignoredReason}
+                                                </p>
+                                            )}
+                                    </div>
+                                ))
+                            )}
                         </div>
                     </div>
                 )}

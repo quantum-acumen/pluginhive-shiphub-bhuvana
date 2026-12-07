@@ -1,15 +1,19 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Seller } from "../types/order";
+import { graphqlRequest } from "../lib/api";
 
-const API_URL = import.meta.env.VITE_API_URL;
+interface CreateOrderResponse {
+    createOrder: {
+        id: string;
+        customer: string;
+        product: string;
+        status: string;
+    };
+}
 
 function CreateOrder() {
     const navigate = useNavigate();
-
-    const [sellers, setSellers] = useState<Seller[]>([]);
-    const [sellerId, setSellerId] = useState("");
 
     const [customer, setCustomer] = useState("");
     const [product, setProduct] = useState("");
@@ -25,59 +29,8 @@ function CreateOrder() {
     const [widthCm, setWidthCm] = useState("10");
     const [heightCm, setHeightCm] = useState("10");
 
-    const [loadingSellers, setLoadingSellers] = useState(true);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-
-    useEffect(() => {
-        const fetchSellers = async () => {
-            try {
-                const response = await fetch(`${API_URL}/graphql`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        query: `
-                            query {
-                                sellers {
-                                    id
-                                    name
-                                    city
-                                    pickupPincode
-                                    isActive
-                                }
-                            }
-                        `
-                    })
-                });
-
-                const result = await response.json();
-
-                if (result.errors) {
-                    throw new Error(result.errors[0].message);
-                }
-
-                const activeSellers = result.data.sellers.filter(
-                    (seller: Seller) => seller.isActive
-                );
-
-                setSellers(activeSellers);
-
-                if (activeSellers.length > 0) {
-                    setSellerId(activeSellers[0].id);
-                }
-            } catch (err) {
-                setError(
-                    err instanceof Error
-                        ? err.message
-                        : "Unable to load sellers"
-                );
-            } finally {
-                setLoadingSellers(false);
-            }
-        };
-
-        fetchSellers();
-    }, []);
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -85,73 +38,50 @@ function CreateOrder() {
         setLoading(true);
 
         try {
-            if (!sellerId) {
-                throw new Error("Please select a seller");
-            }
-
-            const mutation = `
-                mutation CreateOrder(
-                    $customer: String!
-                    $product: String!
-                    $sellerId: ID!
-                    $idempotencyKey: String!
-                    $shippingAddress: ShippingAddressInput!
-                    $packageDetails: PackageDetailsInput!
-                ) {
-                    createOrder(
-                        customer: $customer
-                        product: $product
-                        sellerId: $sellerId
-                        idempotencyKey: $idempotencyKey
-                        shippingAddress: $shippingAddress
-                        packageDetails: $packageDetails
+            const data = await graphqlRequest<CreateOrderResponse>(
+                `
+                    mutation CreateOrder(
+                        $customer: String!
+                        $product: String!
+                        $idempotencyKey: String!
+                        $shippingAddress: ShippingAddressInput!
+                        $packageDetails: PackageDetailsInput!
                     ) {
-                        id
-                        customer
-                        product
-                        status
-                    }
-                }
-            `;
-
-            const response = await fetch(`${API_URL}/graphql`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    query: mutation,
-                    variables: {
-                        customer: customer.trim(),
-                        product: product.trim(),
-                        sellerId,
-                        idempotencyKey: crypto.randomUUID(),
-                        shippingAddress: {
-                            street: street.trim(),
-                            city: city.trim(),
-                            state: state.trim(),
-                            postalCode: postalCode.trim(),
-                            country: country.trim()
-                        },
-                        packageDetails: {
-                            weightKg: Number(weightKg),
-                            lengthCm: Number(lengthCm),
-                            widthCm: Number(widthCm),
-                            heightCm: Number(heightCm)
+                        createOrder(
+                            customer: $customer
+                            product: $product
+                            idempotencyKey: $idempotencyKey
+                            shippingAddress: $shippingAddress
+                            packageDetails: $packageDetails
+                        ) {
+                            id
+                            customer
+                            product
+                            status
                         }
                     }
-                })
-            });
+                `,
+                {
+                    customer: customer.trim(),
+                    product: product.trim(),
+                    idempotencyKey: crypto.randomUUID(),
+                    shippingAddress: {
+                        street: street.trim(),
+                        city: city.trim(),
+                        state: state.trim(),
+                        postalCode: postalCode.trim(),
+                        country: country.trim()
+                    },
+                    packageDetails: {
+                        weightKg: Number(weightKg),
+                        lengthCm: Number(lengthCm),
+                        widthCm: Number(widthCm),
+                        heightCm: Number(heightCm)
+                    }
+                }
+            );
 
-            const result = await response.json();
-
-            if (result.errors) {
-                throw new Error(result.errors[0].message);
-            }
-
-            if (!response.ok || !result.data?.createOrder) {
-                throw new Error("Failed to create order");
-            }
-
-            navigate(`/orders/${result.data.createOrder.id}`);
+            navigate(`/orders/${data.createOrder.id}`);
         } catch (err) {
             setError(
                 err instanceof Error
@@ -198,30 +128,7 @@ function CreateOrder() {
                         />
                     </div>
 
-                    <div className="form-group">
-                        <label htmlFor="seller">Seller</label>
-                        <select
-                            id="seller"
-                            value={sellerId}
-                            onChange={(e) => setSellerId(e.target.value)}
-                            required
-                            disabled={loadingSellers || sellers.length === 0}
-                        >
-                            {sellers.map((seller) => (
-                                <option key={seller.id} value={seller.id}>
-                                    {seller.name} — {seller.city}
-                                </option>
-                            ))}
-                        </select>
-                        {loadingSellers && <p>Loading sellers...</p>}
-                        {!loadingSellers && sellers.length === 0 && (
-                            <p className="error-message">
-                                No active sellers found. Create a seller first.
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="details-divider"></div>
+                    <div className="details-divider" />
 
                     <h2>Delivery Address</h2>
 
@@ -277,7 +184,7 @@ function CreateOrder() {
                         />
                     </div>
 
-                    <div className="details-divider"></div>
+                    <div className="details-divider" />
 
                     <h2>Package Details</h2>
 
@@ -343,7 +250,7 @@ function CreateOrder() {
                         <button
                             type="submit"
                             className="submit-button"
-                            disabled={loading || loadingSellers || sellers.length === 0}
+                            disabled={loading}
                         >
                             {loading ? "Creating..." : "Create Order"}
                         </button>

@@ -65,11 +65,20 @@ export const createOrder = async (
     }
 };
 
-export const getAllOrders = async (status, page, limit) => {
+export const getAllOrders = async (
+    status,
+    page,
+    limit,
+    sellerId = null
+) => {
     const filter = {};
 
     if (status) {
         filter.status = status;
+    }
+
+    if (sellerId !== null) {
+        filter.sellerId = Number(sellerId);
     }
 
     const skip = (page - 1) * limit;
@@ -92,12 +101,24 @@ export const getAllOrders = async (status, page, limit) => {
     };
 };
 
-export const getOrderById = async (id) => {
-    return await Order.findOne({ id });
+export const getOrderById = async (id, sellerId = null) => {
+    const filter = { id };
+
+    if (sellerId !== null) {
+        filter.sellerId = Number(sellerId);
+    }
+
+    return await Order.findOne(filter);
 };
 
-export const updateOrder = async (id, updates) => {
-    const order = await Order.findOne({ id });
+export const updateOrder = async (id, updates, sellerId = null) => {
+    const filter = { id };
+
+    if (sellerId !== null) {
+        filter.sellerId = Number(sellerId);
+    }
+
+    const order = await Order.findOne(filter);
 
     if (!order) {
         return null;
@@ -128,8 +149,18 @@ export const updateOrder = async (id, updates) => {
     return await order.save();
 };
 
-export const saveSelectedShippingRate = async (id, rate) => {
-    const order = await Order.findOne({ id });
+export const saveSelectedShippingRate = async (
+    id,
+    rate,
+    sellerId = null
+) => {
+    const filter = { id };
+
+    if (sellerId !== null) {
+        filter.sellerId = Number(sellerId);
+    }
+
+    const order = await Order.findOne(filter);
 
     if (!order) {
         return null;

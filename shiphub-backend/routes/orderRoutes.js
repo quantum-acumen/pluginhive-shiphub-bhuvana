@@ -1,4 +1,5 @@
 import express from "express";
+
 import {
     createOrderController,
     getAllOrdersController,
@@ -6,7 +7,12 @@ import {
     updateOrderController
 } from "../controllers/orderController.js";
 
+import { authenticateSeller } from "../middleware/authMiddleware.js";
+
 const router = express.Router();
+
+// All order routes require a valid seller JWT.
+router.use(authenticateSeller);
 
 router.post("/", createOrderController);
 router.get("/", getAllOrdersController);

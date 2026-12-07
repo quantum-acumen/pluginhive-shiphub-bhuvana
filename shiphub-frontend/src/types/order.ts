@@ -84,3 +84,16 @@ export interface Seller {
     pickupPincode: string;
     isActive: boolean;
 }
+export interface TrackingEvent {
+    eventId: string;
+    shipmentId: string;
+    trackingNumber: string;
+    carrierCode: string;
+    eventType: string;
+    eventTimestamp: string;
+    processingStatus: string;
+    attempts: number;
+    ignoredReason?: string | null;
+    receivedAt?: string | null;
+    processedAt?: string | null;
+}

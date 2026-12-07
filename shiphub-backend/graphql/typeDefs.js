@@ -20,7 +20,33 @@ export const typeDefs = parse(`
         DELIVERED
         CANCELLED
     }
+    enum TrackingEventType {
+        PICKED_UP
+        IN_TRANSIT
+        DELIVERED
+    }
 
+    enum TrackingEventProcessingStatus {
+        RECEIVED
+        PROCESSING
+        PROCESSED
+        IGNORED
+        FAILED
+    }
+
+    type TrackingEvent {
+        eventId: ID!
+        shipmentId: ID!
+        trackingNumber: String!
+        carrierCode: String!
+        eventType: TrackingEventType!
+        eventTimestamp: String!
+        processingStatus: TrackingEventProcessingStatus!
+        attempts: Int!
+        ignoredReason: String
+        receivedAt: String
+        processedAt: String
+    }
     type ShipmentStatusEvent {
         status: ShipmentStatus!
         note: String
@@ -205,13 +231,13 @@ export const typeDefs = parse(`
         shippingRates(orderId: ID!): [ShippingRate!]!
         shipment(orderId: ID!): Shipment
         manifest(id: ID!): Manifest
+        trackingEvents(shipmentId: ID!): [TrackingEvent!]!
     }
 
     type Mutation {
         createOrder(
             customer: String!
             product: String!
-            sellerId: ID!
             idempotencyKey: String!
             shippingAddress: ShippingAddressInput!
             packageDetails: PackageDetailsInput!

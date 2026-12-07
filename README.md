@@ -2,11 +2,41 @@
 
 ShipHub is a full-stack shipping management application that helps manage customer orders, sellers, shipping carriers, and shipment fulfilment.
 
-The application provides an interface to create and view orders, manage seller and carrier information, compare shipping rates, generate shipping labels, create manifests, and track shipment progress.
+The application provides an interface to create and manage orders, manage sellers and carriers, compare shipping rates, generate shipping labels, create manifests, and track shipment progress through carrier webhooks.
 
-## Features
+It also includes authentication, authorization, database persistence, automated testing, and Docker-based deployment.
 
-### 1. Order Management
+---
+
+## Table of Contents
+
+1. [Features](#features)
+2. [Technology Stack](#technology-stack)
+3. [Application Architecture](#application-architecture)
+4. [Database Responsibilities](#database-responsibilities)
+5. [API Architecture](#api-architecture)
+6. [Prerequisites](#prerequisites)
+7. [Environment Configuration](#environment-configuration)
+8. [Running the Application](#running-the-application)
+9. [REST API Documentation](#rest-api-documentation)
+10. [GraphQL API Integration](#graphql-api-integration)
+11. [Authentication and Authorization – Day 15](#authentication-and-authorization--day-15)
+12. [Carrier Integration and Shipping Rate Shopping – Day 12](#carrier-integration-and-shipping-rate-shopping--day-12)
+13. [Shipping Label Generation and Shipment Fulfilment – Day 13](#shipping-label-generation-and-shipment-fulfilment--day-13)
+14. [Tracking Webhooks and Reliability – Day 14](#tracking-webhooks-and-reliability--day-14)
+15. [Request Validation and Error Handling](#request-validation-and-error-handling)
+16. [Database Schema](#database-schema)
+17. [Database Verification](#database-verification)
+18. [Testing](#testing)
+19. [Frontend Production Build](#frontend-production-build)
+20. [Conclusion](#conclusion)
+
+---
+
+# Features
+
+## 1. Order Management
+
 - Create new shipping orders.
 - View all orders.
 - View individual order details.
@@ -15,16 +45,22 @@ The application provides an interface to create and view orders, manage seller a
 - Use idempotency keys to prevent duplicate order creation.
 - Generate unique order IDs.
 - Update existing orders.
+- Associate orders with sellers.
+- Store delivery addresses and package information.
+- Store selected shipping services.
 
-### 2. Seller Management
+## 2. Seller Management
+
 - Create sellers.
 - View all sellers.
 - View seller information.
 - Update seller details.
 - Delete sellers.
 - Manage seller active/inactive status.
+- Associate sellers with available carriers.
 
-### 3. Carrier Management
+## 3. Carrier Management
+
 - Create carriers.
 - View all carriers.
 - View carrier information.
@@ -32,8 +68,25 @@ The application provides an interface to create and view orders, manage seller a
 - Delete carriers.
 - Manage carrier active/inactive status.
 - Store tracking URL templates.
+- Manage seller-carrier relationships.
 
-### 4. Carrier Rate Shopping
+## 4. Authentication and Authorization
+
+- Register sellers.
+- Authenticate sellers using email and password.
+- Hash passwords using bcrypt.
+- Generate JSON Web Tokens (JWT).
+- Protect backend REST and GraphQL operations.
+- Validate JWTs on protected requests.
+- Associate authenticated requests with the logged-in seller.
+- Restrict sellers to their own orders and shipments.
+- Store authentication information on the frontend.
+- Attach JWT tokens to API requests.
+- Protect frontend routes.
+- Support logout and session cleanup.
+
+## 5. Carrier Rate Shopping
+
 - Integrate a separate mock carrier REST API.
 - Retrieve shipping rates based on pickup and delivery locations.
 - Calculate rates using package weight and dimensions.
@@ -44,7 +97,8 @@ The application provides an interface to create and view orders, manage seller a
 - Store the selected shipping service with the corresponding order.
 - Handle unavailable services, carrier failures, and API timeouts.
 
-### 5. Shipping Label and Shipment Management – Day 13
+## 6. Shipping Label and Shipment Management – Day 13
+
 - Generate shipping labels using the selected shipping rate.
 - Integrate with the mock carrier API for label generation.
 - Generate tracking numbers and label references.
@@ -58,7 +112,8 @@ The application provides an interface to create and view orders, manage seller a
 - Handle invalid shipment status transitions.
 - Preserve shipment and tracking information across backend restarts.
 
-### 6. Tracking Webhooks and Reliability – Day 14
+## 7. Tracking Webhooks and Reliability – Day 14
+
 - Receive shipment tracking events from the mock carrier API through webhooks.
 - Validate incoming tracking event information.
 - Authenticate webhook requests using a shared secret.
@@ -73,19 +128,23 @@ The application provides an interface to create and view orders, manage seller a
 - Implement a circuit breaker with `CLOSED`, `OPEN`, and `HALF_OPEN` states.
 - Test circuit breaker recovery when the backend becomes available again.
 
-### 7. Database Management
+## 8. Database Management
+
 - MongoDB stores order, package, selected shipping rate, shipment, manifest, and tracking event information.
 - PostgreSQL stores sellers, carriers, and seller-carrier relationships.
 - Primary key and foreign key constraints maintain relational integrity.
 - SQL JOIN and GROUP BY queries demonstrate relational data retrieval.
+- Docker volumes preserve database data across container restarts.
 
-### 8. Pagination and Filtering
+## 9. Pagination and Filtering
+
 - Display orders page by page.
 - Select the number of records per page.
 - Filter orders using their status.
 - Navigate between pages.
 
-### 9. Docker
+## 10. Docker
+
 - Run the backend with MongoDB and PostgreSQL using Docker Compose.
 - Run the mock carrier API as a separate service.
 - Use Docker volumes for database persistence.
@@ -94,12 +153,13 @@ The application provides an interface to create and view orders, manage seller a
 
 ---
 
-## Technology Stack
+# Technology Stack
 
 | Layer | Technologies |
 |---|---|
 | Frontend | React, TypeScript, Vite |
 | Backend | Node.js, Express.js |
+| Authentication | JWT, bcrypt |
 | Order and Shipment Database | MongoDB, Mongoose |
 | Relational Database | PostgreSQL |
 | API Communication | REST API, GraphQL |
@@ -111,10 +171,10 @@ The application provides an interface to create and view orders, manage seller a
 
 ---
 
-## Application Architecture
+# Application Architecture
 
 ```text
-                 React Frontend
+                  React Frontend
                        |
                        v
                 GraphQL Backend
@@ -132,9 +192,7 @@ The application provides an interface to create and view orders, manage seller a
                       +------------+
 ```
 
-### Carrier Integration Architecture
-
-The carrier integration uses a separate mock carrier service.
+## Carrier Integration Architecture
 
 ```text
              React Frontend
@@ -162,21 +220,23 @@ The carrier integration uses a separate mock carrier service.
               Frontend
 ```
 
-**Responsibilities:**
+## Responsibilities
 
 - **Frontend:** Allows sellers to create shipment orders, compare rates, select a shipping service, and view shipment information.
-- **GraphQL Backend:** Handles order, seller, carrier, rate-shopping, label-generation, and shipment-management operations.
+- **GraphQL Backend:** Handles order, seller, carrier, rate-shopping, label-generation, shipment-management, and authenticated application operations.
 - **Carrier Rate Service:** Communicates with the mock carrier API and handles timeouts and errors.
 - **Shipment Service:** Handles label generation, shipment creation, manifest creation, status transitions, and shipment persistence.
+- **Authentication Middleware:** Validates JWT tokens and identifies the authenticated seller.
 - **Mock Carrier API:** Generates shipping rates, simulates carrier responses, and sends shipment tracking webhooks.
 - **MongoDB:** Stores order details, package information, delivery address, selected shipping service, shipment details, manifest information, and tracking events.
 - **PostgreSQL:** Stores seller information, carrier information, and seller-carrier relationships.
 
 ---
 
-## Database Responsibilities
+# Database Responsibilities
 
-### MongoDB
+## MongoDB
+
 - Stores order information.
 - Stores delivery address and package details.
 - Stores selected shipping service information.
@@ -187,17 +247,18 @@ The carrier integration uses a separate mock carrier service.
 - Stores carrier tracking event information and processing status.
 - Uses Mongoose schemas.
 - Supports order and shipment creation, retrieval, and updates.
-- Uses a unique idempotency key to prevent duplicate order creation.
+- Uses unique idempotency keys to prevent duplicate order creation.
 - Uses unique tracking event IDs to prevent duplicate event processing.
 
-### PostgreSQL
+## PostgreSQL
+
 - Stores seller information.
 - Stores carrier information.
 - Stores seller-carrier relationships.
 - Uses primary keys and foreign keys.
 - Supports SQL JOIN and GROUP BY queries.
 
-### Database Mapping
+## Database Mapping
 
 | Resource | Database |
 |---|---|
@@ -211,27 +272,31 @@ The carrier integration uses a separate mock carrier service.
 
 ---
 
-## API Responsibilities
+# API Architecture
 
-### REST API
+## REST API
+
 - Provides endpoints for orders, sellers, and carriers.
 - Handles HTTP requests through Express controllers.
 - Uses service functions to perform business operations.
 - Provides a webhook endpoint to receive carrier tracking events.
+- Uses authentication middleware for protected operations.
 
-### GraphQL API
+## GraphQL API
+
 - Provides a single `/graphql` endpoint.
 - Uses Apollo Server to process GraphQL queries and mutations.
 - Uses resolvers to connect GraphQL operations to existing service functions.
 - Retrieves orders from MongoDB and sellers and carriers from PostgreSQL.
 - Allows clients to request only the fields they need.
 - Supports carrier rate shopping and shipment fulfilment operations.
+- Validates authentication and seller ownership for protected operations.
 
 Both REST and GraphQL share the same underlying services and database records where applicable.
 
 ---
 
-## Prerequisites
+# Prerequisites
 
 Install the following before running the application:
 
@@ -239,12 +304,13 @@ Install the following before running the application:
 - npm
 - Docker
 - Docker Compose
+- Git
 
 ---
 
-## Environment Configuration
+# Environment Configuration
 
-### Backend
+## Backend
 
 Navigate to the backend folder:
 
@@ -260,7 +326,27 @@ cp .env.example .env
 
 Configure the required environment variables in `.env` according to `.env.example`.
 
-### Frontend
+The backend configuration includes database connection details, JWT configuration, carrier API configuration, and webhook authentication settings.
+
+Example carrier configuration:
+
+```env
+CARRIER_API_URL=http://carrier-api:4000
+CARRIER_API_TIMEOUT_MS=2500
+MOCK_CARRIER_FAIL=false
+MOCK_CARRIER_DELAY_MS=0
+```
+
+The webhook URL and shared secret are configured for communication between the mock carrier and backend.
+
+```env
+SHIPHUB_WEBHOOK_URL=http://backend:3000/webhooks/carrier
+CARRIER_WEBHOOK_SECRET=your-configured-secret
+```
+
+Configure the JWT secret using the variable name expected by the backend application. Use a strong secret and never commit actual secrets to GitHub.
+
+## Frontend
 
 Navigate to the frontend folder:
 
@@ -278,7 +364,9 @@ Configure the frontend API URL according to the provided environment example.
 
 ---
 
-## Running the Application with Docker Compose
+# Running the Application
+
+## Running with Docker Compose
 
 Navigate to the backend folder:
 
@@ -327,8 +415,6 @@ Named Docker volumes are used to preserve database data across container restart
 
 **Important:** Do not use `docker compose down -v` when you want to preserve database data. The `-v` option removes named volumes and can permanently delete stored database records.
 
----
-
 ## PostgreSQL Schema Initialization
 
 The PostgreSQL database schema is automatically initialized when the PostgreSQL container starts with a new, empty database volume.
@@ -351,7 +437,7 @@ The schema file also contains sample data and SQL queries.
 
 **Important:** PostgreSQL initialization scripts run only when the database data directory is empty. If the database volume already exists, the initialization script will not run again automatically.
 
-To initialize the database from scratch, run:
+To initialize the database from scratch:
 
 ```bash
 docker compose down -v
@@ -360,13 +446,11 @@ docker compose up --build -d
 
 **Warning:** The `down -v` command deletes existing Docker volume data. Use it only when you intentionally want to recreate the database.
 
-To preserve existing database data, run:
+To preserve existing database data:
 
 ```bash
 docker compose up --build -d
 ```
-
----
 
 ## Running the Frontend
 
@@ -388,6 +472,12 @@ Start the development server:
 npm run dev
 ```
 
+Open the application:
+
+```text
+http://localhost:5173
+```
+
 Make sure the backend and databases are running before using the frontend.
 
 ---
@@ -399,6 +489,14 @@ Make sure the backend and databases are running before using the frontend.
 ```text
 http://localhost:3000
 ```
+
+Protected endpoints require an authentication token in the request header:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+The webhook endpoint uses its own shared-secret authentication header.
 
 ## 1. Orders API
 
@@ -420,6 +518,7 @@ The request requires an `Idempotency-Key` header to prevent duplicate order crea
 ```http
 Content-Type: application/json
 Idempotency-Key: unique-request-key
+Authorization: Bearer <JWT_TOKEN>
 ```
 
 **Request body:**
@@ -436,13 +535,14 @@ Idempotency-Key: unique-request-key
 ```bash
 curl -X POST http://localhost:3000/orders \
 -H "Content-Type: application/json" \
+-H "Authorization: Bearer <JWT_TOKEN>" \
 -H "Idempotency-Key: unique-request-key" \
 -d '{"customer":"John Smith","product":"Laptop"}'
 ```
 
 ### Response Examples
 
-**1. 201 Created – New order created successfully**
+**201 Created – New order created successfully**
 
 ```json
 {
@@ -457,7 +557,7 @@ curl -X POST http://localhost:3000/orders \
 }
 ```
 
-**2. 200 OK – Duplicate request with the same key and same data**
+**200 OK – Duplicate request with the same key and same data**
 
 The existing order is returned instead of creating another order.
 
@@ -474,7 +574,7 @@ The existing order is returned instead of creating another order.
 }
 ```
 
-**3. 409 Conflict – Same key used with different request data**
+**409 Conflict – Same key used with different request data**
 
 ```json
 {
@@ -483,7 +583,7 @@ The existing order is returned instead of creating another order.
 }
 ```
 
-**4. 400 Bad Request – Validation errors**
+**400 Bad Request – Validation errors**
 
 Missing customer:
 
@@ -523,9 +623,11 @@ Idempotency key exceeding 100 characters:
 
 ### Get All Orders
 
-**Endpoint:** `GET http://localhost:3000/orders`
+**Endpoint:**
 
-Returns the list of orders.
+```http
+GET /orders
+```
 
 Order filtering example:
 
@@ -543,33 +645,36 @@ GET /orders?page=1&limit=10
 
 **Endpoint:**
 
-```text
-GET http://localhost:3000/orders/:id
+```http
+GET /orders/:id
 ```
 
 Example:
 
 ```text
-GET http://localhost:3000/orders/ORD-generated-uuid
+GET /orders/ORD-generated-uuid
 ```
 
-Returns the requested order if it exists.
-
-**404 Not Found:** Returned when the requested order does not exist.
+Returns the requested order if it exists and the authenticated seller is authorized to access it.
 
 ### Update an Order
 
-**Endpoint:** `PATCH http://localhost:3000/orders/:id`
+**Endpoint:**
+
+```http
+PATCH /orders/:id
+```
 
 Example:
 
 ```bash
 curl -X PATCH http://localhost:3000/orders/ORD-generated-uuid \
 -H "Content-Type: application/json" \
+-H "Authorization: Bearer <JWT_TOKEN>" \
 -d '{"customer":"Updated Customer"}'
 ```
 
-Updates the specified order if it exists.
+Updates the specified order if it exists and belongs to the authenticated seller.
 
 ### Idempotency Behavior
 
@@ -642,10 +747,11 @@ GraphQL works alongside the existing REST APIs without replacing them.
 POST http://localhost:3000/graphql
 ```
 
-**Request Header:**
+**Request headers:**
 
 ```http
 Content-Type: application/json
+Authorization: Bearer <JWT_TOKEN>
 ```
 
 GraphQL was configured using:
@@ -703,16 +809,6 @@ The schema defines the available types, queries, and mutations.
 | `ShippingAddressInput` | Input for shipping address information |
 | `UpdateOrderInput` | Input for updating an order |
 
-### Database Mapping
-
-| GraphQL Resource | Database |
-|---|---|
-| Orders | MongoDB |
-| Shipments | MongoDB |
-| Manifests | MongoDB |
-| Sellers | PostgreSQL |
-| Carriers | PostgreSQL |
-
 ## 5. GraphQL Queries
 
 Queries retrieve data without modifying database records.
@@ -721,11 +817,12 @@ Queries retrieve data without modifying database records.
 |---|---|
 | `orders` | Retrieves orders with pagination and optional status filtering |
 | `order(id)` | Retrieves a specific order |
-| `sellers` | Retrieves all sellers |
+| `sellers` | Retrieves sellers |
 | `seller(id)` | Retrieves a specific seller |
-| `carriers` | Retrieves all carriers |
+| `carriers` | Retrieves carriers |
 | `carrier(id)` | Retrieves a specific carrier |
 | `shippingRates(orderId)` | Retrieves available shipping rates |
+| `trackingEvents(shipmentId)` | Retrieves shipment tracking events |
 
 ### Retrieve Orders
 
@@ -840,10 +937,12 @@ GraphQL handles invalid input and missing records.
 Examples:
 
 - Invalid IDs return a `BAD_USER_INPUT` error.
-- Missing records return `null`.
+- Missing records return `null` where applicable.
 - Empty update inputs are rejected.
 - Nonexistent sellers are rejected during order creation.
 - Invalid shipment transitions are rejected.
+- Unauthenticated requests are rejected.
+- Unauthorized seller access is rejected.
 - Meaningful error messages are returned for invalid operations.
 
 ## 8. REST and GraphQL Integration
@@ -870,6 +969,7 @@ Example:
 ```bash
 curl -X POST http://localhost:3000/graphql \
 -H "Content-Type: application/json" \
+-H "Authorization: Bearer <JWT_TOKEN>" \
 -d '{"query":"{ sellers { id name city sellerCode } }"}'
 ```
 
@@ -883,6 +983,156 @@ The endpoint returns seller information from PostgreSQL.
 - Supports queries and mutations.
 - Reuses existing backend service functions.
 - Works alongside REST APIs.
+
+---
+
+# Authentication and Authorization – Day 15
+
+## 1. Overview
+
+Day 15 introduces authentication and authorization to ShipHub.
+
+Authentication verifies the identity of a seller, while authorization determines which resources that seller is allowed to access.
+
+The application uses JSON Web Tokens (JWT) to authenticate requests and protect backend operations.
+
+Passwords are hashed using bcrypt before being stored.
+
+## 2. Authentication Flow
+
+```text
+Seller Registration
+        |
+        v
+Password Hashing
+        |
+        v
+Seller Information Stored
+        |
+        v
+Seller Login
+        |
+        v
+Password Verification
+        |
+        v
+JWT Generated
+        |
+        v
+Token Sent to Frontend
+        |
+        v
+Protected API Request
+        |
+        v
+JWT Validation
+        |
+        v
+Authenticated Seller Identified
+        |
+        v
+Authorization Check
+        |
+        v
+Access Granted or Rejected
+```
+
+## 3. Seller Registration
+
+A seller registers using the required account information.
+
+The backend:
+
+1. Validates the registration details.
+2. Checks whether the seller account already exists.
+3. Hashes the password using bcrypt.
+4. Stores the seller information.
+5. Assigns the appropriate seller role.
+
+Passwords are not stored as plain text.
+
+## 4. Seller Login
+
+A registered seller logs in using their credentials.
+
+The backend:
+
+1. Retrieves the seller account.
+2. Compares the submitted password with the stored password hash.
+3. Rejects invalid credentials.
+4. Generates a signed JWT for successful authentication.
+5. Returns the authentication information to the frontend.
+
+## 5. JWT Authentication
+
+A JSON Web Token is a signed token that carries information about an authenticated user.
+
+The frontend includes the token in protected API requests:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+The backend authentication middleware:
+
+- Checks whether the token is present.
+- Verifies the token signature.
+- Checks token validity and expiration.
+- Extracts the authenticated seller information.
+- Makes the seller identity available to protected operations.
+
+Requests with missing, invalid, or expired tokens are rejected.
+
+## 6. Authorization and Seller Ownership
+
+Authentication alone does not mean a seller can access every record.
+
+ShipHub also checks seller ownership.
+
+For example:
+
+- Seller A can access their own orders.
+- Seller A can access shipments belonging to their orders.
+- Seller A cannot access Seller B's private orders or shipments.
+- The backend uses the authenticated seller identity when checking ownership.
+
+This prevents one seller from accessing another seller's resources by changing an order ID or shipment ID.
+
+## 7. Frontend Authentication
+
+The React frontend includes authentication handling.
+
+The frontend:
+
+- Provides a seller registration and login interface.
+- Stores authentication information for the active session.
+- Attaches the JWT to API requests.
+- Protects authenticated application routes.
+- Redirects unauthenticated users to the login page.
+- Supports logout.
+- Clears session authentication information during logout.
+
+The backend remains responsible for validating the token and checking seller ownership.
+
+## 8. Authentication vs Authorization
+
+| Authentication | Authorization |
+|---|---|
+| Verifies who the user is. | Determines what the user can access. |
+| Uses login credentials. | Uses roles and ownership checks. |
+| Generates and validates JWTs. | Checks permissions for requested resources. |
+| Example: Seller logs in. | Example: Seller can access only their own shipment. |
+
+## 9. Security Considerations
+
+- Passwords are hashed using bcrypt.
+- JWT secrets are configured through environment variables.
+- Authentication tokens are sent using the Bearer authorization header.
+- Protected backend operations validate JWTs.
+- Seller ownership is checked before accessing private resources.
+- Authentication secrets should never be committed to GitHub.
+
+**Note:** The implemented authentication flow uses JWT-based authentication. It should not be described as a complete OAuth 2.0 authorization-server implementation.
 
 ---
 
@@ -931,6 +1181,7 @@ A separate folder named `shiphub-carrier-mock` was created at the project root.
 The mock carrier service provides an API to retrieve shipping rates.
 
 **Responsibilities:**
+
 - Accept shipment information.
 - Validate pickup and delivery locations.
 - Validate package weight and dimensions.
@@ -953,6 +1204,7 @@ POST /api/rates
 ```
 
 The shipping rate request includes:
+
 - Pickup city and pincode.
 - Delivery city and pincode.
 - Package weight.
@@ -962,6 +1214,7 @@ The shipping rate request includes:
 - Available carrier codes.
 
 The response contains:
+
 - Carrier code.
 - Carrier name.
 - Service type.
@@ -989,6 +1242,7 @@ A separate carrier rate service was implemented in the backend.
 Its responsibility is to communicate with the mock carrier API.
 
 The backend:
+
 - Retrieves the order from MongoDB.
 - Retrieves seller pickup information from PostgreSQL.
 - Uses the delivery address and package dimensions stored with the order.
@@ -1052,6 +1306,7 @@ The backend retrieves the available rates again before saving the selection. Thi
 Orders support additional shipment information.
 
 **Delivery Address**
+
 - Street
 - City
 - State
@@ -1059,12 +1314,14 @@ Orders support additional shipment information.
 - Country
 
 **Package Details**
+
 - Weight in kilograms
 - Length in centimetres
 - Width in centimetres
 - Height in centimetres
 
 **Selected Shipping Service**
+
 - Carrier code
 - Carrier name
 - Service type
@@ -1106,20 +1363,7 @@ The backend communicates with the mock carrier service using its Docker Compose 
 
 The carrier API has a health check, and the backend is configured to wait for the carrier service to become healthy before starting.
 
-## 10. Environment Configuration
-
-The following environment variables are used for carrier integration:
-
-```env
-CARRIER_API_URL=http://carrier-api:4000
-CARRIER_API_TIMEOUT_MS=2500
-MOCK_CARRIER_FAIL=false
-MOCK_CARRIER_DELAY_MS=0
-```
-
-These settings configure the carrier API URL, request timeout, failure simulation, and simulated response delay.
-
-## 11. Testing and Verification
+## 10. Testing and Verification
 
 The following scenarios were tested:
 
@@ -1133,7 +1377,7 @@ The following scenarios were tested:
 8. Verified the frontend production build.
 9. Ran the backend automated test suite.
 
-## 12. Result
+## 11. Result
 
 The carrier rate-shopping feature was integrated into ShipHub.
 
@@ -1259,6 +1503,7 @@ The backend validates status transitions before updating shipment records.
 Invalid transitions are rejected with a GraphQL `BAD_USER_INPUT` error.
 
 For example:
+
 - A shipment cannot move directly from `LABEL_CREATED` to `PICKED_UP`.
 - A delivered shipment cannot return to `IN_TRANSIT`.
 - A cancelled shipment cannot continue through the delivery process.
@@ -1287,6 +1532,7 @@ This keeps the order status consistent with the shipment lifecycle.
 The label-generation process uses the shipping service selected during Day 12.
 
 The backend:
+
 1. Retrieves the order from MongoDB.
 2. Checks that a shipping service has been selected.
 3. Sends the shipment details and selected service to the mock carrier API.
@@ -1314,8 +1560,6 @@ The shipment stores information such as:
 - Creation and update timestamps
 
 ### GraphQL Mutation: `generateShippingLabel`
-
-This mutation generates a shipping label for an order.
 
 ```graphql
 mutation {
@@ -1370,6 +1614,7 @@ mutation {
 ```
 
 The backend:
+
 - Retrieves the shipment.
 - Checks its current status.
 - Validates the requested transition.
@@ -1404,6 +1649,7 @@ mutation {
 ```
 
 The manifest contains:
+
 - Manifest ID
 - Manifest reference
 - Carrier code
@@ -1413,6 +1659,7 @@ The manifest contains:
 - Creation timestamp
 
 After successful manifest creation:
+
 - The manifest is stored in MongoDB.
 - The included shipments are associated with the manifest.
 - The shipment status changes to `MANIFESTED`.
@@ -1426,6 +1673,7 @@ The shipment record is associated with its order using the order ID.
 The manifest record is associated with the shipments included in it.
 
 This allows the backend to retrieve:
+
 - Order information.
 - Shipment information.
 - Tracking details.
@@ -1653,6 +1901,7 @@ A unique event ID is used to prevent the same tracking event from being processe
 Webhook senders may deliver the same event more than once.
 
 This can happen when:
+
 - The sender does not receive a response.
 - The network connection fails.
 - The sender retries a request.
@@ -1660,13 +1909,11 @@ This can happen when:
 
 The backend uses the unique tracking event ID to identify duplicate events.
 
-If an event has already been processed or ignored, the backend does not process it again and returns a successful response for the duplicate.
+If an event has already been received, the backend identifies it as a duplicate and prevents the same event from being processed again.
 
 This prevents duplicate status history entries and repeated processing of the same tracking event.
 
 ### Example
-
-If the carrier sends the same event twice with the same event ID:
 
 ```text
 First Request
@@ -1675,7 +1922,7 @@ First Request
 Event Stored and Processed
      |
      v
-Second Request
+Second Request with Same Event ID
      |
      v
 Existing Event Identified
@@ -1701,19 +1948,44 @@ The backend validates the transition before updating the shipment.
 If the event cannot be applied because the shipment is already in a later or terminal state, the event is marked as `IGNORED`.
 
 For valid transitions:
+
 - Shipment status is updated.
 - Shipment status history is maintained.
 - Corresponding order status is updated.
 
 Unknown shipments are not processed and result in an appropriate not-found response.
 
-## 8. Webhook Retry Mechanism
+## 8. Automatic Tracking Event Generation
+
+The mock carrier API can automatically generate tracking events after a manifest has been created.
+
+The automatic tracking sequence is:
+
+```text
+Manifest Created
+       |
+       v
+PICKED_UP Event
+       |
+       v
+IN_TRANSIT Event
+       |
+       v
+DELIVERED Event
+```
+
+The mock carrier schedules these events and sends them to the backend through the webhook endpoint.
+
+This simulates the carrier notifying ShipHub as a parcel progresses through the delivery process.
+
+## 9. Webhook Retry Mechanism
 
 A webhook delivery can fail because of temporary network problems or backend unavailability.
 
 To handle temporary failures, the mock carrier API retries webhook delivery.
 
 The implementation supports:
+
 - Maximum of five delivery attempts.
 - Retry delays of 1, 2, 4, and 8 seconds.
 - A request timeout of 5 seconds for each webhook attempt.
@@ -1767,14 +2039,6 @@ Next Attempt
 
 If all five attempts fail, the mock carrier records the failed delivery and returns an error response.
 
-The delivery record includes:
-- Event information.
-- Attempt number.
-- Attempt timestamp.
-- HTTP response status, when available.
-- Success or failure.
-- Error details.
-
 The mock carrier also provides a delivery inspection endpoint:
 
 ```http
@@ -1783,7 +2047,7 @@ GET /api/tracking-events/:eventId/delivery
 
 This endpoint returns the recorded delivery attempts for an event.
 
-## 9. Circuit Breaker
+## 10. Circuit Breaker
 
 Repeatedly sending webhook requests to an unavailable backend wastes time and resources.
 
@@ -1853,8 +2117,6 @@ The circuit breaker state and delivery records are maintained in memory by the m
 
 ### Circuit Breaker Status Endpoint
 
-The mock carrier provides an endpoint to inspect the current circuit breaker state:
-
 ```http
 GET /api/circuit-breaker
 ```
@@ -1871,7 +2133,7 @@ Example response:
 }
 ```
 
-## 10. Docker Compose Integration
+## 11. Docker Compose Integration
 
 The mock carrier API sends webhooks to the backend using the Docker Compose service name.
 
@@ -1894,9 +2156,9 @@ The backend uses the same configured webhook secret to authenticate incoming req
 
 The secret value should be kept in the environment configuration and must not be committed to the public repository.
 
-## 11. Testing and Verification
+## 12. Testing and Verification
 
-The Day 14 webhook and reliability implementation was verified using curl requests and Docker Compose.
+The Day 14 webhook and reliability implementation was verified using curl requests, MongoDB queries, and Docker Compose.
 
 ### Test 1: Successful Tracking Event Delivery
 
@@ -1929,9 +2191,9 @@ DELIVERED
 
 The same event ID was sent more than once.
 
-The backend stored only one tracking event record and marked the event as `IGNORED` when the requested transition was invalid for the already delivered shipment.
+The backend identified the existing event and prevented duplicate processing.
 
-The duplicate request did not create another tracking event record.
+The duplicate request did not create another tracking event record or another shipment status history entry.
 
 ### Test 3: Retry Mechanism
 
@@ -2008,9 +2270,33 @@ The final webhook response confirmed:
 }
 ```
 
-The event was accepted by the backend. Because the test shipment was already `DELIVERED`, its `PICKED_UP` transition could be ignored by the shipment state machine while still confirming that the backend was reachable.
+The event was accepted by the backend. Its shipment transition was evaluated independently by the shipment state machine.
 
-## 12. Result
+### Test 7: Automatic Tracking Event Processing
+
+A new order was created, a shipping label was generated, and a manifest was created.
+
+After manifest creation, the mock carrier automatically generated:
+
+- `PICKED_UP`
+- `IN_TRANSIT`
+- `DELIVERED`
+
+The backend received all three webhook events.
+
+MongoDB verification confirmed that all three events had:
+
+```text
+processingStatus: PROCESSED
+attempts: 1
+ignoredReason: null
+```
+
+The frontend was also checked to confirm that the tracking events appeared in the order details.
+
+This verified automatic tracking-event delivery and backend processing.
+
+## 13. Result
 
 The Day 14 tracking webhook and reliability functionality was implemented and verified.
 
@@ -2046,9 +2332,12 @@ Examples of validation scenarios:
 - Invalid webhook authentication.
 - Invalid tracking event information.
 - Unknown shipment tracking events.
+- Missing authentication tokens.
+- Invalid or expired authentication tokens.
+- Unauthorized seller access.
 - Database connection failures.
 
-Appropriate HTTP status codes and GraphQL errors are returned for validation errors, conflicts, missing resources, and database availability errors.
+Appropriate HTTP status codes and GraphQL errors are returned for validation errors, authentication failures, authorization failures, conflicts, missing resources, and database availability errors.
 
 ---
 
@@ -2059,6 +2348,7 @@ The PostgreSQL database contains three main tables.
 ## Sellers
 
 Stores seller information, including:
+
 - Seller code
 - Name
 - Contact email
@@ -2069,6 +2359,7 @@ Stores seller information, including:
 ## Carriers
 
 Stores carrier information, including:
+
 - Carrier code
 - Name
 - Tracking URL template
@@ -2085,6 +2376,7 @@ shiphub-backend/database/schema.sql
 ```
 
 It includes:
+
 - CREATE TABLE statements.
 - Primary and foreign key constraints.
 - Sample INSERT statements.
@@ -2178,7 +2470,7 @@ Exit PostgreSQL:
 
 The backend uses Jest for automated API and database integration tests.
 
-## 1. Start the test environment
+## 1. Start the Test Environment
 
 Navigate to the backend folder:
 
@@ -2203,7 +2495,7 @@ The test configuration exposes database ports only on localhost:
 - MongoDB: `127.0.0.1:27017`
 - PostgreSQL: `127.0.0.1:5433`
 
-## 2. Prepare the PostgreSQL test database
+## 2. Prepare the PostgreSQL Test Database
 
 Create the test database once:
 
@@ -2219,7 +2511,7 @@ docker compose exec -T postgres psql -U shiphub -d shiphub_test < database/schem
 
 The PostgreSQL tests use `shiphub_test`, keeping test data separate from the main `shiphub` database.
 
-## 3. Run the test suite
+## 3. Run the Test Suite
 
 Run all backend tests:
 
@@ -2233,7 +2525,7 @@ To check for open handles:
 npm test -- --runInBand --detectOpenHandles
 ```
 
-## 4. Test coverage
+## 4. Test Coverage
 
 The automated tests cover:
 
@@ -2248,6 +2540,7 @@ The automated tests cover:
 Additional Day 13 and Day 14 scenarios were verified through GraphQL operations, webhook requests, and Docker Compose testing.
 
 These included:
+
 - Label generation and duplicate label request protection.
 - Manifest creation.
 - Valid and invalid shipment status transitions.
@@ -2257,6 +2550,15 @@ These included:
 - Duplicate tracking event handling.
 - Webhook retry behavior and exponential backoff.
 - Circuit breaker state changes and recovery.
+- Automatic tracking event generation and processing.
+
+Authentication and authorization scenarios include:
+
+- Seller registration and login.
+- Password verification.
+- JWT validation.
+- Protected API access.
+- Seller ownership checks.
 
 **Note:** Start the test environment and prepare the PostgreSQL test database before running the tests. The test database setup commands need to be performed only during initial setup.
 
@@ -2276,10 +2578,13 @@ Run the production build:
 npm run build
 ```
 
-The frontend displays data received from the backend, while the backend handles API requests and database operations.
+The frontend displays data received from the backend, while the backend handles API requests, authentication, authorization, and database operations.
 
-### Frontend Features
+## Frontend Features
 
+- Seller registration and login.
+- Protected application routes.
+- Logout.
 - Create new orders.
 - View the list of orders.
 - Open individual orders to view their details.
@@ -2288,6 +2593,9 @@ The frontend displays data received from the backend, while the backend handles 
 - Handle requests for routes that do not exist.
 - Compare available shipping rates.
 - Select a preferred shipping service.
+- Generate and view shipping labels.
+- View shipment and manifest information.
+- View carrier tracking events.
 
 ---
 
@@ -2301,6 +2609,9 @@ The project covers:
 - GraphQL integration.
 - Relational and NoSQL database operations.
 - Seller and carrier management.
+- Authentication and authorization using JWT.
+- Password hashing using bcrypt.
+- Seller ownership validation.
 - Idempotency and request validation.
 - Automated testing.
 - Docker-based application setup.
@@ -2318,4 +2629,4 @@ The project covers:
 - Circuit breaker implementation and recovery.
 - Database persistence across backend restarts.
 
-The application provides a foundation for managing orders, sellers, carriers, shipping fulfilment, and reliable shipment tracking workflows.
+The application provides a foundation for managing orders, sellers, carriers, shipping fulfilment, authentication, and reliable shipment tracking workflows.

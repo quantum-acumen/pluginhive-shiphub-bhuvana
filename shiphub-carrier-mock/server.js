@@ -170,6 +170,60 @@ app.post("/api/rates", async (req, res) => {
     }
 });
 
+// ========================================
+// DAY 14: AUTOMATIC TRACKING EVENTS
+// ========================================
+
+const scheduleAutomaticTrackingEvents = (label) => {
+    const events = [
+        { eventType: "PICKED_UP", delay: 10000 },
+        { eventType: "IN_TRANSIT", delay: 20000 },
+        { eventType: "DELIVERED", delay: 30000 }
+    ];
+
+    events.forEach(({ eventType, delay }) => {
+        setTimeout(async () => {
+            try {
+                const response = await fetch(
+                    `http://127.0.0.1:${PORT}/api/tracking-events`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            shipmentId: label.shipmentId,
+                            trackingNumber: label.trackingNumber,
+                            carrierCode: label.carrierCode,
+                            eventType,
+                            eventId: `EVT-AUTO-${randomUUID()}`
+                        })
+                    }
+                );
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    console.error(
+                        `Automatic ${eventType} event failed:`,
+                        result
+                    );
+                    return;
+                }
+
+                console.log(
+                    `Automatic ${eventType} event sent successfully`
+                );
+            } catch (error) {
+                console.error(
+                    `Automatic ${eventType} event error:`,
+                    error.message
+                );
+            }
+        }, delay);
+    });
+};
+
 // Generate shipping label
 app.post("/api/labels", async (req, res) => {
     try {
@@ -288,7 +342,14 @@ app.post("/api/manifests", async (req, res) => {
         };
 
         generatedManifests.set(existingKey, manifest);
+        // Start automatic tracking events after manifest creation
+        shipmentIds.forEach((shipmentId) => {
+            const label = generatedLabels.get(shipmentId);
 
+            if (label) {
+                scheduleAutomaticTrackingEvents(label);
+            }
+        });
         return res.status(201).json({
             success: true,
             manifest,
@@ -299,7 +360,7 @@ app.post("/api/manifests", async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            message: "Unable to create manifest"
+            message: "Unable to create shipping manifest"
         });
     }
 });

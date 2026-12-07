@@ -1,5 +1,10 @@
 import postgresPool from "../config/postgres.js";
 
+const PUBLIC_SELLER_FIELDS = `
+    id, seller_code, name, contact_email,
+    city, pickup_pincode, is_active, created_at
+`;
+
 // Create a new seller
 export const createSeller = async (seller) => {
     const {
@@ -15,7 +20,7 @@ export const createSeller = async (seller) => {
         `INSERT INTO sellers
          (seller_code, name, contact_email, city, pickup_pincode, is_active)
          VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING *`,
+         RETURNING ${PUBLIC_SELLER_FIELDS}`,
         [seller_code, name, contact_email, city, pickup_pincode, is_active]
     );
 
@@ -25,7 +30,9 @@ export const createSeller = async (seller) => {
 // Get all sellers
 export const getAllSellers = async () => {
     const result = await postgresPool.query(
-        "SELECT * FROM sellers ORDER BY id"
+        `SELECT ${PUBLIC_SELLER_FIELDS}
+         FROM sellers
+         ORDER BY id`
     );
 
     return result.rows;
@@ -34,7 +41,9 @@ export const getAllSellers = async () => {
 // Get seller by ID
 export const getSellerById = async (sellerId) => {
     const result = await postgresPool.query(
-        "SELECT * FROM sellers WHERE id = $1",
+        `SELECT ${PUBLIC_SELLER_FIELDS}
+         FROM sellers
+         WHERE id = $1`,
         [sellerId]
     );
 
@@ -61,7 +70,7 @@ export const updateSeller = async (sellerId, seller) => {
              pickup_pincode = $5,
              is_active = $6
          WHERE id = $7
-         RETURNING *`,
+         RETURNING ${PUBLIC_SELLER_FIELDS}`,
         [
             seller_code,
             name,
@@ -79,7 +88,9 @@ export const updateSeller = async (sellerId, seller) => {
 // Delete seller
 export const deleteSeller = async (sellerId) => {
     const result = await postgresPool.query(
-        "DELETE FROM sellers WHERE id = $1 RETURNING *",
+        `DELETE FROM sellers
+         WHERE id = $1
+         RETURNING ${PUBLIC_SELLER_FIELDS}`,
         [sellerId]
     );
 

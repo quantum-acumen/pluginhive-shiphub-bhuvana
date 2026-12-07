@@ -54,7 +54,13 @@ const addHistory = (shipment, status, note) => {
         changedAt: new Date()
     });
 };
+export const getShipmentById = async (shipmentId) => {
+    if (!mongoose.isValidObjectId(shipmentId)) {
+        throw new Error("Invalid shipment ID");
+    }
 
+    return Shipment.findById(shipmentId);
+};
 export const getShipmentByOrderId = async (orderId) => {
     return Shipment.findOne({ orderId });
 };

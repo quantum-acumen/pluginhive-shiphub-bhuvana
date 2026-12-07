@@ -15,7 +15,10 @@ import { expressMiddleware } from "@as-integrations/express5";
 
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
-
+import authRoutes from "./routes/authRoutes.js";
+import jwt from "jsonwebtoken";
+import postgresPool from "./config/postgres.js";
+import { GraphQLError } from "graphql";
 dotenv.config();
 
 const app = express();
@@ -38,7 +41,7 @@ app.use((req, res, next) => {
 
 // Day 14: carrier tracking webhook
 app.use("/webhooks", webhookRoutes);
-
+app.use("/auth", authRoutes);
 // Existing REST routes
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
@@ -54,7 +57,72 @@ const startServer = async () => {
 
     app.use(
         "/graphql",
-        expressMiddleware(apolloServer)
+        expressMiddleware(apolloServer, {
+            context: async ({ req }) => {
+                const authHeader = req.headers.authorization;
+
+                // Public GraphQL operations may have no token.
+                if (!authHeader) {
+                    return { seller: null };
+                }
+
+                if (!authHeader.startsWith("Bearer ")) {
+                    throw new GraphQLError("Invalid authorization header", {
+                        extensions: { code: "UNAUTHENTICATED" }
+                    });
+                }
+
+                try {
+                    if (!process.env.JWT_SECRET) {
+                        throw new Error("JWT_SECRET is not configured");
+                    }
+
+                    const token = authHeader.slice(7).trim();
+                    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+                    if (
+                        decoded.role !== "seller" ||
+                        !Number.isSafeInteger(decoded.sellerId) ||
+                        decoded.sellerId <= 0
+                    ) {
+                        throw new Error("Invalid seller token");
+                    }
+
+                    const result = await postgresPool.query(
+                        `SELECT id, seller_code, name, contact_email,
+                                city, pickup_pincode, is_active
+                        FROM sellers
+                        WHERE id = $1 AND is_active = TRUE`,
+                        [decoded.sellerId]
+                    );
+
+                    if (!result.rows[0]) {
+                        throw new Error("Seller account is inactive or unavailable");
+                    }
+
+                    return { seller: result.rows[0] };
+                } catch (error) {
+                    if (
+                        error.name === "JsonWebTokenError" ||
+                        error.name === "TokenExpiredError" ||
+                        error.name === "NotBeforeError"
+                    ) {
+                        throw new GraphQLError("Invalid or expired token", {
+                            extensions: { code: "UNAUTHENTICATED" }
+                        });
+                    }
+
+                    if (error.message === "JWT_SECRET is not configured") {
+                        throw error;
+                    }
+
+                    throw new GraphQLError(
+                        "Authentication failed. Please log in again.",
+                        { extensions: { code: "UNAUTHENTICATED" } }
+                    );
+                }
+            }
+        })
     );
 
     app.use((req, res) => {

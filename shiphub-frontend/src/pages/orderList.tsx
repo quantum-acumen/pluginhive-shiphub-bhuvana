@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Order } from "../types/order";
-
+import { graphqlRequest } from "../lib/api";
 interface Pagination {
     currentPage: number;
     pageSize: number;
@@ -48,54 +48,42 @@ function OrderList() {
                     }
                 `;
 
-                const response = await fetch(
-                    `${import.meta.env.VITE_API_URL}/graphql`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        body: JSON.stringify({
-                            query,
-                            variables: {
-                                status: status || null,
-                                page,
-                                limit
-                            }
-                        })
-                    }
-                );
-
-                const result = await response.json();
-
-                if (result.errors) {
-                    throw new Error(result.errors[0].message);
-                }
-
-                if (!response.ok) {
-                    throw new Error("Failed to fetch orders");
-                }
-
-                setOrders(result.data.orders.data);
-
-                setPagination({
-                    currentPage: result.data.orders.currentPage,
-                    pageSize: result.data.orders.pageSize,
-                    totalRecords: result.data.orders.totalRecords,
-                    totalPages: result.data.orders.totalPages
+                const data = await graphqlRequest<{
+                    orders: {
+                        data: Order[];
+                        currentPage: number;
+                        pageSize: number;
+                        totalRecords: number;
+                        totalPages: number;
+                    };
+                }>(query, {
+                    status: status || null,
+                    page,
+                    limit
                 });
 
-                } catch (err) {
-                    setError(
-                        err instanceof Error ? err.message : "Something went wrong"
-                    );
-                } finally {
-                    setLoading(false);
-                }
-            };
+                setOrders(data.orders.data);
+
+                setPagination({
+                    currentPage: data.orders.currentPage,
+                    pageSize: data.orders.pageSize,
+                    totalRecords: data.orders.totalRecords,
+                    totalPages: data.orders.totalPages
+                });
+
+            } catch (err) {
+                setError(
+                    err instanceof Error ? err.message : "Something went wrong"
+                );
+            } finally {
+                setLoading(false);
+            }
+        };
 
         fetchOrders();
     }, [page, limit, status]);
+
+              
 
     const handleStatusChange = (value: string) => {
         setStatus(value);

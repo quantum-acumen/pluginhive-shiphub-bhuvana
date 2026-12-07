@@ -36,7 +36,8 @@ export const createOrderController = async (req, res, next) => {
         const result = await createOrder(
             customer,
             product,
-            idempotencyKey.trim()
+            idempotencyKey.trim(),
+            req.seller.id
         );
         if (result.conflict) {
             return res.status(409).json({
@@ -129,7 +130,8 @@ export const getAllOrdersController = async (req, res, next) => {
         const result = await getAllOrders(
             requestedStatus,
             page,
-            limit
+            limit,
+            req.seller.id
         );
 
         return res.status(200).json({
@@ -159,7 +161,7 @@ export const getOrderByIdController = async (req, res, next) => {
             });
         }
 
-        const order = await getOrderById(id);
+        const order = await getOrderById(id, req.seller.id);
 
         if (!order) {
             return res.status(404).json({
@@ -177,6 +179,7 @@ export const getOrderByIdController = async (req, res, next) => {
         next(error);
     }
 };
+
 export const updateOrderController = async (req, res, next) => {
     try {
         const { id } = req.params;
@@ -236,7 +239,11 @@ export const updateOrderController = async (req, res, next) => {
             });
         }
 
-        const updatedOrder = await updateOrder(id, updates);
+        const updatedOrder = await updateOrder(
+            id,
+            updates,
+            req.seller.id
+        );
 
         if (!updatedOrder) {
             return res.status(404).json({
