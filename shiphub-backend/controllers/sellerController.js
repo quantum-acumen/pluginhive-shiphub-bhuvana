@@ -1,3 +1,4 @@
+
 import {
     createSeller,
     getAllSellers,
@@ -5,6 +6,8 @@ import {
     updateSeller,
     deleteSeller
 } from "../services/sellerService.js";
+
+// Create seller
 export const createSellerController = async (req, res, next) => {
     try {
         const {
@@ -16,43 +19,20 @@ export const createSellerController = async (req, res, next) => {
             is_active
         } = req.body || {};
 
-        if (typeof seller_code !== "string" || seller_code.trim().length < 2) {
+        if (!seller_code || !name || !contact_email) {
             return res.status(400).json({
                 success: false,
-                message: "Valid seller code is required"
-            });
-        }
-
-        if (typeof name !== "string" || name.trim().length < 2) {
-            return res.status(400).json({
-                success: false,
-                message: "Valid seller name is required"
-            });
-        }
-
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (typeof contact_email !== "string" || !emailRegex.test(contact_email.trim())) {
-            return res.status(400).json({
-                success: false,
-                message: "Valid contact email is required"
-            });
-        }
-
-        if (pickup_pincode && !/^\d{6}$/.test(pickup_pincode)) {
-            return res.status(400).json({
-                success: false,
-                message: "Pickup pincode must contain exactly 6 digits"
+                message: "Seller code, name and contact email are required"
             });
         }
 
         const seller = await createSeller({
-            seller_code: seller_code.trim(),
-            name: name.trim(),
-            contact_email: contact_email.trim(),
-            city: city?.trim() || "Unknown",
-            pickup_pincode: pickup_pincode || "560001",
-            is_active: is_active ?? true
+            seller_code,
+            name,
+            contact_email,
+            city,
+            pickup_pincode,
+            is_active
         });
 
         return res.status(201).json({
@@ -63,6 +43,8 @@ export const createSellerController = async (req, res, next) => {
         next(error);
     }
 };
+
+// Get all sellers
 export const getAllSellersController = async (req, res, next) => {
     try {
         const sellers = await getAllSellers();
@@ -76,18 +58,20 @@ export const getAllSellersController = async (req, res, next) => {
         next(error);
     }
 };
+
+// Get seller by ID
 export const getSellerByIdController = async (req, res, next) => {
     try {
-        const sellerId = Number(req.params.id);
+        const id = Number(req.params.id);
 
-        if (!Number.isInteger(sellerId) || sellerId <= 0) {
+        if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
             });
         }
 
-        const seller = await getSellerById(sellerId);
+        const seller = await getSellerById(id);
 
         if (!seller) {
             return res.status(404).json({
@@ -104,11 +88,13 @@ export const getSellerByIdController = async (req, res, next) => {
         next(error);
     }
 };
+
+// Update seller
 export const updateSellerController = async (req, res, next) => {
     try {
-        const sellerId = Number(req.params.id);
+        const id = Number(req.params.id);
 
-        if (!Number.isInteger(sellerId) || sellerId <= 0) {
+        if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
@@ -123,43 +109,21 @@ export const updateSellerController = async (req, res, next) => {
             pickup_pincode,
             is_active
         } = req.body || {};
-        if (typeof seller_code !== "string" || seller_code.trim().length < 2) {
+
+        if (!seller_code || !name || !contact_email) {
             return res.status(400).json({
                 success: false,
-                message: "Valid seller code is required"
+                message: "Seller code, name and contact email are required"
             });
         }
 
-        if (typeof name !== "string" || name.trim().length < 2) {
-            return res.status(400).json({
-                success: false,
-                message: "Valid seller name is required"
-            });
-        }
-
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (typeof contact_email !== "string" || !emailRegex.test(contact_email.trim())) {
-            return res.status(400).json({
-                success: false,
-                message: "Valid contact email is required"
-            });
-        }
-
-        if (pickup_pincode && !/^\d{6}$/.test(pickup_pincode)) {
-            return res.status(400).json({
-                success: false,
-                message: "Pickup pincode must contain exactly 6 digits"
-            });
-        }
-
-        const seller = await updateSeller(sellerId, {
-            seller_code: seller_code.trim(),
-            name: name.trim(),
-            contact_email: contact_email.trim(),
-            city: typeof city === "string" ? city.trim() || "Unknown" : "Unknown",
-            pickup_pincode: typeof pickup_pincode === "string" ? pickup_pincode : "560001",
-            is_active: is_active ?? true
+        const seller = await updateSeller(id, {
+            seller_code,
+            name,
+            contact_email,
+            city,
+            pickup_pincode,
+            is_active
         });
 
         if (!seller) {
@@ -177,18 +141,20 @@ export const updateSellerController = async (req, res, next) => {
         next(error);
     }
 };
+
+// Delete seller
 export const deleteSellerController = async (req, res, next) => {
     try {
-        const sellerId = Number(req.params.id);
+        const id = Number(req.params.id);
 
-        if (!Number.isInteger(sellerId) || sellerId <= 0) {
+        if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
             });
         }
 
-        const seller = await deleteSeller(sellerId);
+        const seller = await deleteSeller(id);
 
         if (!seller) {
             return res.status(404).json({

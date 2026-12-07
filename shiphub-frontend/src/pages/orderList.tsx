@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Order } from "../types/order";
-
+import { graphqlRequest } from "../lib/api";
 interface Pagination {
     currentPage: number;
     pageSize: number;
@@ -31,27 +31,45 @@ function OrderList() {
             setError("");
 
             try {
-                const params = new URLSearchParams({
-                    page: String(page),
-                    limit: String(limit)
+                const query = `
+                    query GetOrders($status: OrderStatus, $page: Int, $limit: Int) {
+                        orders(status: $status, page: $page, limit: $limit) {
+                            data {
+                                id
+                                customer
+                                product
+                                status
+                            }
+                            currentPage
+                            pageSize
+                            totalRecords
+                            totalPages
+                        }
+                    }
+                `;
+
+                const data = await graphqlRequest<{
+                    orders: {
+                        data: Order[];
+                        currentPage: number;
+                        pageSize: number;
+                        totalRecords: number;
+                        totalPages: number;
+                    };
+                }>(query, {
+                    status: status || null,
+                    page,
+                    limit
                 });
 
-                if (status) {
-                    params.append("status", status);
-                }
+                setOrders(data.orders.data);
 
-                const response = await fetch(
-                    `${import.meta.env.VITE_API_URL}/orders?${params}`
-                );
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(result.message || "Failed to fetch orders");
-                }
-
-                setOrders(result.data);
-                setPagination(result.pagination);
+                setPagination({
+                    currentPage: data.orders.currentPage,
+                    pageSize: data.orders.pageSize,
+                    totalRecords: data.orders.totalRecords,
+                    totalPages: data.orders.totalPages
+                });
 
             } catch (err) {
                 setError(
@@ -64,6 +82,8 @@ function OrderList() {
 
         fetchOrders();
     }, [page, limit, status]);
+
+              
 
     const handleStatusChange = (value: string) => {
         setStatus(value);

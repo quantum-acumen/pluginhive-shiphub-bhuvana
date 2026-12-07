@@ -1,0 +1,67 @@
+
+import express from "express";
+import rateLimit from "express-rate-limit";
+import { timingSafeEqual } from "node:crypto";
+import { processCarrierTrackingEvent } from "../services/webhookService.js";
+
+const router = express.Router();
+
+const webhookLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many webhook requests. Try again later."
+    }
+});
+
+const isValidSecret = (providedSecret, expectedSecret) => {
+    if (
+        typeof providedSecret !== "string" ||
+        typeof expectedSecret !== "string" ||
+        !providedSecret ||
+        !expectedSecret
+    ) {
+        return false;
+    }
+
+    const provided = Buffer.from(providedSecret);
+    const expected = Buffer.from(expectedSecret);
+
+    if (provided.length !== expected.length) {
+        return false;
+    }
+
+    return timingSafeEqual(provided, expected);
+};
+
+router.post("/carrier", webhookLimiter, async (req, res, next) => {
+    try {
+        const expectedSecret = process.env.CARRIER_WEBHOOK_SECRET;
+        const providedSecret = req.get("x-webhook-secret");
+
+        if (!expectedSecret) {
+            return res.status(503).json({
+                success: false,
+                message: "Webhook authentication is not configured"
+            });
+        }
+
+        if (!isValidSecret(providedSecret, expectedSecret)) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid webhook authentication"
+            });
+        }
+
+        const result = await processCarrierTrackingEvent(req.body);
+
+        return res.status(result.httpStatus).json(result.body);
+    } catch (error) {
+        return next(error);
+    }
+});
+
+export default router;

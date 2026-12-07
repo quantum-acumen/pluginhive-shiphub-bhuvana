@@ -1,0 +1,682 @@
+
+import { GraphQLError } from "graphql";
+
+import {
+    createOrder,
+    getAllOrders,
+    getOrderById,
+    updateOrder,
+    saveSelectedShippingRate
+} from "../services/orderService.js";
+
+import {
+    getAllSellers,
+    getSellerById
+} from "../services/sellerService.js";
+
+import {
+    getAllCarriers,
+    getCarrierById,
+    getAvailableCarrierCodesForSeller
+} from "../services/carrierService.js";
+
+import { getShippingRates } from "../services/carrierRateService.js";
+
+import {
+    generateShippingLabel,
+    updateShipmentStatus,
+    createShipmentManifest,
+    getShipmentByOrderId,
+    getShipmentById,
+    getManifestById
+} from "../services/shipmentService.js";
+
+import postgresPool from "../config/postgres.js";
+
+import mongoose from "mongoose";
+import TrackingEvent from "../models/trackingEvent.js";
+
+/* -------------------- VALIDATION HELPERS -------------------- */
+
+const validOrderId = (id) =>
+    /^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id);
+
+const parseSellerId = (id) => {
+    const sellerId = Number(id);
+
+    if (!Number.isSafeInteger(sellerId) || sellerId <= 0) {
+        throw new GraphQLError("Invalid seller ID", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    return sellerId;
+};
+
+const parseCarrierId = (id) => {
+    const carrierId = Number(id);
+
+    if (!Number.isSafeInteger(carrierId) || carrierId <= 0) {
+        throw new GraphQLError("Invalid carrier ID", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    return carrierId;
+};
+
+const validateShipment = (order) => {
+    const address = order.shippingAddress;
+    const pkg = order.packageDetails;
+
+    if (
+        !address?.city ||
+        !address?.postalCode ||
+        !/^\d{6}$/.test(address.postalCode)
+    ) {
+        throw new GraphQLError(
+            "A delivery city and valid 6-digit postal code are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    if (
+        !pkg ||
+        !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
+            (field) => Number.isFinite(pkg[field]) && pkg[field] > 0
+        )
+    ) {
+        throw new GraphQLError(
+            "Valid package weight and dimensions are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+};
+
+/* -------------------- AUTHORIZATION HELPERS -------------------- */
+
+const requireSeller = (context) => {
+    if (!context?.seller) {
+        throw new GraphQLError("Please log in to continue", {
+            extensions: { code: "UNAUTHENTICATED" }
+        });
+    }
+
+    return context.seller;
+};
+
+const requireAdmin = () => {
+    throw new GraphQLError(
+        "Administrator access is required for this operation",
+        { extensions: { code: "FORBIDDEN" } }
+    );
+};
+
+const requireOwnedOrder = async (orderId, sellerId) => {
+    const order = await getOrderById(orderId, sellerId);
+
+    if (!order) {
+        throw new GraphQLError("Order not found", {
+            extensions: { code: "NOT_FOUND" }
+        });
+    }
+
+    return order;
+};
+
+const requireOwnedShipment = async (shipmentId, sellerId) => {
+    const shipment = await getShipmentById(shipmentId);
+
+    if (!shipment) {
+        throw new GraphQLError("Shipment not found", {
+            extensions: { code: "NOT_FOUND" }
+        });
+    }
+
+    await requireOwnedOrder(shipment.orderId, sellerId);
+
+    return shipment;
+};
+
+const requireOwnedManifest = async (manifestId, sellerId) => {
+    const manifest = await getManifestById(manifestId);
+
+    if (!manifest) {
+        throw new GraphQLError("Manifest not found", {
+            extensions: { code: "NOT_FOUND" }
+        });
+    }
+
+    for (const shipmentId of manifest.shipmentIds || []) {
+        await requireOwnedShipment(String(shipmentId), sellerId);
+    }
+
+    return manifest;
+};
+
+/* -------------------- SHIPPING RATE HELPERS -------------------- */
+
+const loadRatesForOrder = async (order) => {
+    if (!order) {
+        throw new GraphQLError("Order not found", {
+            extensions: { code: "NOT_FOUND" }
+        });
+    }
+
+    if (!order.sellerId) {
+        throw new GraphQLError("Order has no seller assigned", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    validateShipment(order);
+
+    const seller = await getSellerById(Number(order.sellerId));
+
+    if (!seller || !seller.is_active) {
+        throw new GraphQLError("Seller not found or inactive", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    if (
+        !seller.city ||
+        !/^\d{6}$/.test(String(seller.pickup_pincode || ""))
+    ) {
+        throw new GraphQLError(
+            "Seller pickup city and valid 6-digit pincode are required",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    const allowedCarrierCodes =
+        await getAvailableCarrierCodesForSeller(Number(order.sellerId));
+
+    try {
+        return await getShippingRates({
+            pickup: {
+                city: seller.city,
+                pincode: String(seller.pickup_pincode)
+            },
+            delivery: {
+                city: order.shippingAddress.city,
+                pincode: order.shippingAddress.postalCode
+            },
+            packageDetails: {
+                weightKg: order.packageDetails.weightKg,
+                lengthCm: order.packageDetails.lengthCm,
+                widthCm: order.packageDetails.widthCm,
+                heightCm: order.packageDetails.heightCm
+            },
+            allowedCarrierCodes
+        });
+    } catch (error) {
+        const code =
+            error.code === "CARRIER_TIMEOUT"
+                ? "SERVICE_UNAVAILABLE"
+                : "CARRIER_ERROR";
+
+        throw new GraphQLError(error.message, {
+            extensions: { code }
+        });
+    }
+};
+
+/* -------------------- SHIPMENT HELPERS -------------------- */
+
+const loadPickupForShipment = async (order) => {
+    if (!order.sellerId) {
+        throw new GraphQLError("Order has no seller assigned", {
+            extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+
+    const result = await postgresPool.query(
+        `SELECT city, pickup_pincode
+         FROM sellers
+         WHERE id = $1 AND is_active = TRUE`,
+        [Number(order.sellerId)]
+    );
+
+    if (result.rows.length === 0) {
+        throw new GraphQLError(
+            "Active seller or pickup address not found",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    const seller = result.rows[0];
+
+    if (
+        !seller.city ||
+        !/^\d{6}$/.test(String(seller.pickup_pincode || ""))
+    ) {
+        throw new GraphQLError(
+            "Seller pickup address is incomplete",
+            { extensions: { code: "BAD_USER_INPUT" } }
+        );
+    }
+
+    return {
+        city: seller.city,
+        pickupPincode: String(seller.pickup_pincode)
+    };
+};
+
+const handleShipmentError = (error) => {
+    if (error instanceof GraphQLError) {
+        throw error;
+    }
+
+    const code =
+        error.code === "CARRIER_UNAVAILABLE" ||
+        error.code === "CARRIER_REQUEST_FAILED" ||
+        error.code === "CARRIER_INVALID_RESPONSE" ||
+        error.code === "CARRIER_TIMEOUT"
+            ? "SERVICE_UNAVAILABLE"
+            : error.message === "Shipment not found" ||
+                error.message === "Manifest not found"
+                ? "NOT_FOUND"
+                : error.message?.includes("Invalid shipment transition")
+                    ? "BAD_USER_INPUT"
+                    : "BAD_USER_INPUT";
+
+    throw new GraphQLError(
+        "Unable to complete the shipment operation. Please try again.",
+        { extensions: { code } }
+    );
+};
+
+/* -------------------- GRAPHQL RESOLVERS -------------------- */
+
+export const resolvers = {
+
+    Query: {
+        orders: async (_, { status, page = 1, limit = 10 }, context) => {
+            const seller = requireSeller(context);
+
+            return await getAllOrders(
+                status,
+                page,
+                limit,
+                seller.id
+            );
+        },
+
+        order: async (_, { id }, context) => {
+            const seller = requireSeller(context);
+
+            if (!validOrderId(id)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            return await requireOwnedOrder(id, seller.id);
+        },
+
+        sellers: async (_, __, context) => {
+            requireSeller(context);
+
+            throw new GraphQLError("Access denied", {
+                extensions: { code: "FORBIDDEN" }
+            });
+        },
+
+        seller: async (_, { id }, context) => {
+            const currentSeller = requireSeller(context);
+            const requestedSellerId = parseSellerId(id);
+
+            if (Number(currentSeller.id) !== requestedSellerId) {
+                throw new GraphQLError("Access denied", {
+                    extensions: { code: "FORBIDDEN" }
+                });
+            }
+
+            return await getSellerById(requestedSellerId);
+        },
+
+        carriers: async () => await getAllCarriers(),
+
+        carrier: async (_, { id }) =>
+            await getCarrierById(parseCarrierId(id)),
+
+        shippingRates: async (_, { orderId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!validOrderId(orderId)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const order = await requireOwnedOrder(orderId, seller.id);
+
+            return await loadRatesForOrder(order);
+        },
+
+        // FIX: shipment is queried using orderId, not an order object.
+        shipment: async (_, { orderId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!validOrderId(orderId)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            await requireOwnedOrder(orderId, seller.id);
+
+            return await getShipmentByOrderId(orderId);
+        },
+
+        manifest: async (_, { id }, context) => {
+            const seller = requireSeller(context);
+
+            return await requireOwnedManifest(id, seller.id);
+        },
+        trackingEvents: async (_, { shipmentId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!mongoose.isValidObjectId(shipmentId)) {
+                throw new GraphQLError("Invalid shipment ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const shipment = await requireOwnedShipment(
+                shipmentId,
+                seller.id
+            );
+
+            const events = await TrackingEvent.find({
+                shipmentId: String(shipment._id)
+            })
+                .sort({ eventTimestamp: -1 })
+                .lean();
+
+            return events.map((event) => ({
+                eventId: event.eventId,
+                shipmentId: event.shipmentId,
+                trackingNumber: event.trackingNumber,
+                carrierCode: event.carrierCode,
+                eventType: event.eventType,
+                eventTimestamp: event.eventTimestamp?.toISOString(),
+                processingStatus: event.processingStatus,
+                attempts: event.attempts,
+                ignoredReason: event.ignoredReason,
+                receivedAt: event.receivedAt?.toISOString(),
+                processedAt: event.processedAt?.toISOString()
+            }));
+        },
+    },
+
+    /* -------------------- ORDER FIELD RESOLVERS -------------------- */
+
+    Order: {
+        seller: async (order) => {
+            if (!order.sellerId) return null;
+
+            return await getSellerById(Number(order.sellerId));
+        },
+
+        // Also protect nested shipment access.
+        shipment: async (order, _, context) => {
+            const seller = requireSeller(context);
+
+            await requireOwnedOrder(order.id, seller.id);
+
+            return await getShipmentByOrderId(order.id);
+        }
+    },
+
+    Seller: {
+        sellerCode: (seller) => seller.seller_code,
+        contactEmail: (seller) => seller.contact_email,
+        pickupPincode: (seller) => seller.pickup_pincode,
+        isActive: (seller) => seller.is_active
+    },
+
+    Carrier: {
+        carrierCode: (carrier) => carrier.carrier_code,
+        trackingUrlTemplate: (carrier) => carrier.tracking_url_template,
+        isActive: (carrier) => carrier.is_active
+    },
+
+    Shipment: {
+        id: (shipment) => String(shipment._id),
+
+        manifestId: (shipment) =>
+            shipment.manifestId
+                ? String(shipment.manifestId)
+                : null,
+
+        statusHistory: (shipment) =>
+            shipment.statusHistory || []
+    },
+
+    Manifest: {
+        id: (manifest) => String(manifest._id),
+
+        shipmentIds: (manifest) =>
+            (manifest.shipmentIds || []).map(
+                (id) => String(id)
+            )
+    },
+
+    Mutation: {
+
+        createOrder: async (
+            _,
+            {
+                customer,
+                product,
+                idempotencyKey,
+                shippingAddress,
+                packageDetails
+            },
+            context
+        ) => {
+            const seller = requireSeller(context);
+
+            if (!idempotencyKey || idempotencyKey.length > 100) {
+                throw new GraphQLError(
+                    "A valid idempotency key is required (maximum 100 characters)",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            if (
+                !shippingAddress?.city ||
+                !/^\d{6}$/.test(shippingAddress.postalCode || "")
+            ) {
+                throw new GraphQLError(
+                    "A delivery city and valid 6-digit postal code are required",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            if (
+                !packageDetails ||
+                !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
+                    (field) =>
+                        Number.isFinite(packageDetails[field]) &&
+                        packageDetails[field] > 0
+                )
+            ) {
+                throw new GraphQLError(
+                    "Valid package weight and dimensions are required",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            const result = await createOrder(
+                customer,
+                product,
+                idempotencyKey,
+                Number(seller.id),
+                { shippingAddress, packageDetails }
+            );
+
+            if (result.conflict) {
+                throw new GraphQLError(
+                    "Idempotency key was already used with different order details",
+                    { extensions: { code: "CONFLICT" } }
+                );
+            }
+
+            return result.order;
+        },
+
+        generateShippingLabel: async (_, { orderId }, context) => {
+            const seller = requireSeller(context);
+
+            try {
+                if (!validOrderId(orderId)) {
+                    throw new GraphQLError("Invalid order ID", {
+                        extensions: { code: "BAD_USER_INPUT" }
+                    });
+                }
+
+                const order = await requireOwnedOrder(orderId, seller.id);
+
+                if (!order.selectedShippingRate) {
+                    throw new GraphQLError(
+                        "Select a shipping service before generating a label",
+                        { extensions: { code: "BAD_USER_INPUT" } }
+                    );
+                }
+
+                validateShipment(order);
+
+                const pickup = await loadPickupForShipment(order);
+
+                return await generateShippingLabel(order, pickup);
+            } catch (error) {
+                handleShipmentError(error);
+            }
+        },
+
+        updateShipmentStatus: async (_, { shipmentId, status }, context) => {
+            const seller = requireSeller(context);
+
+            try {
+                await requireOwnedShipment(shipmentId, seller.id);
+
+                return await updateShipmentStatus(shipmentId, status);
+            } catch (error) {
+                handleShipmentError(error);
+            }
+        },
+
+        createManifest: async (_, { shipmentIds }, context) => {
+            const seller = requireSeller(context);
+
+            try {
+                if (!Array.isArray(shipmentIds) || shipmentIds.length === 0) {
+                    throw new GraphQLError(
+                        "At least one shipment ID is required",
+                        { extensions: { code: "BAD_USER_INPUT" } }
+                    );
+                }
+
+                for (const shipmentId of shipmentIds) {
+                    await requireOwnedShipment(shipmentId, seller.id);
+                }
+
+                return await createShipmentManifest(shipmentIds);
+            } catch (error) {
+                handleShipmentError(error);
+            }
+        },
+
+        updateOrder: async (_, { id, input }, context) => {
+            const seller = requireSeller(context);
+
+            if (!validOrderId(id)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            await requireOwnedOrder(id, seller.id);
+
+            if (Object.keys(input).length === 0) {
+                throw new GraphQLError(
+                    "Provide at least one field to update",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            if (
+                Object.hasOwn(input, "status") ||
+                Object.hasOwn(input, "trackingNumber") ||
+                Object.hasOwn(input, "carrier")
+            ) {
+                throw new GraphQLError(
+                    "Order status, tracking number and carrier are managed by shipment fulfilment",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            return await updateOrder(id, input, seller.id);
+        },
+
+        selectShippingRate: async (
+            _,
+            { orderId, carrierCode, serviceType },
+            context
+        ) => {
+            const seller = requireSeller(context);
+
+            if (!validOrderId(orderId)) {
+                throw new GraphQLError("Invalid order ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const order = await requireOwnedOrder(orderId, seller.id);
+
+            const existingShipment = await getShipmentByOrderId(orderId);
+
+            if (
+                existingShipment &&
+                existingShipment.status !== "PENDING" &&
+                existingShipment.status !== "LABEL_FAILED"
+            ) {
+                throw new GraphQLError(
+                    "Shipping service cannot be changed after label generation",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            const rates = await loadRatesForOrder(order);
+
+            const selectedRate = rates.find(
+                (rate) =>
+                    rate.carrierCode === carrierCode &&
+                    rate.serviceType === serviceType
+            );
+
+            if (!selectedRate) {
+                throw new GraphQLError(
+                    "This carrier service is unavailable. Please compare rates again.",
+                    { extensions: { code: "BAD_USER_INPUT" } }
+                );
+            }
+
+            return await saveSelectedShippingRate(
+                orderId,
+                selectedRate,
+                seller.id
+            );
+        },
+        createSeller: async () => requireAdmin(),
+        updateSeller: async () => requireAdmin(),
+        deleteSeller: async () => requireAdmin(),
+
+        createCarrier: async () => requireAdmin(),
+        updateCarrier: async () => requireAdmin(),
+        deleteCarrier: async () => requireAdmin()
+    }
+};

@@ -1,15 +1,23 @@
 import express from "express";
+
 import {
-    createCarrierController,
     getAllCarriersController,
-    getCarrierByIdController,
-    updateCarrierController,
-    deleteCarrierController
+    getCarrierByIdController
 } from "../controllers/carrierController.js";
+
 const router = express.Router();
-router.post("/", createCarrierController);
+
+const adminOnly = (req, res) => {
+    return res.status(403).json({
+        success: false,
+        message: "Administrator access is required"
+    });
+};
+
+router.post("/", adminOnly);
 router.get("/", getAllCarriersController);
 router.get("/:id", getCarrierByIdController);
-router.put("/:id", updateCarrierController);
-router.delete("/:id", deleteCarrierController);
+router.put("/:id", adminOnly);
+router.delete("/:id", adminOnly);
+
 export default router;

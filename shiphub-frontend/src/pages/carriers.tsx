@@ -1,302 +1,76 @@
+
 import { useEffect, useState } from "react";
+import { graphqlRequest } from "../lib/api";
+
 interface Carrier {
     id: number;
-    carrier_code: string;
+    carrierCode: string;
     name: string;
-    tracking_url_template: string;
-    is_active: boolean;
+    trackingUrlTemplate: string;
+    isActive: boolean;
 }
 
-interface CarrierForm {
-    carrier_code: string;
-    name: string;
-    tracking_url_template: string;
-    is_active: boolean;
+interface CarriersResponse {
+    carriers: Carrier[];
 }
-
-const emptyForm: CarrierForm = {
-    carrier_code: "",
-    name: "",
-    tracking_url_template: "",
-    is_active: true,
-};
 
 function Carriers() {
     const [carriers, setCarriers] = useState<Carrier[]>([]);
-    const [form, setForm] = useState<CarrierForm>(emptyForm);
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [showForm, setShowForm] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState("");
-
-    const getCarriers = async (): Promise<Carrier[]> => {
-        const response = await fetch(
-            `${import.meta.env.VITE_API_URL}/carriers`
-        );
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.message || "Failed to fetch carriers");
-        }
-
-        return result.data;
-    };
-
-    const fetchCarriers = async () => {
-        try {
-            setLoading(true);
-            setError("");
-
-            const data = await getCarriers();
-            setCarriers(data);
-        } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Something went wrong"
-            );
-        } finally {
-            setLoading(false);
-        }
-    };
 
     useEffect(() => {
         let cancelled = false;
 
-        getCarriers()
-            .then((data) => {
+        const fetchCarriers = async () => {
+            try {
+                const data = await graphqlRequest<CarriersResponse>(`
+                    query GetCarriers {
+                        carriers {
+                            id
+                            carrierCode
+                            name
+                            trackingUrlTemplate
+                            isActive
+                        }
+                    }
+                `);
+
                 if (!cancelled) {
-                    setCarriers(data);
+                    setCarriers(data.carriers);
                 }
-            })
-            .catch((err) => {
+            } catch (err) {
                 if (!cancelled) {
                     setError(
                         err instanceof Error
                             ? err.message
-                            : "Something went wrong"
+                            : "Unable to load carriers"
                     );
                 }
-            })
-            .finally(() => {
+            } finally {
                 if (!cancelled) {
                     setLoading(false);
                 }
-            });
+            }
+        };
+
+        fetchCarriers();
 
         return () => {
             cancelled = true;
         };
     }, []);
 
-    const handleChange = (
-        event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
-    ) => {
-        const { name, value } = event.target;
-
-        setForm((previous) => ({
-            ...previous,
-            [name]: name === "is_active" ? value === "true" : value,
-        }));
-    };
-
-    const resetForm = () => {
-        setForm(emptyForm);
-        setEditingId(null);
-        setShowForm(false);
-    };
-
-    const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-
-        try {
-            setSaving(true);
-            setError("");
-            setSuccess("");
-
-            const isEditing = editingId !== null;
-            const url = isEditing
-                ? `${import.meta.env.VITE_API_URL}/carriers/${editingId}`
-                : `${import.meta.env.VITE_API_URL}/carriers`;
-
-            const response = await fetch(url, {
-                method: isEditing ? "PUT" : "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(form),
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to save carrier");
-            }
-
-            setSuccess(
-                isEditing
-                    ? "Carrier updated successfully."
-                    : "Carrier created successfully."
-            );
-
-            resetForm();
-            await fetchCarriers();
-        } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Something went wrong"
-            );
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleEdit = (carrier: Carrier) => {
-        setForm({
-            carrier_code: carrier.carrier_code,
-            name: carrier.name,
-            tracking_url_template: carrier.tracking_url_template,
-            is_active: carrier.is_active,
-        });
-
-        setEditingId(carrier.id);
-        setShowForm(true);
-        setError("");
-        setSuccess("");
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!window.confirm("Are you sure you want to delete this carrier?")) {
-            return;
-        }
-
-        try {
-            setError("");
-            setSuccess("");
-
-            const response = await fetch(
-                `${import.meta.env.VITE_API_URL}/carriers/${id}`,
-                { method: "DELETE" }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to delete carrier");
-            }
-
-            setSuccess("Carrier deleted successfully.");
-            await fetchCarriers();
-        } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Something went wrong"
-            );
-        }
-    };
-
     return (
         <div className="orders-page">
             <div className="page-heading">
                 <div>
                     <h1>Carriers</h1>
-                    <p>Manage your shipping carrier information.</p>
+                    <p>View available shipping carrier information.</p>
                 </div>
-
-                <button
-                    className="primary-button"
-                    onClick={() => {
-                        resetForm();
-                        setShowForm(!showForm);
-                        setError("");
-                        setSuccess("");
-                    }}
-                >
-                    {showForm ? "Close Form" : "+ Add Carrier"}
-                </button>
             </div>
 
-            {success && <p className="success-message">{success}</p>}
             {error && <p className="error-message">{error}</p>}
-
-            {showForm && (
-                <div className="orders-card seller-form-card">
-                    <h2>{editingId ? "Edit Carrier" : "Add New Carrier"}</h2>
-
-                    <form onSubmit={handleSubmit}>
-                        <div className="seller-form-grid">
-                            <div className="form-group">
-                                <label>Carrier Code</label>
-                                <input
-                                    name="carrier_code"
-                                    value={form.carrier_code}
-                                    onChange={handleChange}
-                                    placeholder="Example: DHL"
-                                    minLength={2}
-                                    required
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Carrier Name</label>
-                                <input
-                                    name="name"
-                                    value={form.name}
-                                    onChange={handleChange}
-                                    placeholder="Example: DHL Express"
-                                    minLength={2}
-                                    required
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Tracking URL Template</label>
-                                <input
-                                    type="url"
-                                    name="tracking_url_template"
-                                    value={form.tracking_url_template}
-                                    onChange={handleChange}
-                                    placeholder="https://example.com/track/{trackingNumber}"
-                                    required
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Status</label>
-                                <select
-                                    name="is_active"
-                                    value={String(form.is_active)}
-                                    onChange={handleChange}
-                                >
-                                    <option value="true">Active</option>
-                                    <option value="false">Inactive</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div className="form-actions">
-                            <button
-                                type="submit"
-                                className="primary-button"
-                                disabled={saving}
-                            >
-                                {saving
-                                    ? "Saving..."
-                                    : editingId
-                                      ? "Update Carrier"
-                                      : "Create Carrier"}
-                            </button>
-
-                            <button
-                                type="button"
-                                className="secondary-button"
-                                onClick={resetForm}
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            )}
 
             <div className="stats-card">
                 <div>
@@ -308,7 +82,7 @@ function Carriers() {
 
             <div className="orders-card">
                 <div className="orders-toolbar">
-                    <h2>All Carriers</h2>
+                    <h2>Available Carriers</h2>
                 </div>
 
                 {loading ? (
@@ -323,9 +97,8 @@ function Carriers() {
                                     <th>ID</th>
                                     <th>CARRIER CODE</th>
                                     <th>NAME</th>
-                                    <th>TRACKING URL TEMPLATE</th>
+                                    <th>TRACKING URL</th>
                                     <th>STATUS</th>
-                                    <th>ACTIONS</th>
                                 </tr>
                             </thead>
 
@@ -333,46 +106,25 @@ function Carriers() {
                                 {carriers.map((carrier) => (
                                     <tr key={carrier.id}>
                                         <td>{carrier.id}</td>
-                                        <td>{carrier.carrier_code}</td>
+                                        <td>{carrier.carrierCode}</td>
                                         <td>{carrier.name}</td>
                                         <td>
-                                            <span title={carrier.tracking_url_template}>
-                                                {carrier.tracking_url_template}
+                                            <span title={carrier.trackingUrlTemplate}>
+                                                {carrier.trackingUrlTemplate}
                                             </span>
                                         </td>
                                         <td>
                                             <span
                                                 className={`status-badge ${
-                                                    carrier.is_active
+                                                    carrier.isActive
                                                         ? "delivered"
                                                         : "cancelled"
                                                 }`}
                                             >
-                                                {carrier.is_active
+                                                {carrier.isActive
                                                     ? "Active"
                                                     : "Inactive"}
                                             </span>
-                                        </td>
-                                        <td>
-                                            <div className="action-buttons">
-                                                <button
-                                                    className="edit-button"
-                                                    onClick={() =>
-                                                        handleEdit(carrier)
-                                                    }
-                                                >
-                                                    Edit
-                                                </button>
-
-                                                <button
-                                                    className="delete-button"
-                                                    onClick={() =>
-                                                        handleDelete(carrier.id)
-                                                    }
-                                                >
-                                                    Delete
-                                                </button>
-                                            </div>
                                         </td>
                                     </tr>
                                 ))}

@@ -1,93 +1,226 @@
+
+import "dotenv/config";
+
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import helmet from "helmet";
+import jwt from "jsonwebtoken";
+
 import orderRoutes from "./routes/orderRoutes.js";
-import connectDB from "./config/db.js";
-import { connectPostgres } from "./config/postgres.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
-dotenv.config();
+import webhookRoutes from "./routes/webhookRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
+
+import connectDB from "./config/db.js";
+import { connectPostgres } from "./config/postgres.js";
+import postgresPool from "./config/postgres.js";
+
+import { ApolloServer } from "@apollo/server";
+import { expressMiddleware } from "@as-integrations/express5";
+import { GraphQLError } from "graphql";
+
+import { typeDefs } from "./graphql/typeDefs.js";
+import { resolvers } from "./graphql/resolvers.js";
+
 const app = express();
-app.use(cors({
-    origin: process.env.FRONTEND_URL
+
+app.disable("x-powered-by");
+
+app.use(helmet({
+    contentSecurityPolicy: false
 }));
-app.use(express.json());
+
+app.use(cors({
+    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-webhook-secret"]
+}));
+
+app.use(express.json({ limit: "1mb" }));
+
+// Do not log query strings or authorization headers.
 app.use((req, res, next) => {
-    console.log(`${req.method} ${req.url}`);
+    console.log(`${req.method} ${req.path}`);
     next();
 });
+
+// REST routes
+app.use("/webhooks", webhookRoutes);
+app.use("/auth", authRoutes);
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
 app.use("/carriers", carrierRoutes);
-app.use((req, res) => {
-    res.status(404).json({
-        success: false,
-        message: "Route not found"
-    });
-});
-app.use((err, req, res, next) => {
-    console.error("Server Error:", err);
 
-    if (res.headersSent) {
-        return next(err);
-    }
-    if (err.type === "entity.parse.failed") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid JSON format"
-        });
-    }
-    if (err.name === "ValidationError") {
-        return res.status(400).json({
-            success: false,
-            message: "Validation failed",
-            errors: Object.values(err.errors).map(error => error.message)
-        });
-    }
-    if (err.code === 11000) {
-        return res.status(409).json({
-            success: false,
-            message: "Duplicate value already exists"
-        });
-    }
-    if (err.name === "CastError") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid data format"
-        });
-    }
-    if (err.code === "23505") {
-        return res.status(409).json({
-            success: false,
-            message: "Record already exists"
-        });
-    }
-    if (err.code === "23503") {
-        return res.status(409).json({
-            success: false,
-            message: "Cannot modify or delete this record because it is referenced by another record"
-        });
-    }
-    if (err.code === "23502" || err.code === "22P02") {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid or missing database field"
-        });
-    }
-    return res.status(500).json({
-        success: false,
-        message: "Internal server error"
-    });
+const apolloServer = new ApolloServer({
+    typeDefs,
+    resolvers,
+    includeStacktraceInErrorResponses: false
 });
 
 const PORT = process.env.PORT || 3000;
+
 const startServer = async () => {
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+        throw new Error("JWT_SECRET must be configured with at least 32 characters");
+    }
+
+    if (!process.env.CARRIER_WEBHOOK_SECRET) {
+        throw new Error("CARRIER_WEBHOOK_SECRET is not configured");
+    }
+
     await connectDB();
     await connectPostgres();
+    await apolloServer.start();
+
+    app.use(
+        "/graphql",
+        expressMiddleware(apolloServer, {
+            context: async ({ req }) => {
+                const authHeader = req.headers.authorization;
+
+                if (!authHeader) {
+                    return { seller: null };
+                }
+
+                if (!authHeader.startsWith("Bearer ")) {
+                    throw new GraphQLError("Invalid authorization header", {
+                        extensions: { code: "UNAUTHENTICATED" }
+                    });
+                }
+
+                try {
+                    const token = authHeader.slice(7).trim();
+
+                    const decoded = jwt.verify(
+                        token,
+                        process.env.JWT_SECRET,
+                        { algorithms: ["HS256"] }
+                    );
+
+                    if (
+                        decoded.role !== "seller" ||
+                        !Number.isSafeInteger(decoded.sellerId) ||
+                        decoded.sellerId <= 0
+                    ) {
+                        throw new Error("Invalid seller token");
+                    }
+
+                    const result = await postgresPool.query(
+                        `SELECT id, seller_code, name, contact_email,
+                                city, pickup_pincode, is_active
+                         FROM sellers
+                         WHERE id = $1 AND is_active = TRUE`,
+                        [decoded.sellerId]
+                    );
+
+                    if (!result.rows[0]) {
+                        throw new Error("Seller unavailable");
+                    }
+
+                    return { seller: result.rows[0] };
+                } catch (error) {
+                    if (
+                        error.name === "JsonWebTokenError" ||
+                        error.name === "TokenExpiredError" ||
+                        error.name === "NotBeforeError"
+                    ) {
+                        throw new GraphQLError("Invalid or expired token", {
+                            extensions: { code: "UNAUTHENTICATED" }
+                        });
+                    }
+
+                    if (error.message === "Invalid seller token" ||
+                        error.message === "Seller unavailable") {
+                        throw new GraphQLError("Authentication failed", {
+                            extensions: { code: "UNAUTHENTICATED" }
+                        });
+                    }
+
+                    throw error;
+                }
+            }
+        })
+    );
+
+    app.use((req, res) => {
+        res.status(404).json({
+            success: false,
+            message: "Route not found"
+        });
+    });
+
+    app.use((err, req, res, next) => {
+        if (res.headersSent) {
+            return next(err);
+        }
+
+        // Log the error type, not request data or secret-bearing details.
+        console.error("Request failed:", err.name || "Error");
+
+        if (err.type === "entity.parse.failed") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid JSON format"
+            });
+        }
+
+        if (err.type === "entity.too.large") {
+            return res.status(413).json({
+                success: false,
+                message: "Request body is too large"
+            });
+        }
+
+        if (err.name === "ValidationError") {
+            return res.status(400).json({
+                success: false,
+                message: "Validation failed"
+            });
+        }
+
+        if (err.code === 11000 || err.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "Record already exists"
+            });
+        }
+
+        if (err.name === "CastError" || err.code === "22P02") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid data format"
+            });
+        }
+
+        if (err.code === "23503") {
+            return res.status(409).json({
+                success: false,
+                message: "This record is referenced by another record"
+            });
+        }
+
+        if (err.code === "23502") {
+            return res.status(400).json({
+                success: false,
+                message: "A required database field is missing"
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    });
 
     app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
+        console.log(`GraphQL endpoint: http://localhost:${PORT}/graphql`);
+        console.log("Carrier webhook endpoint is configured");
     });
 };
 
-startServer();
+startServer().catch((error) => {
+    console.error("Server startup failed:", error.name || "Error");
+    process.exit(1);
+});
