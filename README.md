@@ -1379,7 +1379,7 @@ After restarting the backend to reset the in-memory rate limiter:
 This confirmed the configured limit of 10 login attempts per 15 minutes.
 
 **JWT verification**
-
+.
 - Missing JWT requests were rejected.
 - Invalid JWT requests were rejected.
 - Expired JWT requests were rejected.
