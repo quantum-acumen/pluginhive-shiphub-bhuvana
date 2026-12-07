@@ -2869,6 +2869,59 @@ The frontend displays data received from the backend, while the backend handles 
 - View shipment and manifest information.
 - View carrier tracking events.
 
+## Environment Configuration
+
+ShipHub uses environment variables to manage configuration across development, testing, and Docker environments.
+
+### Configuration Files
+
+- `shiphub-backend/.env` – Backend configuration and credentials.
+- `shiphub-backend/.env.example` – Backend environment variable template.
+- `shiphub-frontend/.env` – Frontend API configuration.
+- `shiphub-frontend/.env.example` – Frontend environment variable template.
+- `CONFIGURATION.md` – Detailed environment configuration documentation.
+
+### Setup
+
+1. Copy the example environment files:
+
+   ```bash
+   cp shiphub-backend/.env.example shiphub-backend/.env
+   cp shiphub-frontend/.env.example shiphub-frontend/.env
+   ```
+
+2. Update the backend `.env` with your local database credentials and strong random secrets. Never commit actual secrets.
+
+3. Start the Docker services:
+
+   ```bash
+   cd shiphub-backend
+   docker compose up -d
+   ```
+
+4. Check the running containers:
+
+   ```bash
+   docker compose ps
+   ```
+
+5. View service logs:
+
+   ```bash
+   docker compose logs --tail=50 backend carrier-api
+   ```
+
+### Security Practices
+
+- Actual `.env` files are excluded from Git.
+- `.env.example` files contain placeholders, not actual credentials.
+- Frontend `VITE_` variables are public and must never contain secrets.
+- Backend credentials are supplied through runtime environment variables.
+- Docker `.dockerignore` files prevent environment files from being copied into images.
+- Production environments should use separate credentials and a secure secrets-management solution.
+
+For detailed environment variables and Docker networking information, see [`CONFIGURATION.md`](CONFIGURATION.md).
+
 ---
 
 # Conclusion
