@@ -40,7 +40,8 @@ Used commands and Docker operations included:
 The backend and carrier logs were reviewed. A previous `npm error signal SIGTERM` appeared when containers were intentionally restarted. The new processes subsequently started successfully, so this was an expected shutdown during restart, not an ongoing application failure.
 
 **Security observation:** The backend container currently runs as root. Consider running it as a dedicated non-root user as a future hardening improvement.
-
+ 
+ 
 ## 3. Linux files and permissions
 
 Created and inspected a test file under `linux-practice`.
