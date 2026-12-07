@@ -83,3 +83,4 @@ volumes:
     name: shiphub-capstone_shiphub-mongo-data
   postgres_data:
     name: shiphub-capstone_shiphub-postgres-data
+

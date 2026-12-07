@@ -19,10 +19,17 @@ export const createSellerController = async (req, res, next) => {
             is_active
         } = req.body || {};
 
-        if (!seller_code || !name || !contact_email) {
+        if (
+            typeof seller_code !== "string" ||
+            !seller_code.trim() ||
+            typeof name !== "string" ||
+            !name.trim() ||
+            typeof contact_email !== "string" ||
+            !contact_email.trim()
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Seller code, name and contact email are required"
+                message: "Seller code, name and contact email must be valid strings"
             });
         }
 

@@ -11,13 +11,18 @@ import {
 
 import {
     getAllSellers,
-    getSellerById
+    getSellerById,
+    updateSeller,
+    deleteSeller
 } from "../services/sellerService.js";
 
 import {
     getAllCarriers,
     getCarrierById,
-    getAvailableCarrierCodesForSeller
+    getAvailableCarrierCodesForSeller,
+    createCarrier,
+    updateCarrier,
+    deleteCarrier
 } from "../services/carrierService.js";
 
 import { getShippingRates } from "../services/carrierRateService.js";
@@ -105,11 +110,15 @@ const requireSeller = (context) => {
     return context.seller;
 };
 
-const requireAdmin = () => {
-    throw new GraphQLError(
-        "Administrator access is required for this operation",
-        { extensions: { code: "FORBIDDEN" } }
-    );
+const requireAdmin = (context) => {
+    if (!context?.admin) {
+        throw new GraphQLError(
+            "Administrator access is required for this operation",
+            { extensions: { code: "FORBIDDEN" } }
+        );
+    }
+
+    return context.admin;
 };
 
 const requireOwnedOrder = async (orderId, sellerId) => {
@@ -293,6 +302,12 @@ export const resolvers = {
 
     Query: {
         orders: async (_, { status, page = 1, limit = 10 }, context) => {
+            // Admin can view all orders
+            if (context?.admin) {
+                return await getAllOrders(status, page, limit);
+            }
+
+            // Sellers can view only their own orders
             const seller = requireSeller(context);
 
             return await getAllOrders(
@@ -302,7 +317,6 @@ export const resolvers = {
                 seller.id
             );
         },
-
         order: async (_, { id }, context) => {
             const seller = requireSeller(context);
 
@@ -316,11 +330,8 @@ export const resolvers = {
         },
 
         sellers: async (_, __, context) => {
-            requireSeller(context);
-
-            throw new GraphQLError("Access denied", {
-                extensions: { code: "FORBIDDEN" }
-            });
+            requireAdmin(context);
+            return await getAllSellers();
         },
 
         seller: async (_, { id }, context) => {
@@ -671,12 +682,98 @@ export const resolvers = {
                 seller.id
             );
         },
-        createSeller: async () => requireAdmin(),
-        updateSeller: async () => requireAdmin(),
-        deleteSeller: async () => requireAdmin(),
+        createSeller: async (_, __, context) => {
+            requireAdmin(context);
 
-        createCarrier: async () => requireAdmin(),
-        updateCarrier: async () => requireAdmin(),
-        deleteCarrier: async () => requireAdmin()
+            throw new GraphQLError(
+                "Seller accounts must be registered through the seller registration process so a password can be created.",
+                { extensions: { code: "BAD_USER_INPUT" } }
+            );
+        },
+
+        updateSeller: async (_, { id, input }, context) => {
+            requireAdmin(context);
+
+            const sellerId = parseSellerId(id);
+
+            const existing = await getSellerById(sellerId);
+
+            if (!existing) {
+                throw new GraphQLError("Seller not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            const updated = await updateSeller(sellerId, {
+                seller_code: input.sellerCode ?? existing.seller_code,
+                name: input.name ?? existing.name,
+                contact_email: input.contactEmail ?? existing.contact_email,
+                city: input.city ?? existing.city,
+                pickup_pincode: input.pickupPincode ?? existing.pickup_pincode,
+                is_active: input.isActive ?? existing.is_active
+            });
+
+            return updated;
+        },
+
+        deleteSeller: async (_, { id }, context) => {
+            requireAdmin(context);
+
+            const deleted = await deleteSeller(parseSellerId(id));
+
+            if (!deleted) {
+                throw new GraphQLError("Seller not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return deleted;
+        },
+
+        createCarrier: async (_, { input }, context) => {
+            requireAdmin(context);
+
+            return await createCarrier({
+                carrier_code: input.carrierCode,
+                name: input.name,
+                tracking_url_template: input.trackingUrlTemplate,
+                is_active: input.isActive ?? true
+            });
+        },
+
+        updateCarrier: async (_, { id, input }, context) => {
+            requireAdmin(context);
+
+            const carrierId = parseCarrierId(id);
+            const existing = await getCarrierById(carrierId);
+
+            if (!existing) {
+                throw new GraphQLError("Carrier not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return await updateCarrier(carrierId, {
+                carrier_code: input.carrierCode ?? existing.carrier_code,
+                name: input.name ?? existing.name,
+                tracking_url_template:
+                    input.trackingUrlTemplate ?? existing.tracking_url_template,
+                is_active: input.isActive ?? existing.is_active
+            });
+        },
+
+        deleteCarrier: async (_, { id }, context) => {
+            requireAdmin(context);
+
+            const deleted = await deleteCarrier(parseCarrierId(id));
+
+            if (!deleted) {
+                throw new GraphQLError("Carrier not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return deleted;
+        }
     }
 };

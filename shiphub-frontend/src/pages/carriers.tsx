@@ -1,9 +1,10 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { graphqlRequest } from "../lib/api";
+import { useAuth } from "../auth/AuthContext";
 
 interface Carrier {
-    id: number;
+    id: string;
     carrierCode: string;
     name: string;
     trackingUrlTemplate: string;
@@ -14,63 +15,156 @@ interface CarriersResponse {
     carriers: Carrier[];
 }
 
+interface CarrierForm {
+    carrierCode: string;
+    name: string;
+    trackingUrlTemplate: string;
+    isActive: boolean;
+}
+
+const emptyForm: CarrierForm = {
+    carrierCode: "",
+    name: "",
+    trackingUrlTemplate: "",
+    isActive: true
+};
+
 function Carriers() {
+    const { adminToken } = useAuth();
+
     const [carriers, setCarriers] = useState<Carrier[]>([]);
     const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+    const [message, setMessage] = useState("");
+
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [form, setForm] = useState<CarrierForm>(emptyForm);
+
+    const loadCarriers = useCallback(async () => {
+        setLoading(true);
+        setError("");
+
+        try {
+            const data = await graphqlRequest<CarriersResponse>(`
+                query GetCarriers {
+                    carriers {
+                        id
+                        carrierCode
+                        name
+                        trackingUrlTemplate
+                        isActive
+                    }
+                }
+            `, {}, adminToken ?? "");
+
+            setCarriers(data.carriers);
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Unable to load carriers"
+            );
+        } finally {
+            setLoading(false);
+        }
+    }, [adminToken]);
 
     useEffect(() => {
-        let cancelled = false;
+        void loadCarriers();
+    }, [loadCarriers]);
 
-        const fetchCarriers = async () => {
-            try {
-                const data = await graphqlRequest<CarriersResponse>(`
-                    query GetCarriers {
-                        carriers {
-                            id
-                            carrierCode
-                            name
-                            trackingUrlTemplate
-                            isActive
-                        }
+    const startEditing = (carrier: Carrier) => {
+        setEditingId(carrier.id);
+
+        setForm({
+            carrierCode: carrier.carrierCode,
+            name: carrier.name,
+            trackingUrlTemplate: carrier.trackingUrlTemplate,
+            isActive: carrier.isActive
+        });
+
+        setError("");
+        setMessage("");
+    };
+
+    const cancelEditing = () => {
+        setEditingId(null);
+        setForm(emptyForm);
+        setError("");
+    };
+
+    const handleSave = async (id: string) => {
+        if (
+            !form.carrierCode.trim() ||
+            !form.name.trim() ||
+            !form.trackingUrlTemplate.trim()
+        ) {
+            setError("Please fill in all carrier fields.");
+            return;
+        }
+
+        setSaving(true);
+        setError("");
+        setMessage("");
+
+        try {
+            const data = await graphqlRequest<{
+                updateCarrier: Carrier;
+            }>(
+                `
+                mutation UpdateCarrier(
+                    $id: ID!,
+                    $input: UpdateCarrierInput!
+                ) {
+                    updateCarrier(id: $id, input: $input) {
+                        id
+                        carrierCode
+                        name
+                        trackingUrlTemplate
+                        isActive
                     }
-                `);
-
-                if (!cancelled) {
-                    setCarriers(data.carriers);
                 }
-            } catch (err) {
-                if (!cancelled) {
-                    setError(
-                        err instanceof Error
-                            ? err.message
-                            : "Unable to load carriers"
-                    );
-                }
-            } finally {
-                if (!cancelled) {
-                    setLoading(false);
-                }
-            }
-        };
+                `,
+                {
+                    id,
+                    input: {
+                        carrierCode: form.carrierCode.trim(),
+                        name: form.name.trim(),
+                        trackingUrlTemplate: form.trackingUrlTemplate.trim(),
+                        isActive: form.isActive
+                    }
+                },
+                adminToken ?? ""
+            );
 
-        fetchCarriers();
+            setCarriers((previous) =>
+                previous.map((carrier) =>
+                    carrier.id === id ? data.updateCarrier : carrier
+                )
+            );
 
-        return () => {
-            cancelled = true;
-        };
-    }, []);
+            setEditingId(null);
+            setForm(emptyForm);
+            setMessage("Carrier updated successfully.");
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Unable to update carrier"
+            );
+        } finally {
+            setSaving(false);
+        }
+    };
 
     return (
         <div className="orders-page">
             <div className="page-heading">
                 <div>
                     <h1>Carriers</h1>
-                    <p>View available shipping carrier information.</p>
+                    <p>View and manage shipping carrier information.</p>
                 </div>
             </div>
 
             {error && <p className="error-message">{error}</p>}
+            {message && <p className="success-message">{message}</p>}
 
             <div className="stats-card">
                 <div>
@@ -83,6 +177,9 @@ function Carriers() {
             <div className="orders-card">
                 <div className="orders-toolbar">
                     <h2>Available Carriers</h2>
+                    <button type="button" onClick={() => void loadCarriers()}>
+                        Refresh
+                    </button>
                 </div>
 
                 {loading ? (
@@ -99,6 +196,7 @@ function Carriers() {
                                     <th>NAME</th>
                                     <th>TRACKING URL</th>
                                     <th>STATUS</th>
+                                    <th>ACTION</th>
                                 </tr>
                             </thead>
 
@@ -106,25 +204,111 @@ function Carriers() {
                                 {carriers.map((carrier) => (
                                     <tr key={carrier.id}>
                                         <td>{carrier.id}</td>
-                                        <td>{carrier.carrierCode}</td>
-                                        <td>{carrier.name}</td>
+
                                         <td>
-                                            <span title={carrier.trackingUrlTemplate}>
-                                                {carrier.trackingUrlTemplate}
-                                            </span>
+                                            {editingId === carrier.id ? (
+                                                <input
+                                                    value={form.carrierCode}
+                                                    onChange={(e) =>
+                                                        setForm({
+                                                            ...form,
+                                                            carrierCode: e.target.value
+                                                        })
+                                                    }
+                                                />
+                                            ) : carrier.carrierCode}
                                         </td>
+
                                         <td>
-                                            <span
-                                                className={`status-badge ${
-                                                    carrier.isActive
-                                                        ? "delivered"
-                                                        : "cancelled"
-                                                }`}
-                                            >
-                                                {carrier.isActive
-                                                    ? "Active"
-                                                    : "Inactive"}
-                                            </span>
+                                            {editingId === carrier.id ? (
+                                                <input
+                                                    value={form.name}
+                                                    onChange={(e) =>
+                                                        setForm({
+                                                            ...form,
+                                                            name: e.target.value
+                                                        })
+                                                    }
+                                                />
+                                            ) : carrier.name}
+                                        </td>
+
+                                        <td>
+                                            {editingId === carrier.id ? (
+                                                <input
+                                                    value={form.trackingUrlTemplate}
+                                                    onChange={(e) =>
+                                                        setForm({
+                                                            ...form,
+                                                            trackingUrlTemplate: e.target.value
+                                                        })
+                                                    }
+                                                />
+                                            ) : (
+                                                <span title={carrier.trackingUrlTemplate}>
+                                                    {carrier.trackingUrlTemplate}
+                                                </span>
+                                            )}
+                                        </td>
+
+                                        <td>
+                                            {editingId === carrier.id ? (
+                                                <select
+                                                    value={form.isActive ? "true" : "false"}
+                                                    onChange={(e) =>
+                                                        setForm({
+                                                            ...form,
+                                                            isActive: e.target.value === "true"
+                                                        })
+                                                    }
+                                                >
+                                                    <option value="true">Active</option>
+                                                    <option value="false">Inactive</option>
+                                                </select>
+                                            ) : (
+                                                <span
+                                                    className={`status-badge ${
+                                                        carrier.isActive
+                                                            ? "delivered"
+                                                            : "cancelled"
+                                                    }`}
+                                                >
+                                                    {carrier.isActive
+                                                        ? "Active"
+                                                        : "Inactive"}
+                                                </span>
+                                            )}
+                                        </td>
+
+                                        <td>
+                                            {editingId === carrier.id ? (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={saving}
+                                                        onClick={() =>
+                                                            void handleSave(carrier.id)
+                                                        }
+                                                    >
+                                                        {saving ? "Saving..." : "Save"}
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        disabled={saving}
+                                                        onClick={cancelEditing}
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                </>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => startEditing(carrier)}
+                                                >
+                                                    Edit
+                                                </button>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

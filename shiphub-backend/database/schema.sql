@@ -7,11 +7,16 @@ CREATE TABLE IF NOT EXISTS sellers (
     seller_code VARCHAR(30) NOT NULL UNIQUE,
     name VARCHAR(120) NOT NULL,
     contact_email VARCHAR(254) NOT NULL UNIQUE,
+    password_hash TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     city VARCHAR(100) NOT NULL DEFAULT 'Unknown',
     pickup_pincode VARCHAR(6) NOT NULL DEFAULT '560001'
 );
+
+-- Also update existing databases when this schema is executed
+ALTER TABLE sellers
+ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
 
 -- =========================================

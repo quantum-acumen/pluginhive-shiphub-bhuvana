@@ -1,5 +1,11 @@
+
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState } from "react";
+import {
+    createContext,
+    useContext,
+    useState
+} from "react";
+
 import type { ReactNode } from "react";
 
 export interface Seller {
@@ -12,11 +18,19 @@ export interface Seller {
     is_active: boolean;
 }
 
+export interface Admin {
+    email: string;
+    role: "admin";
+}
+
 interface AuthContextType {
     token: string | null;
     seller: Seller | null;
+    adminToken: string | null;
+    admin: Admin | null;
     login: (email: string, password: string) => Promise<void>;
     logout: () => void;
+    adminLogout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -31,6 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [seller, setSeller] = useState<Seller | null>(() => {
         const saved = sessionStorage.getItem("shiphub_seller");
         return saved ? JSON.parse(saved) as Seller : null;
+    });
+
+    const [adminToken, setAdminToken] = useState<string | null>(
+        () => sessionStorage.getItem("shiphub_admin_token")
+    );
+
+    const [admin, setAdmin] = useState<Admin | null>(() => {
+        const saved = sessionStorage.getItem("shiphub_admin");
+        return saved ? JSON.parse(saved) as Admin : null;
     });
 
     const login = async (email: string, password: string) => {
@@ -53,8 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (response.status === 429) {
             throw new Error(
-                result?.message ||
-                "Too many login attempts. Please try again after 15 minutes."
+                result?.message || "Too many login attempts. Try again later."
             );
         }
 
@@ -63,30 +85,84 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (!response.ok || !result?.success || !result.data?.token) {
-            throw new Error(
-                result?.message || "Login failed. Please try again."
-            );
+            throw new Error(result?.message || "Login failed.");
         }
 
         const newToken = result.data.token as string;
-        const newSeller = result.data.seller as Seller;
 
-        sessionStorage.setItem("shiphub_token", newToken);
-        sessionStorage.setItem("shiphub_seller", JSON.stringify(newSeller));
+        // Admin login
+        if (result.data.admin) {
+            const newAdmin = result.data.admin as Admin;
 
-        setToken(newToken);
-        setSeller(newSeller);
+            sessionStorage.removeItem("shiphub_token");
+            sessionStorage.removeItem("shiphub_seller");
+
+            sessionStorage.setItem("shiphub_admin_token", newToken);
+            sessionStorage.setItem(
+                "shiphub_admin",
+                JSON.stringify(newAdmin)
+            );
+
+            setToken(null);
+            setSeller(null);
+            setAdminToken(newToken);
+            setAdmin(newAdmin);
+
+            return;
+        }
+
+        // Seller login
+        if (result.data.seller) {
+            const newSeller = result.data.seller as Seller;
+
+            sessionStorage.removeItem("shiphub_admin_token");
+            sessionStorage.removeItem("shiphub_admin");
+
+            sessionStorage.setItem("shiphub_token", newToken);
+            sessionStorage.setItem(
+                "shiphub_seller",
+                JSON.stringify(newSeller)
+            );
+
+            setAdminToken(null);
+            setAdmin(null);
+            setToken(newToken);
+            setSeller(newSeller);
+
+            return;
+        }
+
+        throw new Error("Login response is missing account information.");
     };
 
     const logout = () => {
         sessionStorage.removeItem("shiphub_token");
         sessionStorage.removeItem("shiphub_seller");
+
         setToken(null);
         setSeller(null);
     };
 
+    const adminLogout = () => {
+        sessionStorage.removeItem("shiphub_admin_token");
+        sessionStorage.removeItem("shiphub_admin");
+
+        setAdminToken(null);
+        setAdmin(null);
+    };
+
     return (
-        <AuthContext.Provider value={{ token, seller, login, logout }}>
+        <AuthContext.Provider
+            value={{
+                token,
+                seller,
+                adminToken,
+                admin,
+                login,
+                logout,
+                adminLogout
+            }}
+        >
             {children}
         </AuthContext.Provider>
     );

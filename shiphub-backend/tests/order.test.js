@@ -35,6 +35,7 @@ const seedOrders = async () => {
             id: `ORD-${1000 + i}`,
             customer: `Customer ${i}`,
             product: `Product ${i}`,
+            sellerId: 1,
             status: "PENDING",
             idempotencyKey: randomUUID(),
             createdAt: new Date(`2026-12-0${i}T10:00:00Z`),
@@ -67,6 +68,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test1",
                 product: "Laptop"
             },
+            seller: { id: 1 },
             get: () => randomUUID()
         };
 
@@ -81,7 +83,8 @@ describe("ShipHub Order API Tests", () => {
 
     test("Should retrieve all orders successfully", async () => {
         const req = {
-            query: {}
+            query: {},
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -99,7 +102,8 @@ describe("ShipHub Order API Tests", () => {
             query: {
                 page: "1",
                 limit: "2"
-            }
+            },
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -129,7 +133,8 @@ describe("ShipHub Order API Tests", () => {
             query: {
                 page: "2",
                 limit: "2"
-            }
+            },
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -159,7 +164,8 @@ describe("ShipHub Order API Tests", () => {
             query: {
                 page: "1",
                 limit: "3"
-            }
+            },
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -238,6 +244,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test1",
                 product: "Laptop"
             },
+            seller: { id: 1 },
             get: () => randomUUID()
         };
 
@@ -250,7 +257,8 @@ describe("ShipHub Order API Tests", () => {
         const req = {
             params: {
                 id: orderId
-            }
+            },
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -264,7 +272,8 @@ describe("ShipHub Order API Tests", () => {
         const req = {
             params: {
                 id: "ORD-550e8400-e29b-41d4-a716-446655440000"
-            }
+            },
+            seller: { id: 1 }
         };
 
         const res = mockResponse();
@@ -343,6 +352,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test2",
                 product: "Mobile"
             },
+            seller: { id: 1 },
             get: () => randomUUID()
         };
 
@@ -376,6 +386,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test2",
                 product: "Laptop"
             },
+            seller: { id: 1 },
             get: () => key
         };
 
@@ -399,6 +410,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test2",
                 product: "Laptop"
             },
+            seller: { id: 1 },
             get: () => key
         };
 
@@ -407,6 +419,7 @@ describe("ShipHub Order API Tests", () => {
                 customer: "test3",
                 product: "Mobile"
             },
+            seller: { id: 1 },
             get: () => key
         };
 

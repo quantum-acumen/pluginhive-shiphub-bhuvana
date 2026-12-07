@@ -8,10 +8,14 @@ import {
 } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./auth/AuthContext";
+
 import Login from "./pages/login";
 import OrderList from "./pages/orderList";
 import OrderDetails from "./pages/orderDetails";
 import CreateOrder from "./pages/createOrder";
+import Sellers from "./pages/sellers";
+import Carriers from "./pages/carriers";
+import AdminOrders from "./pages/adminOrders";
 import "./App.css";
 
 function ProtectedLayout() {
@@ -32,16 +36,23 @@ function ProtectedLayout() {
                 <div className="sidebar-section">
                     <p className="sidebar-heading">WORKSPACE</p>
 
-                    <NavLink to="/orders" end className={({ isActive }) =>
-                        isActive ? "nav-link active" : "nav-link"
-                    }>
+                    <NavLink
+                        to="/orders"
+                        end
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
                         <span className="nav-icon">▤</span>
                         Orders
                     </NavLink>
 
-                    <NavLink to="/orders/new" className={({ isActive }) =>
-                        isActive ? "nav-link active" : "nav-link"
-                    }>
+                    <NavLink
+                        to="/orders/new"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
                         <span className="nav-icon">＋</span>
                         Create Order
                     </NavLink>
@@ -62,7 +73,7 @@ function ProtectedLayout() {
                 <header className="topbar">
                     <div>
                         <p className="topbar-label">SHIPPING MANAGEMENT</p>
-                        <h3>Seller Dashboard</h3>
+                        <h3>Seller Workspace</h3>
                     </div>
 
                     <div className="admin-info">
@@ -75,11 +86,118 @@ function ProtectedLayout() {
 
                 <section className="page-content">
                     <Routes>
-                        <Route path="/" element={<Navigate to="/orders" replace />} />
+                        <Route
+                            path="/"
+                            element={<Navigate to="/orders" replace />}
+                        />
                         <Route path="/orders" element={<OrderList />} />
                         <Route path="/orders/new" element={<CreateOrder />} />
                         <Route path="/orders/:id" element={<OrderDetails />} />
-                        <Route path="*" element={<Navigate to="/orders" replace />} />
+                        <Route
+                            path="*"
+                            element={<Navigate to="/orders" replace />}
+                        />
+                    </Routes>
+                </section>
+            </main>
+        </div>
+    );
+}
+
+function AdminProtectedLayout() {
+    const { adminToken, admin, adminLogout } = useAuth();
+
+    if (!adminToken || !admin) {
+        return <Navigate to="/login" replace />;
+    }
+
+    return (
+        <div className="app-layout">
+            <aside className="sidebar">
+                <div className="brand">
+                    <div className="brand-icon">S</div>
+                    <h2>ShipHub</h2>
+                </div>
+
+                <div className="sidebar-section">
+                    <p className="sidebar-heading">ADMIN WORKSPACE</p>
+
+                    <NavLink
+                        to="/admin/orders"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
+                        <span className="nav-icon">▤</span>
+                        Orders
+                    </NavLink>
+                    <NavLink
+                        to="/admin/sellers"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
+                        <span className="nav-icon">♙</span>
+                        Sellers
+                    </NavLink>
+
+                    <NavLink
+                        to="/admin/carriers"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
+                        <span className="nav-icon">▣</span>
+                        Carriers
+                    </NavLink>
+                </div>
+
+                <div className="sidebar-footer">
+                    <div className="user-avatar">AD</div>
+                    <div>
+                        <p className="user-name">Administrator</p>
+                        <p className="user-role">Admin</p>
+                    </div>
+                </div>
+            </aside>
+
+            <main className="main-content">
+                <header className="topbar">
+                    <div>
+                        <p className="topbar-label">SHIPPING MANAGEMENT</p>
+                        <h3>Admin Workspace</h3>
+                    </div>
+
+                    <div className="admin-info">
+                        <span>{admin.email}</span>
+                        <button type="button" onClick={adminLogout}>
+                            Logout
+                        </button>
+                    </div>
+                </header>
+
+                <section className="page-content">
+                    <Routes>
+                        <Route
+                            path="/"
+                            element={<Navigate to="/admin/sellers" replace />}
+                        />
+                        <Route
+                            path="/orders"
+                            element={<AdminOrders />}
+                        />
+                        <Route
+                            path="/sellers"
+                            element={<Sellers />}
+                        />
+                        <Route
+                            path="/carriers"
+                            element={<Carriers />}
+                        />
+                        <Route
+                            path="*"
+                            element={<Navigate to="/admin/sellers" replace />}
+                        />
                     </Routes>
                 </section>
             </main>
@@ -88,19 +206,30 @@ function ProtectedLayout() {
 }
 
 function AppRoutes() {
-    const { token, seller } = useAuth();
+    const { token, seller, adminToken, admin } = useAuth();
 
     return (
         <Routes>
             <Route
                 path="/login"
                 element={
-                    token && seller
-                        ? <Navigate to="/orders" replace />
-                        : <Login />
+                    adminToken && admin
+                        ? <Navigate to="/admin/sellers" replace />
+                        : token && seller
+                            ? <Navigate to="/orders" replace />
+                            : <Login />
                 }
             />
-            <Route path="/*" element={<ProtectedLayout />} />
+
+            <Route
+                path="/admin/*"
+                element={<AdminProtectedLayout />}
+            />
+
+            <Route
+                path="/*"
+                element={<ProtectedLayout />}
+            />
         </Routes>
     );
 }
