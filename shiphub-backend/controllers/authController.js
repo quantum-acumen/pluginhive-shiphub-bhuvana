@@ -1,7 +1,8 @@
 
 import {
     registerSeller,
-    loginSeller
+    loginSeller,
+    loginAdmin
 } from "../services/authService.js";
 
 const hasUnexpectedFields = (body, allowedFields) =>
@@ -157,10 +158,30 @@ export const loginController = async (req, res, next) => {
             });
         }
 
-        const result = await loginSeller(
-            contact_email.trim().toLowerCase(),
-            password
-        );
+        const email = contact_email.trim().toLowerCase();
+
+        // Check whether this is the configured admin account.
+        const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+
+        if (adminEmail && email === adminEmail) {
+            const result = await loginAdmin(email, password);
+
+            if (!result) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Invalid email or password"
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: "Admin login successful",
+                data: result
+            });
+        }
+
+        // Otherwise, check the existing seller account.
+        const result = await loginSeller(email, password);
 
         if (!result) {
             return res.status(401).json({

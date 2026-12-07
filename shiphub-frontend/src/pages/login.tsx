@@ -19,7 +19,19 @@ function Login() {
 
         try {
             await login(email.trim(), password);
-            navigate("/orders", { replace: true });
+
+            // Redirect based on the authenticated account.
+            // Read sessionStorage because React state updates are asynchronous.
+            const adminSession = sessionStorage.getItem("shiphub_admin");
+            const sellerSession = sessionStorage.getItem("shiphub_seller");
+            if (adminSession) {
+                navigate("/admin/sellers", { replace: true });
+            } else if (sellerSession) {
+                navigate("/orders", { replace: true });
+            }
+            else {
+                throw new Error("Unable to identify the logged-in account.");
+            }
         } catch (err) {
             setError(
                 err instanceof Error ? err.message : "Unable to log in"
@@ -37,8 +49,8 @@ function Login() {
                     <h2>ShipHub</h2>
                 </div>
 
-                <h1>Seller Login</h1>
-                <p>Sign in to manage your shipping orders.</p>
+                <h1>ShipHub Login</h1>
+                <p>Sign in to access your ShipHub account.</p>
 
                 <form onSubmit={handleSubmit}>
                     <div className="form-group">

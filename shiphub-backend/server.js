@@ -80,7 +80,7 @@ const startServer = async () => {
                 const authHeader = req.headers.authorization;
 
                 if (!authHeader) {
-                    return { seller: null };
+                    return { seller: null, admin: null };
                 }
 
                 if (!authHeader.startsWith("Bearer ")) {
@@ -98,6 +98,29 @@ const startServer = async () => {
                         { algorithms: ["HS256"] }
                     );
 
+                    // Admin authentication
+                    if (decoded.role === "admin") {
+                        const configuredEmail =
+                            process.env.ADMIN_EMAIL?.trim().toLowerCase();
+
+                        if (
+                            !configuredEmail ||
+                            typeof decoded.email !== "string" ||
+                            decoded.email.toLowerCase() !== configuredEmail
+                        ) {
+                            throw new Error("Invalid admin token");
+                        }
+
+                        return {
+                            seller: null,
+                            admin: {
+                                email: configuredEmail,
+                                role: "admin"
+                            }
+                        };
+                    }
+
+                    // Existing seller authentication
                     if (
                         decoded.role !== "seller" ||
                         !Number.isSafeInteger(decoded.sellerId) ||
@@ -109,8 +132,8 @@ const startServer = async () => {
                     const result = await postgresPool.query(
                         `SELECT id, seller_code, name, contact_email,
                                 city, pickup_pincode, is_active
-                         FROM sellers
-                         WHERE id = $1 AND is_active = TRUE`,
+                        FROM sellers
+                        WHERE id = $1 AND is_active = TRUE`,
                         [decoded.sellerId]
                     );
 
@@ -118,7 +141,10 @@ const startServer = async () => {
                         throw new Error("Seller unavailable");
                     }
 
-                    return { seller: result.rows[0] };
+                    return {
+                        seller: result.rows[0],
+                        admin: null
+                    };
                 } catch (error) {
                     if (
                         error.name === "JsonWebTokenError" ||
@@ -130,8 +156,11 @@ const startServer = async () => {
                         });
                     }
 
-                    if (error.message === "Invalid seller token" ||
-                        error.message === "Seller unavailable") {
+                    if (
+                        error.message === "Invalid seller token" ||
+                        error.message === "Seller unavailable" ||
+                        error.message === "Invalid admin token"
+                    ) {
                         throw new GraphQLError("Authentication failed", {
                             extensions: { code: "UNAUTHENTICATED" }
                         });

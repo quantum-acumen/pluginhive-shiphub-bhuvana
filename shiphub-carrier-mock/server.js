@@ -371,7 +371,9 @@ app.post("/api/manifests", async (req, res) => {
 
 const deliveryRecords = new Map();
 
-const retryDelays = [1000, 2000, 4000, 8000];
+const retryDelays = (
+    process.env.MOCK_WEBHOOK_RETRY_DELAYS_MS || "1000,2000,4000,8000"
+).split(",").map(Number);
 
 const sleep = (ms) =>
     new Promise(resolve => setTimeout(resolve, ms));

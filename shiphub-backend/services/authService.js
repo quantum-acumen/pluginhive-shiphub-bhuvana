@@ -90,3 +90,44 @@ export const loginSeller = async (contactEmail, password) => {
         seller: getPublicSeller(seller)
     };
 };
+export const loginAdmin = async (email, password) => {
+    const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+    const adminPasswordHash = process.env.ADMIN_PASSWORD_HASH;
+
+    if (!adminEmail || !adminPasswordHash) {
+        throw new Error("Admin login is not configured");
+    }
+
+    const emailMatches = email.trim().toLowerCase() === adminEmail;
+    const passwordMatches = await bcrypt.compare(
+        password,
+        adminPasswordHash
+    );
+
+    if (!emailMatches || !passwordMatches) {
+        return null;
+    }
+
+    if (!process.env.JWT_SECRET) {
+        throw new Error("JWT_SECRET is not configured");
+    }
+
+    const token = jwt.sign(
+        {
+            role: "admin",
+            email: adminEmail
+        },
+        process.env.JWT_SECRET,
+        {
+            expiresIn: process.env.JWT_EXPIRES_IN || "1h"
+        }
+    );
+
+    return {
+        token,
+        admin: {
+            email: adminEmail,
+            role: "admin"
+        }
+    };
+};
