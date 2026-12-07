@@ -1,10 +1,36 @@
+
 import {
     registerSeller,
     loginSeller
 } from "../services/authService.js";
 
+const hasUnexpectedFields = (body, allowedFields) =>
+    Object.keys(body).some((key) => !allowedFields.includes(key));
+
 export const registerController = async (req, res, next) => {
     try {
+        const body = req.body || {};
+
+        const allowedFields = [
+            "seller_code",
+            "name",
+            "contact_email",
+            "password",
+            "city",
+            "pickup_pincode"
+        ];
+
+        if (
+            typeof body !== "object" ||
+            Array.isArray(body) ||
+            hasUnexpectedFields(body, allowedFields)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid registration fields"
+            });
+        }
+
         const {
             seller_code,
             name,
@@ -12,22 +38,27 @@ export const registerController = async (req, res, next) => {
             password,
             city,
             pickup_pincode
-        } = req.body || {};
+        } = body;
 
         if (
             typeof seller_code !== "string" ||
-            seller_code.trim().length < 2
+            seller_code.trim().length < 2 ||
+            seller_code.trim().length > 50
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Valid seller code is required"
+                message: "Seller code must contain 2 to 50 characters"
             });
         }
 
-        if (typeof name !== "string" || name.trim().length < 2) {
+        if (
+            typeof name !== "string" ||
+            name.trim().length < 2 ||
+            name.trim().length > 100
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Valid seller name is required"
+                message: "Seller name must contain 2 to 100 characters"
             });
         }
 
@@ -35,6 +66,7 @@ export const registerController = async (req, res, next) => {
 
         if (
             typeof contact_email !== "string" ||
+            contact_email.length > 254 ||
             !emailRegex.test(contact_email.trim())
         ) {
             return res.status(400).json({
@@ -43,16 +75,31 @@ export const registerController = async (req, res, next) => {
             });
         }
 
-        if (typeof password !== "string" || password.length < 8) {
+        if (
+            typeof password !== "string" ||
+            password.length < 8 ||
+            Buffer.byteLength(password, "utf8") > 72
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Password must contain at least 8 characters"
+                message: "Password must be at least 8 characters and no more than 72 bytes"
+            });
+        }
+
+        if (
+            city !== undefined &&
+            (typeof city !== "string" || city.trim().length > 100)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid city"
             });
         }
 
         if (
             pickup_pincode !== undefined &&
-            !/^\d{6}$/.test(pickup_pincode)
+            (typeof pickup_pincode !== "string" ||
+                !/^\d{6}$/.test(pickup_pincode))
         ) {
             return res.status(400).json({
                 success: false,
@@ -65,7 +112,7 @@ export const registerController = async (req, res, next) => {
             name: name.trim(),
             contact_email: contact_email.trim().toLowerCase(),
             password,
-            city: typeof city === "string" ? city.trim() || "Unknown" : "Unknown",
+            city: city?.trim() || "Unknown",
             pickup_pincode: pickup_pincode || "560001"
         });
 
@@ -81,22 +128,37 @@ export const registerController = async (req, res, next) => {
 
 export const loginController = async (req, res, next) => {
     try {
-        const { contact_email, password } = req.body || {};
+        const body = req.body || {};
+
+        if (
+            typeof body !== "object" ||
+            Array.isArray(body) ||
+            hasUnexpectedFields(body, ["contact_email", "password"])
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid login fields"
+            });
+        }
+
+        const { contact_email, password } = body;
 
         if (
             typeof contact_email !== "string" ||
             !contact_email.trim() ||
+            contact_email.length > 254 ||
             typeof password !== "string" ||
-            !password
+            !password ||
+            Buffer.byteLength(password, "utf8") > 72
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Email and password are required"
+                message: "Valid email and password are required"
             });
         }
 
         const result = await loginSeller(
-            contact_email.trim(),
+            contact_email.trim().toLowerCase(),
             password
         );
 

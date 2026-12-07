@@ -228,7 +228,7 @@ export const processCarrierTrackingEvent = async (payload) => {
         try {
             await updateEvent(event, {
                 processingStatus: "FAILED",
-                lastError: error.message
+                lastError: "Webhook processing failed"
             });
         } catch (saveError) {
             console.error("Unable to record webhook processing failure:", saveError);

@@ -21,6 +21,7 @@ It also includes authentication, authorization, database persistence, automated 
 9. [REST API Documentation](#rest-api-documentation)
 10. [GraphQL API Integration](#graphql-api-integration)
 11. [Authentication and Authorization – Day 15](#authentication-and-authorization--day-15)
+12. [Security Review and Application Hardening – Day 16](#security-review-and-application-hardening--day-16)
 12. [Carrier Integration and Shipping Rate Shopping – Day 12](#carrier-integration-and-shipping-rate-shopping--day-12)
 13. [Shipping Label Generation and Shipment Fulfilment – Day 13](#shipping-label-generation-and-shipment-fulfilment--day-13)
 14. [Tracking Webhooks and Reliability – Day 14](#tracking-webhooks-and-reliability--day-14)
@@ -2307,6 +2308,277 @@ The backend validates incoming webhook requests, identifies shipments, prevents 
 The mock carrier API also supports retry delivery with exponential backoff and a circuit breaker to handle backend unavailability.
 
 The circuit breaker was tested through its `CLOSED`, `OPEN`, and recovery behavior, including successful return to `CLOSED` after the backend became available again.
+
+---
+
+
+---
+
+# Security Review and Application Hardening – Day 16
+
+## 1. Overview
+
+Day 16 focuses on reviewing and improving the security of the ShipHub application.
+
+The objective is to protect seller accounts, application APIs, database operations, and sensitive configuration information.
+
+The security review considers common web application security risks, including the OWASP Top 10.
+
+The backend is responsible for enforcing security rules. The frontend displays appropriate messages when authentication or API requests fail.
+
+## 2. OWASP Top 10 Security Considerations
+
+The application security review considers the following common risks:
+
+| Security Risk | Description | ShipHub Protection |
+|---|---|---|
+| Broken Access Control | Users access resources they are not authorized to access | JWT authentication and seller ownership checks |
+| Cryptographic Failures | Sensitive information is not adequately protected | bcrypt password hashing and environment-based secrets |
+| Injection | Untrusted input is used unsafely in database operations | Parameterized SQL queries and validated database inputs |
+| Security Misconfiguration | Application security settings are missing or incorrect | Helmet security headers and controlled CORS configuration |
+| Authentication Failures | Login and authentication mechanisms can be abused | JWT verification and login rate limiting |
+| Security Logging and Monitoring Failures | Security-related errors are not handled appropriately | Controlled error logging and generic client-facing errors |
+
+These controls address selected risks relevant to the current ShipHub implementation. They do not represent a certification of complete OWASP Top 10 compliance.
+
+## 3. Input Validation
+
+Backend validation is important because frontend validation alone cannot protect an API.
+
+A client can send requests directly to the backend without using the frontend.
+
+ShipHub validates incoming authentication requests before processing them.
+
+The validation includes:
+
+- Required fields.
+- Correct data types.
+- Valid email format.
+- Password length requirements.
+- Maximum password byte length for bcrypt compatibility.
+- Valid seller information.
+- Rejection of unexpected fields.
+
+The application also uses a JSON request body size limit to reduce the risk of excessively large request bodies.
+
+Invalid input is rejected with appropriate error responses.
+
+## 4. Authentication and Authorization
+
+ShipHub uses JWT-based authentication.
+
+The authentication process includes:
+
+1. A seller submits login credentials.
+2. The backend retrieves the seller account.
+3. bcrypt compares the submitted password with the stored password hash.
+4. The backend generates a signed JWT after successful authentication.
+5. The frontend stores the authentication information for the active session.
+6. The frontend sends the JWT with protected API requests.
+7. The backend verifies the JWT before granting access.
+
+JWT verification checks the signature, expiration, permitted signing algorithm, seller role, and seller ID.
+
+Missing, invalid, or expired tokens are rejected.
+
+## 5. Seller Ownership Protection
+
+Authentication identifies the logged-in seller. Authorization determines which records that seller can access.
+
+ShipHub checks seller ownership before allowing access to private resources.
+
+Examples:
+
+- A seller can access their own orders.
+- A seller can access shipments belonging to their orders.
+- A seller cannot access another seller's private orders.
+- A seller cannot access another seller's shipments by changing an ID in a request.
+
+The backend uses the authenticated seller identity when performing ownership checks.
+
+This helps prevent broken access control and unauthorized resource access.
+
+## 6. Password and Secret Management
+
+Passwords are hashed using bcrypt before being stored.
+
+Plain-text passwords are not returned in API responses.
+
+Sensitive configuration values are maintained through environment variables.
+
+Important configuration includes:
+
+- JWT signing secret.
+- Database credentials.
+- Carrier webhook shared secret.
+- Database connection settings.
+
+Actual secrets must not be committed to GitHub.
+
+The project uses:
+
+- `.env` for local environment configuration.
+- `.env.example` for placeholder configuration documentation.
+- `.gitignore` to exclude actual environment files.
+
+The example environment file must contain placeholders rather than real credentials or signing secrets.
+
+If a real secret has been exposed, it must be rotated.
+
+## 7. API Rate Limiting
+
+Login endpoints can be targeted by repeated automated requests.
+
+ShipHub uses Express rate limiting to restrict repeated authentication attempts.
+
+The login rate-limit configuration is:
+
+| Setting | Value |
+|---|---|
+| Maximum login attempts | 10 |
+| Time window | 15 minutes |
+| HTTP response after limit | 429 Too Many Requests |
+
+Seller registration also has a separate rate limit.
+
+The webhook endpoint has a separate request limit to reduce excessive incoming requests.
+
+### Login Rate-Limit Flow
+
+```text
+Seller Login Request
+        |
+        v
+Rate Limiter
+        |
+        v
+Within Allowed Limit?
+      /     \
+    Yes      No
+     |        |
+     v        v
+Authenticate  Return 429
+Credentials  Too Many Requests
+     |
+     v
+Login Success or
+Invalid Credentials
+```
+
+The frontend displays the backend's error message when the login rate limit is reached.
+
+## 8. Webhook Security
+
+The mock carrier API sends tracking events to the ShipHub backend.
+
+The webhook endpoint is:
+
+```http
+POST /webhooks/carrier
+```
+
+The backend authenticates webhook requests using a shared secret.
+
+The secret is sent through the `x-webhook-secret` request header.
+
+The backend:
+
+1. Checks whether the webhook secret is configured.
+2. Validates the received secret.
+3. Uses timing-safe comparison.
+4. Rejects requests with an invalid secret.
+5. Validates the tracking event before processing it.
+
+Webhook authentication prevents unauthorized clients from submitting tracking updates.
+
+## 9. Secure Error Handling
+
+The backend handles invalid requests and unexpected failures without unnecessarily exposing internal implementation details.
+
+Security improvements include:
+
+- Generic messages for unexpected server errors.
+- Controlled error logging.
+- Handling malformed JSON requests.
+- Handling oversized request bodies.
+- Handling database and validation errors.
+- Avoiding sensitive query strings in request logs.
+- Avoiding exposure of internal shipment processing errors.
+
+The application also uses Helmet to configure common HTTP security headers.
+
+## 10. Frontend Security Error Handling
+
+The React frontend handles login failures returned by the backend.
+
+The login page displays appropriate messages for:
+
+| Situation | Frontend Message |
+|---|---|
+| Invalid credentials | Invalid email or password |
+| Too many login attempts | Too many login attempts. Please try again after 15 minutes. |
+| Backend unavailable | Unable to connect to ShipHub. Please try again. |
+| Other login failures | Appropriate backend error message |
+
+The frontend does not replace backend security checks. Authentication and authorization are always enforced by the backend.
+
+## 11. Security Testing and Verification
+
+The following security-related checks were performed during Day 16.
+
+### Test 1: Login Rate Limiting
+
+Repeated login requests were sent using curl.
+
+After restarting the backend to reset the in-memory rate limiter, the following results were observed:
+
+| Attempt | HTTP Status | Result |
+|---|---:|---|
+| 1–10 | 401 | Requests reached authentication and invalid credentials were rejected |
+| 11–12 | 429 | Further login attempts were blocked |
+
+This confirmed that the configured limit of 10 login attempts per 15 minutes was working.
+
+### Test 2: Frontend Production Build
+
+The frontend production build was executed:
+
+```bash
+cd shiphub-frontend
+npm run build
+```
+
+The build completed successfully.
+
+The TypeScript compilation and Vite production build both passed.
+
+### Additional Security Verification Checklist
+
+The following checks should also be verified and recorded before final security sign-off:
+
+- [ ] Protected orders endpoint rejects requests without a JWT.
+- [ ] Protected sellers endpoint rejects requests without a JWT.
+- [ ] Invalid and expired JWTs are rejected.
+- [ ] Cross-seller order access is rejected.
+- [ ] Cross-seller shipment access is rejected.
+- [ ] Webhook requests without a valid secret are rejected.
+- [ ] Invalid request bodies are rejected.
+- [ ] Actual environment files are excluded from Git.
+- [ ] No real secrets are committed to the repository.
+- [ ] Existing backend automated tests pass.
+- [ ] Existing application functionality still works.
+
+## 12. Result
+
+Day 16 introduced security hardening measures across the ShipHub backend and frontend.
+
+The implementation includes JWT verification, seller ownership checks, authentication input validation, password hashing, environment-based secret configuration, login rate limiting, webhook authentication, controlled error handling, and security headers.
+
+The frontend was updated to display meaningful login errors, including rate-limit responses.
+
+The frontend production build passed, and the login rate-limit test confirmed that the first ten attempts reached authentication while subsequent attempts were blocked with HTTP 429.
+
+The remaining security checklist items should be verified before declaring the complete security review finished.
 
 ---
 

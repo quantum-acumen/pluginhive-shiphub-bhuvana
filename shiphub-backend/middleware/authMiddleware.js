@@ -1,3 +1,4 @@
+
 import jwt from "jsonwebtoken";
 import postgresPool from "../config/postgres.js";
 
@@ -5,7 +6,7 @@ export const authenticateSeller = async (req, res, next) => {
     try {
         const authHeader = req.headers.authorization;
 
-        if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        if (!authHeader?.startsWith("Bearer ")) {
             return res.status(401).json({
                 success: false,
                 message: "Authentication token is required"
@@ -14,22 +15,20 @@ export const authenticateSeller = async (req, res, next) => {
 
         const token = authHeader.slice(7).trim();
 
-        if (!token) {
+        if (!token || !process.env.JWT_SECRET) {
             return res.status(401).json({
                 success: false,
-                message: "Authentication token is required"
+                message: "Invalid authentication"
             });
         }
 
-        if (!process.env.JWT_SECRET) {
-            throw new Error("JWT_SECRET is not configured");
-        }
-
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+            algorithms: ["HS256"]
+        });
 
         if (
             decoded.role !== "seller" ||
-            !Number.isInteger(decoded.sellerId) ||
+            !Number.isSafeInteger(decoded.sellerId) ||
             decoded.sellerId <= 0
         ) {
             return res.status(401).json({
@@ -38,8 +37,6 @@ export const authenticateSeller = async (req, res, next) => {
             });
         }
 
-        // Check the database on every request so inactive sellers
-        // cannot continue using an otherwise valid token.
         const result = await postgresPool.query(
             `SELECT id, seller_code, name, contact_email,
                     city, pickup_pincode, is_active
@@ -48,18 +45,15 @@ export const authenticateSeller = async (req, res, next) => {
             [decoded.sellerId]
         );
 
-        const seller = result.rows[0];
-
-        if (!seller) {
+        if (!result.rows[0]) {
             return res.status(401).json({
                 success: false,
-                message: "Seller account is inactive or no longer exists"
+                message: "Seller account is unavailable"
             });
         }
 
-        req.seller = seller;
-
-        next();
+        req.seller = result.rows[0];
+        return next();
     } catch (error) {
         if (
             error.name === "JsonWebTokenError" ||
@@ -72,6 +66,6 @@ export const authenticateSeller = async (req, res, next) => {
             });
         }
 
-        next(error);
+        return next(error);
     }
 };

@@ -282,7 +282,7 @@ const handleShipmentError = (error) => {
                     : "BAD_USER_INPUT";
 
     throw new GraphQLError(
-        error.message || "Shipment operation failed",
+        "Unable to complete the shipment operation. Please try again.",
         { extensions: { code } }
     );
 };

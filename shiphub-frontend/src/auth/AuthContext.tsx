@@ -34,19 +34,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const login = async (email: string, password: string) => {
-        const response = await fetch(`${API_URL}/auth/login`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                contact_email: email,
-                password
-            })
-        });
+        let response: Response;
 
-        const result = await response.json();
+        try {
+            response = await fetch(`${API_URL}/auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contact_email: email,
+                    password
+                })
+            });
+        } catch {
+            throw new Error("Unable to connect to ShipHub. Please try again.");
+        }
 
-        if (!response.ok || !result.success || !result.data?.token) {
-            throw new Error(result.message || "Login failed");
+        const result = await response.json().catch(() => null);
+
+        if (response.status === 429) {
+            throw new Error(
+                result?.message ||
+                "Too many login attempts. Please try again after 15 minutes."
+            );
+        }
+
+        if (response.status === 401) {
+            throw new Error("Invalid email or password.");
+        }
+
+        if (!response.ok || !result?.success || !result.data?.token) {
+            throw new Error(
+                result?.message || "Login failed. Please try again."
+            );
         }
 
         const newToken = result.data.token as string;
