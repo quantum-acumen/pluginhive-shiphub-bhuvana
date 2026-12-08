@@ -6,7 +6,6 @@ export const createCarrier = async (carrier) => {
         tracking_url_template,
         is_active = true
     } = carrier;
-
     const result = await postgresPool.query(
         `INSERT INTO carriers
          (carrier_code, name, tracking_url_template, is_active)
@@ -14,7 +13,6 @@ export const createCarrier = async (carrier) => {
          RETURNING *`,
         [carrier_code, name, tracking_url_template, is_active]
     );
-
     return result.rows[0];
 };
 export const getAllCarriers = async () => {
@@ -50,7 +48,6 @@ export const updateCarrier = async (carrierId, carrier) => {
          RETURNING *`,
         [carrier_code, name, tracking_url_template, is_active, carrierId]
     );
-
     return result.rows[0];
 };
 export const deleteCarrier = async (id) => {

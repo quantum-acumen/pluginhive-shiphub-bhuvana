@@ -1,4 +1,3 @@
-
 import {
     createSeller,
     getAllSellers,
@@ -6,8 +5,6 @@ import {
     updateSeller,
     deleteSeller
 } from "../services/sellerService.js";
-
-// Create seller
 export const createSellerController = async (req, res, next) => {
     try {
         const {
@@ -18,7 +15,6 @@ export const createSellerController = async (req, res, next) => {
             pickup_pincode,
             is_active
         } = req.body || {};
-
         if (
             typeof seller_code !== "string" ||
             !seller_code.trim() ||
@@ -32,7 +28,6 @@ export const createSellerController = async (req, res, next) => {
                 message: "Seller code, name and contact email must be valid strings"
             });
         }
-
         const seller = await createSeller({
             seller_code,
             name,
@@ -41,7 +36,6 @@ export const createSellerController = async (req, res, next) => {
             pickup_pincode,
             is_active
         });
-
         return res.status(201).json({
             success: true,
             data: seller
@@ -50,12 +44,9 @@ export const createSellerController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get all sellers
 export const getAllSellersController = async (req, res, next) => {
     try {
         const sellers = await getAllSellers();
-
         return res.status(200).json({
             success: true,
             count: sellers.length,
@@ -65,19 +56,15 @@ export const getAllSellersController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Get seller by ID
 export const getSellerByIdController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
-
         if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
             });
         }
-
         const seller = await getSellerById(id);
 
         if (!seller) {
@@ -86,7 +73,6 @@ export const getSellerByIdController = async (req, res, next) => {
                 message: "Seller not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             data: seller
@@ -95,19 +81,15 @@ export const getSellerByIdController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Update seller
 export const updateSellerController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
-
         if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
             });
         }
-
         const {
             seller_code,
             name,
@@ -116,14 +98,12 @@ export const updateSellerController = async (req, res, next) => {
             pickup_pincode,
             is_active
         } = req.body || {};
-
         if (!seller_code || !name || !contact_email) {
             return res.status(400).json({
                 success: false,
                 message: "Seller code, name and contact email are required"
             });
         }
-
         const seller = await updateSeller(id, {
             seller_code,
             name,
@@ -132,14 +112,12 @@ export const updateSellerController = async (req, res, next) => {
             pickup_pincode,
             is_active
         });
-
         if (!seller) {
             return res.status(404).json({
                 success: false,
                 message: "Seller not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             data: seller
@@ -148,28 +126,22 @@ export const updateSellerController = async (req, res, next) => {
         next(error);
     }
 };
-
-// Delete seller
 export const deleteSellerController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
-
         if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid seller ID"
             });
         }
-
         const seller = await deleteSeller(id);
-
         if (!seller) {
             return res.status(404).json({
                 success: false,
                 message: "Seller not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             message: "Seller deleted successfully",

@@ -44,7 +44,6 @@ CREATE TABLE IF NOT EXISTS seller_carriers (
     is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     account_number VARCHAR(60) NOT NULL,
-
     PRIMARY KEY (seller_id, carrier_id),
 
     FOREIGN KEY (seller_id)

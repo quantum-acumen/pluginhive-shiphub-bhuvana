@@ -77,6 +77,17 @@ services:
       carrier-api:
         condition: service_healthy
     restart: unless-stopped
+  carrier-tracking-worker:
+    build: .
+    command: npm run worker
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/shiphub
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   mongo_data:

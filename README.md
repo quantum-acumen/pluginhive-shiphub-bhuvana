@@ -26,7 +26,8 @@ The application provides order management, seller and carrier management, shippi
 18. [Testing](#18-testing)
 19. [Frontend Production Build](#19-frontend-production-build)
 20. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#day-22--ci-pipeline-and-migrationrollback-concepts)
-21. [Conclusion](#conclusion)
+21. [Day 23 – Carrier Events on Real AWS Infrastructure (SQS and IAM)](#22-day-23--carrier-events-on-real-aws-infrastructure-sqs-and-iam)
+22. [Conclusion](#conclusion)
 
 ---
 
@@ -2023,8 +2024,208 @@ This approach avoids unnecessary data loss during deployment rollback.
 
 The local checks passed. The hosted GitHub Actions execution remains to be verified.
 
+## 22. Day 23 – Carrier Events on Real AWS Infrastructure (SQS and IAM)
 
-## 21. Conclusion
+### 22.1 Objective
+
+Decouple carrier tracking-event processing from the webhook request by using a real AWS SQS queue and a separate background worker.
+
+The webhook validates incoming events and publishes them to SQS. The worker consumes messages asynchronously, processes tracking events, updates shipment status and deletes messages after successful processing.
+
+### 22.2 AWS Resources
+
+The following AWS resources were configured in the sandbox account.
+
+| Resource | Configuration |
+|---|---|
+| AWS Region | `ap-south-2` |
+| Main SQS Queue | `shiphub-dev-carrier-tracking-events` |
+| Dead Letter Queue | `shiphub-dev-carrier-tracking-dlq` |
+| Visibility Timeout | 60 seconds |
+| Message Retention | 4 days |
+| Long Polling | 20 seconds |
+| Maximum Receive Count | 3 |
+| Server-Side Encryption | SSE-SQS |
+
+**Main Queue URL:**
+
+`https://sqs.ap-south-2.amazonaws.com/736252382700/shiphub-dev-carrier-tracking-events`
+
+**Main Queue ARN:**
+
+`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events`
+
+**DLQ ARN:**
+
+`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq`
+
+Messages that repeatedly fail processing are automatically moved to the DLQ after the configured maximum receive count.
+
+### 22.3 IAM Permissions and Security
+
+A dedicated IAM application user named `shiphub-sqs-app` was created for the ShipHub application.
+
+The identity policy `ShipHubCarrierTrackingSQSAccess` grants only the following permissions on the main tracking queue:
+
+- `sqs:SendMessage`
+- `sqs:ReceiveMessage`
+- `sqs:DeleteMessage`
+- `sqs:GetQueueAttributes`
+
+The policy restricts access to the main queue ARN instead of using wildcard resources.
+
+The application user does not have permission to access the DLQ.
+
+**IAM verification:**
+
+An attempt to receive messages from the DLQ using `shiphub-sqs-app` returned `AccessDenied`. This verified that access outside the application's permitted resource is refused.
+
+MFA was enabled on the AWS sandbox login user.
+
+### 22.4 Environment Configuration
+
+AWS configuration is supplied through environment variables rather than hardcoded credentials.
+
+Required variables:
+
+| Variable | Purpose |
+|---|---|
+| `AWS_REGION` | AWS sandbox region |
+| `AWS_ACCESS_KEY_ID` | IAM application access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM application secret key |
+| `SQS_QUEUE_URL` | Main SQS queue URL |
+
+The AWS SDK uses these environment variables to authenticate and communicate with SQS.
+
+Actual credentials and secrets must never be committed to Git or copied into the README.
+
+The `.env` file is excluded through `.gitignore` and `.dockerignore`. The `.env.example` file can contain variable names and placeholder values only.
+
+### 22.5 Webhook-to-SQS Processing Flow
+
+1. The carrier sends a tracking webhook to the ShipHub backend.
+2. The webhook verifies the shared secret and validates the event payload.
+3. The backend sends the validated event to the main SQS queue.
+4. The webhook responds with HTTP 202 after successful queue submission.
+5. The separate carrier tracking worker receives the message.
+6. The worker processes the event and updates the shipment in MongoDB.
+7. Successfully processed, duplicate or permanently rejected messages are deleted according to the worker's processing rules.
+8. Retryable failures are not deleted and are made available for another attempt.
+9. Messages exceeding the configured receive count are moved to the DLQ.
+
+### 22.6 Separate Docker Worker
+
+The carrier tracking worker runs as its own Docker Compose service.
+
+Start or rebuild the worker:
+
+```bash
+docker compose up -d --build carrier-tracking-worker
+```
+
+Check worker status:
+
+```bash
+docker compose ps
+```
+
+View worker logs:
+
+```bash
+docker compose logs -f carrier-tracking-worker
+```
+
+The worker connects to MongoDB and polls the SQS queue independently of the backend webhook request.
+
+### 22.7 Logging and Retry Handling
+
+The worker records structured JSON logs for processing outcomes.
+
+Log entries include:
+
+- Timestamp
+- Event ID
+- Shipment ID
+- SQS message ID
+- Attempt number
+- Processing outcome
+- Error details when applicable
+
+The worker records outcomes such as:
+
+- `RECEIVED`
+- `PROCESSED`
+- `DUPLICATE`
+- `IGNORED`
+- `REJECTED`
+- `RETRY`
+- `WORKER_STARTED`
+
+Retryable errors leave the message in the queue for another attempt. The SQS visibility timeout controls when the message becomes available again.
+
+### 22.8 Queue vs SNS Topic
+
+**Amazon SQS Queue:**
+
+SQS stores messages until a consumer receives and processes them. It is useful for decoupling services and distributing work to background workers.
+
+**Amazon SNS Topic:**
+
+SNS publishes a message to multiple subscribers. It is useful when the same event must notify multiple independent systems.
+
+**Why ShipHub uses SQS:**
+
+ShipHub uses an SQS queue because carrier tracking events need to be processed asynchronously by a separate worker. The queue provides message buffering, retry handling and dead-letter queue support.
+
+If ShipHub later needs to notify multiple independent services about the same tracking event, SNS can be combined with SQS to distribute events to multiple queues.
+
+### 22.9 Verification and Testing
+
+The following scenarios were tested:
+
+**1. Successful tracking event**
+
+- Sent a tracking event through the carrier mock API.
+- Verified that the webhook accepted the event.
+- Verified that the worker consumed the message.
+- Confirmed that the shipment status was updated in MongoDB.
+
+**2. Retry and DLQ handling**
+
+- Sent an event referencing a nonexistent shipment.
+- Verified retryable processing failures in worker logs.
+- Verified three receive attempts for the controlled retry-log test.
+- Previously verified that a failed test message reached the DLQ.
+
+**3. Worker downtime and backlog**
+
+- Stopped the carrier tracking worker.
+- Sent multiple tracking events.
+- Confirmed that messages waited in the SQS queue.
+- Restarted the worker.
+- Confirmed that waiting messages were processed.
+- Verified the final shipment status in MongoDB.
+
+**4. Logging verification**
+
+Verified that retry logs included the event ID, shipment ID, SQS message ID, attempt number, timestamp and outcome.
+
+**5. IAM restriction**
+
+Verified that the application IAM user received `AccessDenied` when attempting to read the DLQ.
+
+**6. Environment security**
+
+Verified that `.env` is ignored by Git, excluded from the Docker build context and not present inside the backend and worker containers.
+
+### 22.10 Final Outcome
+
+Carrier tracking events are now decoupled from the webhook request through a real AWS SQS queue.
+
+A separate Docker Compose worker processes events asynchronously, updates shipment information in MongoDB, handles retries and uses a DLQ for repeatedly failing messages.
+
+The application uses a dedicated least-privilege IAM identity, and structured logs record processing outcomes.
+## 22. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 

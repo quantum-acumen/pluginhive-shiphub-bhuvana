@@ -1,4 +1,3 @@
-
 import postgresPool from "../config/postgres.js";
 
 const migrate = async () => {
@@ -16,5 +15,4 @@ const migrate = async () => {
         await postgresPool.end();
     }
 };
-
 migrate();

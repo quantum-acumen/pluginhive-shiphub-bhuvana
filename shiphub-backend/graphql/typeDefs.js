@@ -9,7 +9,6 @@ export const typeDefs = parse(`
         DELIVERED
         CANCELLED
     }
-
     enum ShipmentStatus {
         PENDING
         LABEL_CREATED

@@ -1,17 +1,13 @@
-
 import {
     registerSeller,
     loginSeller,
     loginAdmin
 } from "../services/authService.js";
-
 const hasUnexpectedFields = (body, allowedFields) =>
     Object.keys(body).some((key) => !allowedFields.includes(key));
-
 export const registerController = async (req, res, next) => {
     try {
         const body = req.body || {};
-
         const allowedFields = [
             "seller_code",
             "name",
@@ -20,7 +16,6 @@ export const registerController = async (req, res, next) => {
             "city",
             "pickup_pincode"
         ];
-
         if (
             typeof body !== "object" ||
             Array.isArray(body) ||
@@ -31,7 +26,6 @@ export const registerController = async (req, res, next) => {
                 message: "Invalid registration fields"
             });
         }
-
         const {
             seller_code,
             name,
@@ -40,7 +34,6 @@ export const registerController = async (req, res, next) => {
             city,
             pickup_pincode
         } = body;
-
         if (
             typeof seller_code !== "string" ||
             seller_code.trim().length < 2 ||
@@ -51,7 +44,6 @@ export const registerController = async (req, res, next) => {
                 message: "Seller code must contain 2 to 50 characters"
             });
         }
-
         if (
             typeof name !== "string" ||
             name.trim().length < 2 ||
@@ -75,7 +67,6 @@ export const registerController = async (req, res, next) => {
                 message: "Valid email address is required"
             });
         }
-
         if (
             typeof password !== "string" ||
             password.length < 8 ||
@@ -86,7 +77,6 @@ export const registerController = async (req, res, next) => {
                 message: "Password must be at least 8 characters and no more than 72 bytes"
             });
         }
-
         if (
             city !== undefined &&
             (typeof city !== "string" || city.trim().length > 100)
@@ -96,7 +86,6 @@ export const registerController = async (req, res, next) => {
                 message: "Invalid city"
             });
         }
-
         if (
             pickup_pincode !== undefined &&
             (typeof pickup_pincode !== "string" ||
@@ -107,7 +96,6 @@ export const registerController = async (req, res, next) => {
                 message: "Pickup pincode must contain exactly 6 digits"
             });
         }
-
         const seller = await registerSeller({
             seller_code: seller_code.trim(),
             name: name.trim(),
@@ -116,7 +104,6 @@ export const registerController = async (req, res, next) => {
             city: city?.trim() || "Unknown",
             pickup_pincode: pickup_pincode || "560001"
         });
-
         return res.status(201).json({
             success: true,
             message: "Seller registered successfully. Please log in.",
@@ -126,7 +113,6 @@ export const registerController = async (req, res, next) => {
         next(error);
     }
 };
-
 export const loginController = async (req, res, next) => {
     try {
         const body = req.body || {};
@@ -141,9 +127,7 @@ export const loginController = async (req, res, next) => {
                 message: "Invalid login fields"
             });
         }
-
         const { contact_email, password } = body;
-
         if (
             typeof contact_email !== "string" ||
             !contact_email.trim() ||
@@ -157,39 +141,29 @@ export const loginController = async (req, res, next) => {
                 message: "Valid email and password are required"
             });
         }
-
         const email = contact_email.trim().toLowerCase();
-
-        // Check whether this is the configured admin account.
         const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-
         if (adminEmail && email === adminEmail) {
             const result = await loginAdmin(email, password);
-
             if (!result) {
                 return res.status(401).json({
                     success: false,
                     message: "Invalid email or password"
                 });
             }
-
             return res.status(200).json({
                 success: true,
                 message: "Admin login successful",
                 data: result
             });
         }
-
-        // Otherwise, check the existing seller account.
         const result = await loginSeller(email, password);
-
         if (!result) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password, or account is inactive"
             });
         }
-
         return res.status(200).json({
             success: true,
             message: "Login successful",

@@ -1,6 +1,4 @@
-
 import mongoose from "mongoose";
-
 const trackingEventSchema = new mongoose.Schema({
     eventId: {
         type: String,

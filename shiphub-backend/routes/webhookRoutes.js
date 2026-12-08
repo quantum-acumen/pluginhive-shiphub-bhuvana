@@ -1,11 +1,9 @@
-
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { timingSafeEqual } from "node:crypto";
-import { processCarrierTrackingEvent } from "../services/webhookService.js";
-
+import { sendCarrierTrackingEvent } from "../services/sqsService.js";
+import { validateCarrierTrackingEvent } from "../services/webhookService.js";
 const router = express.Router();
-
 const webhookLimiter = rateLimit({
     windowMs: 60 * 1000,
     limit: 120,
@@ -16,7 +14,6 @@ const webhookLimiter = rateLimit({
         message: "Too many webhook requests. Try again later."
     }
 });
-
 const isValidSecret = (providedSecret, expectedSecret) => {
     if (
         typeof providedSecret !== "string" ||
@@ -26,16 +23,14 @@ const isValidSecret = (providedSecret, expectedSecret) => {
     ) {
         return false;
     }
-
     const provided = Buffer.from(providedSecret);
     const expected = Buffer.from(expectedSecret);
-
     if (provided.length !== expected.length) {
         return false;
     }
-
     return timingSafeEqual(provided, expected);
 };
+
 
 router.post("/carrier", webhookLimiter, async (req, res, next) => {
     try {
@@ -56,12 +51,26 @@ router.post("/carrier", webhookLimiter, async (req, res, next) => {
             });
         }
 
-        const result = await processCarrierTrackingEvent(req.body);
+        const validationError = validateCarrierTrackingEvent(req.body);
 
-        return res.status(result.httpStatus).json(result.body);
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                message: validationError
+            });
+        }
+
+        const result = await sendCarrierTrackingEvent(req.body);
+
+        return res.status(202).json({
+            success: true,
+            message: "Tracking event accepted for processing",
+            messageId: result.messageId
+        });
     } catch (error) {
         return next(error);
     }
 });
+
 
 export default router;

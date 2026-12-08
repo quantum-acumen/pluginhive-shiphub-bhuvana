@@ -1,6 +1,5 @@
 
 import mongoose from "mongoose";
-
 // Package dimensions schema
 const packageDetailsSchema = new mongoose.Schema(
     {
@@ -27,7 +26,6 @@ const packageDetailsSchema = new mongoose.Schema(
     },
     { _id: false }
 );
-
 // Selected shipping service schema
 const selectedShippingRateSchema = new mongoose.Schema(
     {
@@ -67,7 +65,6 @@ const selectedShippingRateSchema = new mongoose.Schema(
     },
     { _id: false }
 );
-
 const orderSchema = new mongoose.Schema(
     {
         id: {
@@ -165,9 +162,6 @@ const orderSchema = new mongoose.Schema(
         timestamps: true
     }
 );
-
 orderSchema.index({ status: 1, createdAt: -1 });
-
 const Order = mongoose.model("Order", orderSchema);
-
 export default Order;

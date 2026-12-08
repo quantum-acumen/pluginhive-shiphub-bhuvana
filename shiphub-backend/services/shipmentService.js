@@ -1,14 +1,11 @@
-
 import mongoose from "mongoose";
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
 import Order from "../models/order.js";
-
 import {
     generateCarrierLabel,
     createCarrierManifest
 } from "./carrierFulfilmentService.js";
-
 export const allowedTransitions = {
     PENDING: ["LABEL_CREATED", "LABEL_FAILED", "CANCELLED"],
     LABEL_FAILED: ["LABEL_CREATED", "CANCELLED"],
@@ -19,12 +16,10 @@ export const allowedTransitions = {
     DELIVERED: [],
     CANCELLED: []
 };
-
 export const isValidShipmentTransition = (current, next) => {
     return (allowedTransitions[current] || []).includes(next);
 };
-
-const orderStatusForShipment = {
+const orderStatusForShipment = { // shipment status- order status
     PENDING: "PENDING",
     LABEL_CREATED: "PROCESSING",
     LABEL_FAILED: "PROCESSING",

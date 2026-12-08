@@ -5,18 +5,15 @@ import {
     isValidShipmentTransition,
     updateShipmentStatus
 } from "./shipmentService.js";
-
 const allowedEventTypes = [
     "PICKED_UP",
     "IN_TRANSIT",
     "DELIVERED"
 ];
-
-const validateEvent = (event) => {
+export const validateCarrierTrackingEvent = (event) => {
     if (!event || typeof event !== "object" || Array.isArray(event)) {
         return "Request body must be a JSON object";
     }
-
     const requiredStrings = [
         "eventId",
         "carrierCode",
@@ -25,7 +22,6 @@ const validateEvent = (event) => {
         "eventType",
         "timestamp"
     ];
-
     for (const field of requiredStrings) {
         if (
             typeof event[field] !== "string" ||
@@ -34,7 +30,6 @@ const validateEvent = (event) => {
             return `${field} is required and must be a non-empty string`;
         }
     }
-
     if (!allowedEventTypes.includes(event.eventType)) {
         return "Invalid eventType";
     }
@@ -42,7 +37,6 @@ const validateEvent = (event) => {
     if (!mongoose.isValidObjectId(event.shipmentId)) {
         return "Invalid shipmentId";
     }
-
     if (Number.isNaN(Date.parse(event.timestamp))) {
         return "Invalid event timestamp";
     }
@@ -54,10 +48,8 @@ const updateEvent = async (event, values) => {
     Object.assign(event, values);
     await event.save();
 };
-
 export const processCarrierTrackingEvent = async (payload) => {
-    const validationError = validateEvent(payload);
-
+    const validationError = validateCarrierTrackingEvent(payload);
     if (validationError) {
         return {
             httpStatus: 400,
@@ -67,7 +59,6 @@ export const processCarrierTrackingEvent = async (payload) => {
             }
         };
     }
-
     const eventData = {
         eventId: payload.eventId.trim(),
         carrierCode: payload.carrierCode.trim(),
@@ -93,7 +84,6 @@ export const processCarrierTrackingEvent = async (payload) => {
         if (!event) {
             throw error;
         }
-
         if (
             event.processingStatus === "PROCESSED" ||
             event.processingStatus === "IGNORED"
@@ -108,8 +98,6 @@ export const processCarrierTrackingEvent = async (payload) => {
                 }
             };
         }
-
-        // Another request may currently be processing this event.
         if (event.processingStatus === "PROCESSING") {
             return {
                 httpStatus: 503,
@@ -120,22 +108,20 @@ export const processCarrierTrackingEvent = async (payload) => {
                 }
             };
         }
-
-        // A previous processing attempt failed. Allow a retry.
         event.processingStatus = "PROCESSING";
         event.attempts += 1;
         event.lastError = null;
         await event.save();
     }
 
-    if (event.processingStatus === "RECEIVED") {
+    if (event.processingStatus === "RECEIVED") { //new event
         event.processingStatus = "PROCESSING";
         event.attempts += 1;
         await event.save();
     }
 
     try {
-        const shipment = await Shipment.findOne({
+        const shipment = await Shipment.findOne({  //all
             _id: eventData.shipmentId,
             carrierCode: eventData.carrierCode,
             trackingNumber: eventData.trackingNumber
@@ -155,9 +141,6 @@ export const processCarrierTrackingEvent = async (payload) => {
                 }
             };
         }
-
-        // A retry may arrive after the shipment update succeeded
-        // but before the event record was marked PROCESSED.
         if (shipment.status === eventData.eventType) {
             await updateEvent(event, {
                 processingStatus: "PROCESSED",

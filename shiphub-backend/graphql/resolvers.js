@@ -366,7 +366,6 @@ export const resolvers = {
             return await loadRatesForOrder(order);
         },
 
-        // FIX: shipment is queried using orderId, not an order object.
         shipment: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
 

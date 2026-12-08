@@ -1,4 +1,3 @@
-
 import express from "express";
 import { randomUUID } from "node:crypto";
 
@@ -82,14 +81,6 @@ const calculateRates = (shipment) => {
             basePrice: 40,
             perKg: 22,
             deliveryDays: sameCity ? 2 : 4
-        },
-        {
-            carrierCode: "SHIPHUB_ECONOMY",
-            carrierName: "ShipHub Economy",
-            serviceType: "Economy",
-            basePrice: 30,
-            perKg: 16,
-            deliveryDays: sameCity ? 3 : 6
         }
     ];
 

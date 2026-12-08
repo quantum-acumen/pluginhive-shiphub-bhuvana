@@ -40,7 +40,6 @@ export const createCarrierController = async (req, res, next) => {
             tracking_url_template: tracking_url_template.trim(),
             is_active: is_active ?? true
         });
-
         return res.status(201).json({
             success: true,
             data: carrier
@@ -52,7 +51,6 @@ export const createCarrierController = async (req, res, next) => {
 export const getAllCarriersController = async (req, res, next) => {
     try {
         const carriers = await getAllCarriers();
-
         return res.status(200).json({
             success: true,
             count: carriers.length,
@@ -72,16 +70,13 @@ export const getCarrierByIdController = async (req, res, next) => {
                 message: "Invalid carrier ID"
             });
         }
-
         const carrier = await getCarrierById(id);
-
         if (!carrier) {
             return res.status(404).json({
                 success: false,
                 message: "Carrier not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             data: carrier
@@ -93,14 +88,12 @@ export const getCarrierByIdController = async (req, res, next) => {
 export const updateCarrierController = async (req, res, next) => {
     try {
         const id = Number(req.params.id);
-
         if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid carrier ID"
             });
         }
-
         const {
             carrier_code,
             name,
@@ -131,21 +124,18 @@ export const updateCarrierController = async (req, res, next) => {
                 message: "Valid HTTPS tracking URL template is required"
             });
         }
-
         const carrier = await updateCarrier(id, {
             carrier_code: carrier_code.trim(),
             name: name.trim(),
             tracking_url_template: tracking_url_template.trim(),
             is_active: is_active ?? true
         });
-
         if (!carrier) {
             return res.status(404).json({
                 success: false,
                 message: "Carrier not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             data: carrier
@@ -164,16 +154,13 @@ export const deleteCarrierController = async (req, res, next) => {
                 message: "Invalid carrier ID"
             });
         }
-
         const carrier = await deleteCarrier(id);
-
         if (!carrier) {
             return res.status(404).json({
                 success: false,
                 message: "Carrier not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             message: "Carrier deleted successfully",
