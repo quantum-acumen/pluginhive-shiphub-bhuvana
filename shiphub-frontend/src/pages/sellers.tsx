@@ -54,31 +54,38 @@ function Sellers() {
         isActive: true
     });
 
-    const loadSellers = useCallback(async () => {
+    const fetchSellers = useCallback(async () => {
+        if (!adminToken) {
+            throw new Error("Administrator authentication required.");
+        }
+
+        return await graphqlRequest<SellersResponse>(
+            `
+                query GetAllSellers {
+                    sellers {
+                        id
+                        sellerCode
+                        name
+                        contactEmail
+                        city
+                        pickupPincode
+                        isActive
+                    }
+                }
+            `,
+            {},
+            adminToken
+        );
+    }, [adminToken]);
+
+    const loadSellers = async () => {
         if (!adminToken) return;
 
         try {
             setLoading(true);
             setError("");
 
-            const data = await graphqlRequest<SellersResponse>(
-                `
-                    query GetAllSellers {
-                        sellers {
-                            id
-                            sellerCode
-                            name
-                            contactEmail
-                            city
-                            pickupPincode
-                            isActive
-                        }
-                    }
-                `,
-                {},
-                adminToken
-            );
-
+            const data = await fetchSellers();
             setSellers(data.sellers);
         } catch (err) {
             setError(
@@ -89,11 +96,43 @@ function Sellers() {
         } finally {
             setLoading(false);
         }
-    }, [adminToken]);
+    };
 
     useEffect(() => {
-        void loadSellers();
-    }, [loadSellers]);
+        if (!adminToken) return;
+
+        let isMounted = true;
+
+        const loadInitialSellers = async () => {
+            try {
+                const data = await fetchSellers();
+
+                if (isMounted) {
+                    setSellers(data.sellers);
+                    setError("");
+                }
+            } catch (err) {
+                if (isMounted) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Failed to load sellers."
+                    );
+                }
+            } finally {
+                if (isMounted) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        void loadInitialSellers();
+
+        return () => {
+            isMounted = false;
+        };
+    }, [adminToken, fetchSellers]);
+
 
     const startEditing = (seller: SellerProfile) => {
         setEditingId(seller.id);

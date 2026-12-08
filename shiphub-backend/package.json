@@ -8,7 +8,8 @@
     "start": "node server.js",
     "lint": "eslint .",
     "migrate:seller-password": "node migrations/add-seller-password.js",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand"
   },
   "keywords": [],
   "author": "",

@@ -25,7 +25,8 @@ The application provides order management, seller and carrier management, shippi
 17. [Database Verification](#17-database-verification)
 18. [Testing](#18-testing)
 19. [Frontend Production Build](#19-frontend-production-build)
-20. [Conclusion](#20-conclusion)
+20. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#day-22--ci-pipeline-and-migrationrollback-concepts)
+21. [Conclusion](#conclusion)
 
 ---
 
@@ -1404,7 +1405,7 @@ The frontend TypeScript compilation and Vite production build completed successf
 
 **Backend automated tests**
 
-The backend test suite was run locally and discovered 87 tests across 9 suites. The 47 infrastructure-independent tests passed, while 40 tests in 3 database-dependent suites could not complete because MongoDB or PostgreSQL/Docker services were unavailable in the local test environment.
+The latest complete backend test run passed all 117 tests across 11 suites, including MongoDB and PostgreSQL integration tests using dedicated test databases.
 
 Other security checks should be repeated when security-related code or configuration changes.
 
@@ -1709,27 +1710,47 @@ These initial setup commands need to be performed only when preparing the test d
 
 ### 18.3 Run the Backend Test Suite
 
+Run the complete backend test suite from the `shiphub-backend` directory:
+
 ```bash
+PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
 npm test -- --runInBand
 ```
 
 To check for open handles:
 
 ```bash
+PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
 npm test -- --runInBand --detectOpenHandles
 ```
 
-### 18.4 Automated Test Coverage
+Both commands were executed successfully. All 117 tests passed across 11 test suites.
 
-The automated tests cover:
+### 18.4 Test Types and Automated Test Coverage
 
-- Order creation and retrieval.
-- Order pagination and filtering.
-- Idempotency and duplicate request handling.
-- Seller API operations.
-- Carrier API operations.
-- Request validation and error handling.
-- MongoDB and PostgreSQL database integration.
+**Test Pyramid**
+
+- **Unit Testing:** Tests individual business logic and services independently using mocked dependencies.
+- **Integration Testing:** Tests how application components work together, including APIs, databases and external services.
+- **End-to-End Testing:** Tests complete business workflows from beginning to end. Covered separately in Day 20.
+
+**Automated Test Cases and Their Purpose**
+
+| Test File | Purpose |
+|---|---|
+| `orderService.test.js` | Order creation, validation, idempotency, updates and shipping-rate selection |
+| `shipmentService.test.js` | Label generation, shipment updates, status transitions and manifest validation |
+| `shipmentStateMachine.test.js` | Valid and invalid shipment status transitions |
+| `carrierRateService.test.js` | Rate retrieval, timeout, carrier failures and invalid responses |
+| `webhook.test.js` | Webhook processing, duplicate events and retry handling |
+| `order.test.js` | MongoDB order persistence, retrieval, validation and seller ownership |
+| `seller.test.js` | PostgreSQL seller database operations |
+| `carrier.test.js` | PostgreSQL carrier database operations |
+| `auth.test.js` | Login, password verification and JWT validation |
+| `graphqlOwnership.test.js` | Cross-seller GraphQL access restrictions |
+| `webhookAuth.test.js` | Webhook authentication and HTTP request handling |
+
+Tests cover successful operations, invalid input, missing records, duplicate requests, database operations, authentication failures and external service failures.
 
 ### 18.5 Additional Application Verification
 
@@ -1774,7 +1795,7 @@ The following results were confirmed during the project verification:
 
 | Verification | Result |
 |---|---|
-| Backend automated tests | 47 passed and 40 blocked in 3 database-dependent suites in the local 87-test run |
+| Backend automated tests | 117 passed across 11 suites; 0 failed |
 | Missing, invalid, and expired JWT checks | Passed |
 | Cross-seller GraphQL ownership tests | Passed |
 | Login rate limiting | Passed |
@@ -1783,6 +1804,74 @@ The following results were confirmed during the project verification:
 | Tracking and circuit breaker workflows | Tested |
 
 ---
+
+
+### 18.7 Day 20 – End-to-End Testing
+
+**Objective:** Verify that important ShipHub business workflows work correctly from beginning to end.
+
+#### Types of Testing
+
+- **Unit testing:** Tests an individual function or component independently.
+- **Integration testing:** Tests whether multiple modules or services work together correctly.
+- **End-to-end (E2E) testing:** Tests a complete business workflow across the application and its dependencies.
+
+#### Main ShipHub Workflow
+
+The main workflow tested is:
+
+**Order Creation → Shipping-Rate Retrieval → Carrier Selection → Label Generation → Shipment Tracking**
+
+The E2E test starts the backend and mock carrier service and uses the test databases. It verifies that data created at each stage is correctly used by the next stage.
+
+#### E2E Scenarios Covered
+
+- Create an order and verify its details.
+- Reject invalid order details.
+- Retrieve available shipping rates.
+- Handle cases where no carrier rates are available.
+- Handle carrier API unavailability.
+- Select an available shipping rate.
+- Handle shipping label generation failure.
+- Retry label generation successfully.
+- Create a manifest.
+- Process tracking events and reject duplicate event processing.
+- Verify automatic shipment tracking through delivery.
+- Verify the final shipment and order statuses.
+
+#### Test Isolation and Repeatability
+
+- Uses dedicated test databases.
+- Starts a separate backend and mock carrier for the E2E test.
+- Creates unique test records.
+- Removes only records created by the test during cleanup.
+- Does not depend on manually created records or modify the development database.
+
+#### Running the Tests
+
+Run regular backend tests:
+
+```bash
+PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test npm test -- --runInBand
+```
+
+Run the E2E shipping workflow test:
+
+```bash
+npm run test:e2e
+```
+
+#### Verified Day 20 Results
+
+| Test Type | Result |
+|---|---|
+| Regular backend tests | 117 passed across 11 suites |
+| E2E shipping workflow | 1 passed |
+| Complete workflow through delivery | Passed |
+| Failure scenarios | Passed |
+| Final order and shipment status verification | Passed |
+
+The E2E test uses the actual backend application and database operations with a separate mock carrier service rather than mocking the entire application.
 
 ## 19. Frontend Production Build
 
@@ -1822,10 +1911,120 @@ The frontend includes:
 - Shipment and manifest information.
 - Carrier tracking events.
 - Authentication and authorization error handling.
+## 21. Day 22 – CI Pipeline and Migration/Rollback Concepts
 
----
+### Objective
 
-## 20. Conclusion
+Configure an automated CI pipeline for ShipHub to validate code quality, builds, tests, and database migrations.
+
+### 21.1 Continuous Integration (CI) and Continuous Deployment (CD)
+
+- **Continuous Integration (CI):** Automatically checks code whenever changes are pushed or a pull request is created.
+- **Continuous Deployment (CD):** Automates releasing and deploying validated application changes.
+
+ShipHub currently implements a CI pipeline using GitHub Actions.
+
+### 21.2 GitHub Actions CI Pipeline
+
+Workflow file: `.github/workflows/ci.yml`
+
+The pipeline runs automatically on:
+- Push events.
+- Pull request events.
+
+The pipeline includes these stages:
+
+1. Checkout the repository.
+2. Set up Node.js 22.
+3. Install backend, frontend, and carrier mock dependencies.
+4. Initialize the PostgreSQL test database schema.
+5. Run backend and frontend lint checks.
+6. Build the frontend for production.
+7. Run carrier mock tests.
+8. Run backend unit and integration tests.
+9. Run end-to-end shipping workflow tests.
+10. Create an isolated migration test database.
+11. Execute and validate the database migration twice.
+
+If a required step fails, GitHub Actions marks the workflow as failed.
+
+### 21.3 Environment Variables and Secrets
+
+The CI pipeline uses environment variables for database connections and application configuration.
+
+Examples:
+- `MONGO_URI`
+- `PG_HOST`
+- `PG_PORT`
+- `PG_DATABASE`
+- `PG_USER`
+- `PG_PASSWORD`
+- `JWT_SECRET`
+- `CARRIER_WEBHOOK_SECRET`
+- `CARRIER_API_URL`
+
+The workflow uses test-only credentials. Real production credentials must not be committed to Git and should be stored securely using GitHub Secrets when needed.
+
+### 21.4 Database Migration
+
+A database migration changes the database schema when application requirements change.
+
+ShipHub includes the migration:
+
+`shiphub-backend/migrations/add-seller-password.js`
+
+It adds the `password_hash` column to the `sellers` table.
+
+The migration uses:
+
+`ADD COLUMN IF NOT EXISTS`
+
+This makes the migration idempotent, meaning it can be executed more than once without failing because the column already exists.
+
+Migration command:
+
+```bash
+npm run migrate:seller-password
+```
+
+The CI pipeline creates a separate migration test database, runs the migration twice, and verifies that the `password_hash` column exists with the expected data type.
+
+### 21.5 Forward Migration and Rollback Strategy
+
+- **Forward migration:** Applies a database schema change, such as adding a new column.
+- **Rollback:** Reverts an application deployment or database change when a problem occurs.
+
+For the seller password migration, the `password_hash` column is an additive and backward-compatible change.
+
+If a deployment fails after this migration:
+1. Roll back the application to the previous stable version.
+2. Keep the newly added database column.
+3. Investigate and fix the application issue.
+4. Deploy the corrected application version.
+
+The column should not be dropped automatically because it may contain password hashes.
+
+This approach avoids unnecessary data loss during deployment rollback.
+
+### 21.6 Verified Local Results
+
+| Verification | Result |
+|---|---|
+| Backend lint | Passed |
+| Frontend lint | Passed |
+| Frontend production build | Passed |
+| Carrier mock tests | 4 passed |
+| Backend unit and integration tests | 120 passed across 11 suites |
+| End-to-end shipping workflow | 1 passed |
+| Forward migration | Passed |
+| Migration executed twice | Passed |
+| Migration column verification | Passed |
+| Git whitespace check | Passed |
+
+The local checks passed. The hosted GitHub Actions execution remains to be verified.
+
+
+## 21. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 
@@ -1855,5 +2054,6 @@ The project covers:
 - Circuit breaker implementation and recovery.
 - Database persistence across backend restarts.
 - Security hardening and error handling.
+- The CI pipeline automates code validation and helps identify issues before application changes are merged or deployed. Migration validation and a backward-compatible rollback strategy help protect database changes during application updates.
 
 The application provides a foundation for managing orders, sellers, carriers, shipping fulfilment, authentication, and reliable shipment tracking workflows.

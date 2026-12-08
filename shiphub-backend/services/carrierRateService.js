@@ -2,9 +2,12 @@
 const CARRIER_API_URL =
     process.env.CARRIER_API_URL || "http://localhost:4000";
 
-const TIMEOUT_MS = Number(
-    process.env.CARRIER_API_TIMEOUT_MS || 2500
-);
+const configuredTimeout = Number(process.env.CARRIER_API_TIMEOUT_MS);
+
+const TIMEOUT_MS =
+    Number.isInteger(configuredTimeout) && configuredTimeout > 0
+        ? configuredTimeout
+        : 2500;
 
 export const getShippingRates = async (shipment) => {
     let response;

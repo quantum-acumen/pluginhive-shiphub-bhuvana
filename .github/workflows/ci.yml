@@ -1,0 +1,141 @@
+
+name: ShipHub CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shiphub_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shiphub_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MONGO_URI: mongodb://127.0.0.1:27017/shiphub_test
+      PG_HOST: 127.0.0.1
+      PG_PORT: 5433
+      PG_DATABASE: shiphub_test
+      PG_USER: postgres
+      PG_PASSWORD: postgres
+      NODE_ENV: test
+      JWT_SECRET: shiphub-ci-test-secret-at-least-32-characters
+      CARRIER_WEBHOOK_SECRET: shiphub-ci-webhook-secret
+      CARRIER_API_URL: http://127.0.0.1:4401
+      SHIPHUB_WEBHOOK_URL: http://127.0.0.1:3301/webhooks/carrier
+      VITE_API_URL: http://localhost:3000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shiphub-backend/package-lock.json
+            shiphub-frontend/package-lock.json
+            shiphub-carrier-mock/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: shiphub-backend
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: shiphub-frontend
+
+      - name: Install carrier mock dependencies
+        run: npm ci
+        working-directory: shiphub-carrier-mock
+
+      - name: Initialize test database schema
+        run: |
+          PGPASSWORD="$PG_PASSWORD" psql \
+            -h "$PG_HOST" -p "$PG_PORT" \
+            -U "$PG_USER" -d "$PG_DATABASE" \
+            -v ON_ERROR_STOP=1 \
+            -f shiphub-backend/database/schema.sql
+
+      - name: Backend lint
+        run: npm run lint
+        working-directory: shiphub-backend
+
+      - name: Frontend lint
+        run: npm run lint
+        working-directory: shiphub-frontend
+
+      - name: Frontend production build
+        run: npm run build
+        working-directory: shiphub-frontend
+
+      - name: Carrier mock tests
+        run: npm test
+        working-directory: shiphub-carrier-mock
+
+      - name: Backend unit and integration tests
+        run: npm test -- --runInBand
+        working-directory: shiphub-backend
+
+      - name: Run end-to-end tests
+        run: npm run test:e2e
+        working-directory: shiphub-backend
+
+      - name: Create isolated migration test database
+        run: |
+          PGPASSWORD="$PG_PASSWORD" createdb \
+            -h "$PG_HOST" -p "$PG_PORT" \
+            -U "$PG_USER" shiphub_migration_test
+
+          PGPASSWORD="$PG_PASSWORD" psql \
+            -h "$PG_HOST" -p "$PG_PORT" \
+            -U "$PG_USER" -d shiphub_migration_test \
+            -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE sellers (id BIGINT PRIMARY KEY);"
+
+      - name: Validate forward migration and idempotency
+        run: |
+          PG_DATABASE=shiphub_migration_test \
+            npm --prefix shiphub-backend run migrate:seller-password
+
+          PG_DATABASE=shiphub_migration_test \
+            npm --prefix shiphub-backend run migrate:seller-password
+
+          COLUMN_TYPE=$(PGPASSWORD="$PG_PASSWORD" psql \
+            -h "$PG_HOST" -p "$PG_PORT" \
+            -U "$PG_USER" -d shiphub_migration_test \
+            -tAc "SELECT data_type FROM information_schema.columns
+                  WHERE table_name = 'sellers'
+                  AND column_name = 'password_hash';")
+
+          if [ "$COLUMN_TYPE" != "text" ]; then
+            echo "Migration validation failed"
+            exit 1
+          fi
+
+          echo "Migration passed. Running it twice was successful."
