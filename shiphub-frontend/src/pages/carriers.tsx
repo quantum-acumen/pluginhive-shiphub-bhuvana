@@ -41,23 +41,27 @@ function Carriers() {
     const [editingId, setEditingId] = useState<string | null>(null);
     const [form, setForm] = useState<CarrierForm>(emptyForm);
 
-    const loadCarriers = useCallback(async () => {
+
+    const fetchCarriers = useCallback(async () => {
+        return await graphqlRequest<CarriersResponse>(`
+            query GetCarriers {
+                carriers {
+                    id
+                    carrierCode
+                    name
+                    trackingUrlTemplate
+                    isActive
+                }
+            }
+        `, {}, adminToken ?? "");
+    }, [adminToken]);
+
+    const loadCarriers = async () => {
         setLoading(true);
         setError("");
 
         try {
-            const data = await graphqlRequest<CarriersResponse>(`
-                query GetCarriers {
-                    carriers {
-                        id
-                        carrierCode
-                        name
-                        trackingUrlTemplate
-                        isActive
-                    }
-                }
-            `, {}, adminToken ?? "");
-
+            const data = await fetchCarriers();
             setCarriers(data.carriers);
         } catch (err) {
             setError(
@@ -66,11 +70,40 @@ function Carriers() {
         } finally {
             setLoading(false);
         }
-    }, [adminToken]);
+    };
 
     useEffect(() => {
-        void loadCarriers();
-    }, [loadCarriers]);
+        let isMounted = true;
+
+        const loadInitialCarriers = async () => {
+            try {
+                const data = await fetchCarriers();
+
+                if (isMounted) {
+                    setCarriers(data.carriers);
+                    setError("");
+                }
+            } catch (err) {
+                if (isMounted) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Unable to load carriers"
+                    );
+                }
+            } finally {
+                if (isMounted) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        void loadInitialCarriers();
+
+        return () => {
+            isMounted = false;
+        };
+    }, [fetchCarriers]);
 
     const startEditing = (carrier: Carrier) => {
         setEditingId(carrier.id);

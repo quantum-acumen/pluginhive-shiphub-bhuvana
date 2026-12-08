@@ -202,12 +202,8 @@ export const updateOrderController = async (req, res, next) => {
         const allowedFields = [
             "customer",
             "product",
-            "status",
-            "trackingNumber",
-            "carrier",
             "shippingAddress"
         ];
-
         const invalidFields = Object.keys(updates).filter(
             field => !allowedFields.includes(field)
         );

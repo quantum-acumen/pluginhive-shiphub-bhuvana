@@ -52,7 +52,7 @@ describe("ShipHub Order API Tests", () => {
 
     beforeAll(async () => {
         await mongoose.connect(
-            "mongodb://mongodb:27017/shiphub_test"
+            "mongodb://127.0.0.1:27017/shiphub_test"
         );
     });
 
@@ -535,5 +535,27 @@ describe("ShipHub Order API Tests", () => {
         const order = await Order.findOne({ id: "ORD-2004" });
         expect(order.customer).toBe("Seller Two Customer");
     });
+    test.each([
+        ["status", "DELIVERED"],
+        ["trackingNumber", "TRACK123"],
+        ["carrier", "DHL"]
+    ])(
+        "Should reject direct updates to %s",
+        async (field, value) => {
+            const req = {
+                params: { id: "ORD-2005" },
+                body: { [field]: value },
+                seller: { id: 1 }
+            };
 
+            const res = mockResponse();
+
+            await updateOrderController(req, res, jest.fn());
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json.mock.calls[0][0].success).toBe(false);
+            expect(res.json.mock.calls[0][0].message)
+                .toBe(`Invalid fields: ${field}`);
+        }
+    );
 });

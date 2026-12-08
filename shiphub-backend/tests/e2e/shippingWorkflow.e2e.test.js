@@ -1,0 +1,792 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import {
+    beforeAll,
+    afterAll,
+    test,
+    expect
+} from "@jest/globals";
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const backendRoot = path.resolve(currentDir, "../..");
+const carrierRoot = path.resolve(backendRoot, "../shiphub-carrier-mock");
+
+dotenv.config({ path: path.join(backendRoot, ".env") });
+
+// Always use test databases.
+const E2E_PG_USER =
+    process.env.CI === "true" ? "postgres" : "shiphub";
+
+process.env.MONGO_URI = "mongodb://127.0.0.1:27017/shiphub_test";
+process.env.PG_HOST = "127.0.0.1";
+process.env.PG_PORT = "5433";
+process.env.PG_DATABASE = "shiphub_test";
+process.env.PG_USER = E2E_PG_USER;
+process.env.PORT = "3301";
+process.env.CARRIER_API_URL = "http://127.0.0.1:4401";
+process.env.JWT_SECRET =
+    "shiphub-e2e-test-jwt-secret-2026-more-than-32-characters";
+process.env.CARRIER_WEBHOOK_SECRET =
+    "shiphub-e2e-test-webhook-secret";
+process.env.SHIPHUB_WEBHOOK_URL =
+    "http://127.0.0.1:3301/webhooks/carrier";
+
+const BACKEND_URL = "http://127.0.0.1:3301";
+const CARRIER_URL = "http://127.0.0.1:4401";
+
+const { default: postgresPool } =
+    await import("../../config/postgres.js");
+
+let backendProcess;
+let carrierProcess;
+
+let backendLogs = "";
+let carrierLogs = "";
+
+let sellerIds = [];
+let testCarrierId;
+
+let mainSeller;
+let noRatesSeller;
+let mainOrderId;
+
+const pause = (ms) =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+function startProcess(command, args, cwd, env, serviceName) {
+    const child = spawn(command, args, {
+        cwd,
+        env,
+        stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    child.stdout.on("data", data => {
+        const output = data.toString();
+
+        if (serviceName === "backend") {
+            backendLogs += output;
+        } else {
+            carrierLogs += output;
+        }
+    });
+
+    child.stderr.on("data", data => {
+        const output = data.toString();
+
+        if (serviceName === "backend") {
+            backendLogs += output;
+        } else {
+            carrierLogs += output;
+        }
+    });
+
+    return child;
+}
+
+async function stopProcess(child) {
+    if (!child || child.exitCode !== null) {
+        return;
+    }
+
+    await new Promise(resolve => {
+        const forceKill = setTimeout(() => {
+            if (child.exitCode === null) {
+                child.kill("SIGKILL");
+            }
+
+            resolve();
+        }, 3000);
+
+        forceKill.unref();
+
+        child.once("exit", () => {
+            clearTimeout(forceKill);
+            resolve();
+        });
+
+        child.kill("SIGTERM");
+    });
+}
+
+function startCarrier(fail = false) {
+    carrierLogs = "";
+
+    carrierProcess = startProcess(
+        process.execPath,
+        ["server.js"],
+        carrierRoot,
+        {
+            ...process.env,
+            PORT: "4401",
+            MOCK_CARRIER_FAIL: String(fail),
+            MOCK_CARRIER_DELAY_MS: "0",
+            MOCK_WEBHOOK_RETRY_DELAYS_MS: "0,0,0,0"
+        },
+        "carrier"
+    );
+
+    return carrierProcess;
+}
+
+async function waitForReady(url, child, logsGetter) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+        if (child?.exitCode !== null) {
+            throw new Error(
+                `Service exited before becoming ready.\n${logsGetter()}`
+            );
+        }
+
+        try {
+            const response = await fetch(url);
+
+            if (response.ok) {
+                return;
+            }
+        } catch {
+            // The service may still be starting.
+        }
+
+        await pause(500);
+    }
+
+    throw new Error(
+        `Service did not become ready: ${url}\n${logsGetter()}`
+    );
+}
+
+async function restartCarrier(fail = false) {
+    await stopProcess(carrierProcess);
+
+    startCarrier(fail);
+
+    await waitForReady(
+        `${CARRIER_URL}/health`,
+        carrierProcess,
+        () => carrierLogs
+    );
+}
+
+async function graphql(token, query, variables = {}) {
+    const response = await fetch(`${BACKEND_URL}/graphql`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ query, variables })
+    });
+
+    return {
+        status: response.status,
+        ...(await response.json())
+    };
+}
+
+async function registerAndLogin(label) {
+    const unique = randomUUID().replaceAll("-", "").slice(0, 12);
+
+    const email = `e2e-${unique}@example.test`;
+
+    const registration = await fetch(`${BACKEND_URL}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            seller_code: `E2E-${unique}`,
+            name: `E2E ${label}`,
+            contact_email: email,
+            password: "E2E-Strong-Password-2026!",
+            city: "Bengaluru",
+            pickup_pincode: "560001"
+        })
+    });
+
+    const registrationBody = await registration.json();
+
+    if (!registration.ok) {
+        throw new Error(
+            `Seller registration failed: ${JSON.stringify(registrationBody)}`
+        );
+    }
+
+    const sellerResult = await postgresPool.query(
+        "SELECT id FROM sellers WHERE contact_email = $1",
+        [email]
+    );
+
+    const sellerId = Number(sellerResult.rows[0].id);
+    sellerIds.push(sellerId);
+
+    const login = await fetch(`${BACKEND_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            contact_email: email,
+            password: "E2E-Strong-Password-2026!"
+        })
+    });
+
+    const loginBody = await login.json();
+
+    if (!login.ok || !loginBody.data?.token) {
+        throw new Error(
+            `Seller login failed: ${JSON.stringify(loginBody)}`
+        );
+    }
+
+    return {
+        id: sellerId,
+        token: loginBody.data.token
+    };
+}
+
+async function createOrder(token, idempotencyKey, postalCode = "600001") {
+    return graphql(
+        token,
+        `
+        mutation CreateOrder(
+            $customer: String!
+            $product: String!
+            $idempotencyKey: String!
+            $shippingAddress: ShippingAddressInput!
+            $packageDetails: PackageDetailsInput!
+        ) {
+            createOrder(
+                customer: $customer
+                product: $product
+                idempotencyKey: $idempotencyKey
+                shippingAddress: $shippingAddress
+                packageDetails: $packageDetails
+            ) {
+                id
+                customer
+                product
+                status
+            }
+        }
+        `,
+        {
+            customer: "E2E Customer",
+            product: "E2E Shipping Product",
+            idempotencyKey,
+            shippingAddress: {
+                street: "10 Test Street",
+                city: "Chennai",
+                state: "Tamil Nadu",
+                postalCode,
+                country: "India"
+            },
+            packageDetails: {
+                weightKg: 1,
+                lengthCm: 20,
+                widthCm: 15,
+                heightCm: 10
+            }
+        }
+    );
+}
+
+async function getShipment(token, orderId) {
+    return graphql(
+        token,
+        `
+        query GetShipment($orderId: ID!) {
+            shipment(orderId: $orderId) {
+                id
+                orderId
+                trackingNumber
+                status
+                manifestId
+            }
+        }
+        `,
+        { orderId }
+    );
+}
+
+beforeAll(async () => {
+    if (process.env.PG_DATABASE !== "shiphub_test") {
+        throw new Error("E2E tests must use the shiphub_test PostgreSQL database");
+    }
+
+    if (!process.env.MONGO_URI.includes("shiphub_test")) {
+        throw new Error("E2E tests must use the shiphub_test MongoDB database");
+    }
+
+    startCarrier(false);
+
+    await waitForReady(
+        `${CARRIER_URL}/health`,
+        carrierProcess,
+        () => carrierLogs
+    );
+
+    backendProcess = startProcess(
+        process.execPath,
+        ["server.js"],
+        backendRoot,
+        {
+            ...process.env,
+            PORT: "3301",
+            MONGO_URI: "mongodb://127.0.0.1:27017/shiphub_test",
+            PG_HOST: "127.0.0.1",
+            PG_PORT: "5433",
+            PG_DATABASE: "shiphub_test",
+            PG_USER: E2E_PG_USER,
+            CARRIER_API_URL: CARRIER_URL,
+            CARRIER_API_TIMEOUT_MS: "2500"
+        },
+        "backend"
+    );
+
+    // Apollo's GraphQL endpoint is used as the backend readiness check.
+    let ready = false;
+
+    for (let attempt = 0; attempt < 60; attempt++) {
+        if (backendProcess.exitCode !== null) {
+            throw new Error(`Backend startup failed:\n${backendLogs}`);
+        }
+
+        try {
+            const response = await fetch(`${BACKEND_URL}/graphql`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ query: "{ __typename }" })
+            });
+
+            if (response.ok) {
+                ready = true;
+                break;
+            }
+        } catch {
+            // Wait for the backend to finish starting.
+        }
+
+        await pause(500);
+    }
+
+    if (!ready) {
+        throw new Error(`Backend did not become ready:\n${backendLogs}`);
+    }
+
+    mainSeller = await registerAndLogin("Main Seller");
+    noRatesSeller = await registerAndLogin("No Rates Seller");
+
+    // Give the second seller a carrier that the mock carrier does not offer.
+    const carrierCode = `E2E_${randomUUID().slice(0, 8)}`;
+
+    const carrierResult = await postgresPool.query(
+        `
+        INSERT INTO carriers
+            (carrier_code, name, tracking_url_template, is_active)
+        VALUES ($1, $2, $3, TRUE)
+        RETURNING id
+        `,
+        [
+            carrierCode,
+            "E2E Unsupported Carrier",
+            "https://example.test/track/{trackingNumber}"
+        ]
+    );
+
+    testCarrierId = carrierResult.rows[0].id;
+
+    await postgresPool.query(
+        `
+        INSERT INTO seller_carriers
+            (seller_id, carrier_id, account_reference, is_enabled, account_number)
+        VALUES ($1, $2, $3, TRUE, $4)
+        `,
+        [
+            noRatesSeller.id,
+            testCarrierId,
+            `E2E-REF-${randomUUID()}`,
+            `E2E-ACC-${randomUUID()}`
+        ]
+    );
+});
+
+afterAll(async () => {
+    await stopProcess(carrierProcess);
+    await stopProcess(backendProcess);
+
+    try {
+        // Remove only MongoDB records belonging to the test sellers.
+        const mongoose = (await import("mongoose")).default;
+
+        await mongoose.connect(
+            "mongodb://127.0.0.1:27017/shiphub_test"
+        );
+
+        const db = mongoose.connection.db;
+
+        if (sellerIds.length > 0) {
+            const orders = await db.collection("orders")
+                .find({ sellerId: { $in: sellerIds } })
+                .toArray();
+
+            const orderIds = orders.map(order => order.id);
+
+            const shipments = orderIds.length
+                ? await db.collection("shipments")
+                    .find({ orderId: { $in: orderIds } })
+                    .toArray()
+                : [];
+
+            const shipmentIds = shipments.map(
+                shipment => shipment._id.toString()
+            );
+
+            const shipmentObjectIds = shipments.map(
+                shipment => shipment._id
+            );
+
+            if (shipmentIds.length > 0) {
+                await db.collection("trackingevents").deleteMany({
+                    shipmentId: {
+                        $in: [...shipmentIds, ...shipmentObjectIds]
+                    }
+                });
+
+                await db.collection("manifests").deleteMany({
+                    shipmentIds: {
+                        $in: [...shipmentIds, ...shipmentObjectIds]
+                    }
+                });
+
+                await db.collection("shipments").deleteMany({
+                    _id: { $in: shipmentObjectIds }
+                });
+            }
+
+            if (orders.length > 0) {
+                await db.collection("orders").deleteMany({
+                    _id: { $in: orders.map(order => order._id) }
+                });
+            }
+        }
+
+        await mongoose.disconnect();
+
+        if (sellerIds.length > 0) {
+            await postgresPool.query(
+                "DELETE FROM seller_carriers WHERE seller_id = ANY($1::int[])",
+                [sellerIds]
+            );
+
+            if (testCarrierId) {
+                await postgresPool.query(
+                    "DELETE FROM carriers WHERE id = $1",
+                    [testCarrierId]
+                );
+            }
+
+            await postgresPool.query(
+                "DELETE FROM sellers WHERE id = ANY($1::int[])",
+                [sellerIds]
+            );
+        }
+    } finally {
+        await postgresPool.end();
+    }
+});
+
+test("completes the shipping workflow and verifies failure cases", async () => {
+    // 1. Invalid order must be rejected.
+    const invalidOrder = await createOrder(
+        mainSeller.token,
+        `e2e-invalid-${randomUUID()}`,
+        "INVALID"
+    );
+
+    expect(invalidOrder.errors).toBeDefined();
+
+    // 2. Create a valid order.
+    const orderResult = await createOrder(
+        mainSeller.token,
+        `e2e-order-${randomUUID()}`
+    );
+
+    expect(orderResult.errors).toBeUndefined();
+
+    mainOrderId = orderResult.data.createOrder.id;
+
+    expect(orderResult.data.createOrder.status).toBe("PENDING");
+
+    // 3. Verify that the second seller has no available rates.
+    const noRatesOrder = await createOrder(
+        noRatesSeller.token,
+        `e2e-no-rates-${randomUUID()}`
+    );
+
+    expect(noRatesOrder.errors).toBeUndefined();
+
+    const noRatesResult = await graphql(
+        noRatesSeller.token,
+        `
+        query GetRates($orderId: ID!) {
+            shippingRates(orderId: $orderId) {
+                carrierCode
+                serviceType
+                price
+            }
+        }
+        `,
+        { orderId: noRatesOrder.data.createOrder.id }
+    );
+
+    expect(noRatesResult.errors).toBeUndefined();
+    expect(noRatesResult.data.shippingRates).toHaveLength(0);
+
+    // 4. Retrieve shipping rates for the main order.
+    const ratesResult = await graphql(
+        mainSeller.token,
+        `
+        query GetRates($orderId: ID!) {
+            shippingRates(orderId: $orderId) {
+                carrierCode
+                carrierName
+                serviceType
+                price
+                currency
+                estimatedDeliveryDays
+            }
+        }
+        `,
+        { orderId: mainOrderId }
+    );
+
+    expect(ratesResult.errors).toBeUndefined();
+    expect(ratesResult.data.shippingRates.length).toBeGreaterThan(0);
+
+    const selectedRate = ratesResult.data.shippingRates[0];
+
+    // 5. Verify carrier API unavailable handling.
+    await stopProcess(carrierProcess);
+
+    const unavailableRates = await graphql(
+        mainSeller.token,
+        `
+        query GetRates($orderId: ID!) {
+            shippingRates(orderId: $orderId) {
+                carrierCode
+            }
+        }
+        `,
+        { orderId: mainOrderId }
+    );
+
+    expect(unavailableRates.errors).toBeDefined();
+
+    await restartCarrier(false);
+
+    // 6. Select a real rate returned by the carrier.
+    const selectionResult = await graphql(
+        mainSeller.token,
+        `
+        mutation SelectRate(
+            $orderId: ID!
+            $carrierCode: String!
+            $serviceType: String!
+        ) {
+            selectShippingRate(
+                orderId: $orderId
+                carrierCode: $carrierCode
+                serviceType: $serviceType
+            ) {
+                id
+                selectedShippingRate {
+                    carrierCode
+                    serviceType
+                    price
+                }
+            }
+        }
+        `,
+        {
+            orderId: mainOrderId,
+            carrierCode: selectedRate.carrierCode,
+            serviceType: selectedRate.serviceType
+        }
+    );
+
+    expect(selectionResult.errors).toBeUndefined();
+    expect(
+        selectionResult.data.selectShippingRate.selectedShippingRate.carrierCode
+    ).toBe(selectedRate.carrierCode);
+
+    // 7. Simulate carrier label-generation failure.
+    await restartCarrier(true);
+
+    const failedLabel = await graphql(
+        mainSeller.token,
+        `
+        mutation GenerateLabel($orderId: ID!) {
+            generateShippingLabel(orderId: $orderId) {
+                id
+                status
+                trackingNumber
+            }
+        }
+        `,
+        { orderId: mainOrderId }
+    );
+
+    expect(failedLabel.errors).toBeDefined();
+
+    const failedShipment = await getShipment(
+        mainSeller.token,
+        mainOrderId
+    );
+
+    expect(failedShipment.errors).toBeUndefined();
+    expect(failedShipment.data.shipment.status).toBe("LABEL_FAILED");
+
+    // 8. Restore the carrier and retry label generation.
+    await restartCarrier(false);
+
+    const labelResult = await graphql(
+        mainSeller.token,
+        `
+        mutation GenerateLabel($orderId: ID!) {
+            generateShippingLabel(orderId: $orderId) {
+                id
+                orderId
+                carrierCode
+                trackingNumber
+                labelReference
+                status
+            }
+        }
+        `,
+        { orderId: mainOrderId }
+    );
+
+    expect(labelResult.errors).toBeUndefined();
+
+    const shipment = labelResult.data.generateShippingLabel;
+
+    expect(shipment.status).toBe("LABEL_CREATED");
+    expect(shipment.trackingNumber).toBeTruthy();
+    expect(shipment.labelReference).toBeTruthy();
+
+    // 9. Create the manifest. Tracking events start after this step.
+    const manifestResult = await graphql(
+        mainSeller.token,
+        `
+        mutation CreateManifest($shipmentIds: [ID!]!) {
+            createManifest(shipmentIds: $shipmentIds) {
+                id
+                manifestReference
+                carrierCode
+                shipmentIds
+                shipmentCount
+            }
+        }
+        `,
+        { shipmentIds: [shipment.id] }
+    );
+
+    expect(manifestResult.errors).toBeUndefined();
+    expect(manifestResult.data.createManifest.shipmentCount).toBe(1);
+
+    // 10. Send the same valid tracking event twice.
+    const eventId = `E2E-DUP-${randomUUID()}`;
+
+    const trackingEvent = {
+        eventId,
+        shipmentId: shipment.id,
+        trackingNumber: shipment.trackingNumber,
+        carrierCode: shipment.carrierCode,
+        eventType: "PICKED_UP",
+        timestamp: new Date().toISOString()
+    };
+
+    const sendWebhook = () =>
+        fetch(`${BACKEND_URL}/webhooks/carrier`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-webhook-secret": process.env.CARRIER_WEBHOOK_SECRET
+            },
+            body: JSON.stringify(trackingEvent)
+        });
+
+    const firstEvent = await sendWebhook();
+    const duplicateEvent = await sendWebhook();
+
+    expect(firstEvent.status).toBe(200);
+    expect(duplicateEvent.status).toBe(200);
+
+    // 11. Wait for the mock carrier's automatic tracking events.
+    // The mock sends PICKED_UP, IN_TRANSIT, and DELIVERED.
+    let finalShipment;
+
+    const deadline = Date.now() + 45000;
+
+    while (Date.now() < deadline) {
+        const current = await getShipment(
+            mainSeller.token,
+            mainOrderId
+        );
+
+        if (current.data?.shipment?.status === "DELIVERED") {
+            finalShipment = current.data.shipment;
+            break;
+        }
+
+        await pause(500);
+    }
+
+    expect(finalShipment).toBeDefined();
+    expect(finalShipment.status).toBe("DELIVERED");
+
+    // 12. Verify the final order status.
+    const finalOrder = await graphql(
+        mainSeller.token,
+        `
+        query GetOrder($id: ID!) {
+            order(id: $id) {
+                id
+                status
+                trackingNumber
+                carrier
+            }
+        }
+        `,
+        { id: mainOrderId }
+    );
+
+    expect(finalOrder.errors).toBeUndefined();
+    expect(finalOrder.data.order.status).toBe("DELIVERED");
+    expect(finalOrder.data.order.trackingNumber).toBe(
+        shipment.trackingNumber
+    );
+
+    // 13. Verify tracking events were persisted and processed.
+    const trackingResult = await graphql(
+        mainSeller.token,
+        `
+        query GetTrackingEvents($shipmentId: ID!) {
+            trackingEvents(shipmentId: $shipmentId) {
+                eventId
+                eventType
+                processingStatus
+            }
+        }
+        `,
+        { shipmentId: shipment.id }
+    );
+
+    expect(trackingResult.errors).toBeUndefined();
+
+    const processedTypes = trackingResult.data.trackingEvents
+        .filter(event => event.processingStatus === "PROCESSED")
+        .map(event => event.eventType);
+
+    expect(processedTypes).toContain("PICKED_UP");
+    expect(processedTypes).toContain("IN_TRANSIT");
+    expect(processedTypes).toContain("DELIVERED");
+});
