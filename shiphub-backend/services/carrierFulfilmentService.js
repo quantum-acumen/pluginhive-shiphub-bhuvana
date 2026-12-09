@@ -1,16 +1,10 @@
-
 const CARRIER_API_URL =
     process.env.CARRIER_API_URL || "http://localhost:4000";
-
 const TIMEOUT_MS = Number(
     process.env.CARRIER_API_TIMEOUT_MS || 2500
 );
-
-// Common function to communicate with the mock carrier API
-
 const callCarrierAPI = async (endpoint, payload) => {
     let response;
-
     try {
         response = await fetch(
             `${CARRIER_API_URL}${endpoint}`,
@@ -41,7 +35,6 @@ const callCarrierAPI = async (endpoint, payload) => {
     }
 
     let result;
-
     try {
         result = await response.json();
     } catch {
@@ -52,12 +45,10 @@ const callCarrierAPI = async (endpoint, payload) => {
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
-
     if (!response.ok) {
         const error = new Error(
             result.message || "Carrier request failed"
         );
-
         error.code =
             response.status === 503
                 ? "CARRIER_UNAVAILABLE"
@@ -65,22 +56,15 @@ const callCarrierAPI = async (endpoint, payload) => {
 
         throw error;
     }
-
     if (result.success !== true) {
         const error = new Error(
             result.message || "Carrier operation failed"
         );
-
         error.code = "CARRIER_REQUEST_FAILED";
         throw error;
     }
-
     return result;
 };
-
-
-// Generate a shipping label
-
 export const generateCarrierLabel = async (shipment) => {
     const result = await callCarrierAPI(
         "/api/labels",
@@ -92,7 +76,6 @@ export const generateCarrierLabel = async (shipment) => {
             serviceType: shipment.serviceType
         }
     );
-
     if (
         !result.label ||
         !result.label.trackingNumber ||
@@ -102,17 +85,12 @@ export const generateCarrierLabel = async (shipment) => {
         const error = new Error(
             "Carrier returned incomplete shipping label information"
         );
-
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
 
     return result.label;
 };
-
-
-// Create a shipment manifest
-
 export const createCarrierManifest = async (manifest) => {
     const result = await callCarrierAPI(
         "/api/manifests",
@@ -122,7 +100,6 @@ export const createCarrierManifest = async (manifest) => {
             trackingNumbers: manifest.trackingNumbers
         }
     );
-
     if (
         !result.manifest ||
         !result.manifest.manifestReference

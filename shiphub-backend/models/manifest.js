@@ -1,23 +1,18 @@
-
 import mongoose from "mongoose";
-
 const manifestSchema = new mongoose.Schema({
     manifestReference: {
         type: String,
         required: true,
         unique: true
     },
-
     carrierCode: {
         type: String,
         required: true
     },
-
     carrierName: {
         type: String,
         required: true
     },
-
     shipmentIds: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: "Shipment"

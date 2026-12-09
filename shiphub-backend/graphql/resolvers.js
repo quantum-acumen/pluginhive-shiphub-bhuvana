@@ -200,8 +200,7 @@ const loadRatesForOrder = async (order) => {
 
     const allowedCarrierCodes =
         await getAvailableCarrierCodesForSeller(Number(order.sellerId));
-
-    try {
+        try {
         return await getShippingRates({
             pickup: {
                 city: seller.city,
@@ -221,12 +220,16 @@ const loadRatesForOrder = async (order) => {
         });
     } catch (error) {
         const code =
+            error.code === "CARRIER_ALL_UNAVAILABLE" ||
             error.code === "CARRIER_TIMEOUT"
                 ? "SERVICE_UNAVAILABLE"
                 : "CARRIER_ERROR";
 
         throw new GraphQLError(error.message, {
-            extensions: { code }
+            extensions: {
+                code,
+                unavailableCarriers: error.unavailableCarriers || []
+            }
         });
     }
 };
@@ -366,7 +369,6 @@ export const resolvers = {
             return await loadRatesForOrder(order);
         },
 
-        // FIX: shipment is queried using orderId, not an order object.
         shipment: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
 
@@ -661,14 +663,14 @@ export const resolvers = {
                 );
             }
 
-            const rates = await loadRatesForOrder(order);
+           const ratesResult = await loadRatesForOrder(order);
+            const rates = ratesResult.rates;
 
             const selectedRate = rates.find(
                 (rate) =>
                     rate.carrierCode === carrierCode &&
                     rate.serviceType === serviceType
             );
-
             if (!selectedRate) {
                 throw new GraphQLError(
                     "This carrier service is unavailable. Please compare rates again.",

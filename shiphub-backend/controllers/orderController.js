@@ -20,7 +20,6 @@ export const createOrderController = async (req, res, next) => {
             });
         }
         const idempotencyKey = req.get("Idempotency-Key");
-
         if (!idempotencyKey || !idempotencyKey.trim()) {
             return res.status(400).json({
                 success: false,
@@ -45,7 +44,6 @@ export const createOrderController = async (req, res, next) => {
                 message: "Idempotency key already used with different request data"
             });
         }
-
         if (result.duplicate) {
             return res.status(200).json({
                 success: true,
@@ -53,7 +51,6 @@ export const createOrderController = async (req, res, next) => {
                 data: result.order
             });
         }
-
         return res.status(201).json({
             success: true,
             message: "Order created successfully",
@@ -67,18 +64,14 @@ export const createOrderController = async (req, res, next) => {
 export const getAllOrdersController = async (req, res, next) => {
     try {
         const { status } = req.query;
-
         const DEFAULT_PAGE_SIZE = 10;
         const MAX_PAGE_SIZE = 50;
-
         const page = req.query.page === undefined
             ? 1
             : Number(req.query.page);
-
         const limit = req.query.limit === undefined
             ? DEFAULT_PAGE_SIZE
             : Number(req.query.limit);
-
         if (
             !Number.isInteger(page) ||
             !Number.isInteger(limit) ||
@@ -90,14 +83,12 @@ export const getAllOrdersController = async (req, res, next) => {
                 message: "Page and limit must be positive integers"
             });
         }
-
         if (limit > MAX_PAGE_SIZE) {
             return res.status(400).json({
                 success: false,
                 message: `Page size cannot exceed ${MAX_PAGE_SIZE}`
             });
         }
-
         const validStatuses = [
             "PENDING",
             "PROCESSING",
@@ -105,9 +96,7 @@ export const getAllOrdersController = async (req, res, next) => {
             "DELIVERED",
             "CANCELLED"
         ];
-
         let requestedStatus;
-
         if (status !== undefined) {
             if (typeof status !== "string" || !status.trim()) {
                 return res.status(400).json({
@@ -115,9 +104,7 @@ export const getAllOrdersController = async (req, res, next) => {
                     message: "Invalid status value"
                 });
             }
-
             requestedStatus = status.trim().toUpperCase();
-
             if (!validStatuses.includes(requestedStatus)) {
                 return res.status(400).json({
                     success: false,
@@ -126,14 +113,12 @@ export const getAllOrdersController = async (req, res, next) => {
                 });
             }
         }
-
         const result = await getAllOrders(
             requestedStatus,
             page,
             limit,
             req.seller.id
         );
-
         return res.status(200).json({
             success: true,
             pagination: {
@@ -144,61 +129,50 @@ export const getAllOrdersController = async (req, res, next) => {
             },
             data: result.data
         });
-
     } catch (error) {
         next(error);
     }
 };
-
 export const getOrderByIdController = async (req, res, next) => {
     try {
         const { id } = req.params;
-
         if (!/^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order ID "
             });
         }
-
         const order = await getOrderById(id, req.seller.id);
-
         if (!order) {
             return res.status(404).json({
                 success: false,
                 message: `Order not found`
             });
         }
-
         return res.status(200).json({
             success: true,
             data: order
         });
-
     } catch (error) {
         next(error);
     }
 };
-
 export const updateOrderController = async (req, res, next) => {
     try {
         const { id } = req.params;
         const updates = req.body || {};
-
         if (!/^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order ID"
             });
         }
-
         if (!Object.keys(updates).length) {
             return res.status(400).json({
                 success: false,
                 message: "Provide at least one field to update"
             });
         }
-
         const allowedFields = [
             "customer",
             "product",
@@ -207,14 +181,12 @@ export const updateOrderController = async (req, res, next) => {
         const invalidFields = Object.keys(updates).filter(
             field => !allowedFields.includes(field)
         );
-
         if (invalidFields.length) {
             return res.status(400).json({
                 success: false,
                 message: `Invalid fields: ${invalidFields.join(", ")}`
             });
         }
-
         if (
             updates.customer !== undefined &&
             (typeof updates.customer !== "string" || !updates.customer.trim())
@@ -224,7 +196,6 @@ export const updateOrderController = async (req, res, next) => {
                 message: "Customer must be a non-empty string"
             });
         }
-
         if (
             updates.product !== undefined &&
             (typeof updates.product !== "string" || !updates.product.trim())
@@ -234,26 +205,22 @@ export const updateOrderController = async (req, res, next) => {
                 message: "Product must be a non-empty string"
             });
         }
-
         const updatedOrder = await updateOrder(
             id,
             updates,
             req.seller.id
         );
-
         if (!updatedOrder) {
             return res.status(404).json({
                 success: false,
                 message: "Order not found"
             });
         }
-
         return res.status(200).json({
             success: true,
             message: "Order updated successfully",
             data: updatedOrder
         });
-
     } catch (error) {
         next(error);
     }

@@ -1,9 +1,11 @@
+
 import mongoose from "mongoose";
-import Shipment from "../models/shipment.js";
+import { randomUUID } from "node:crypto";
+
 import TrackingEvent from "../models/trackingEvent.js";
+
 import {
-    isValidShipmentTransition,
-    updateShipmentStatus
+    applyCarrierTrackingEvent
 } from "./shipmentService.js";
 
 const allowedEventTypes = [
@@ -12,7 +14,10 @@ const allowedEventTypes = [
     "DELIVERED"
 ];
 
-const validateEvent = (event) => {
+// Longer than the worker's 60-second SQS visibility timeout.
+const PROCESSING_LEASE_MS = 70 * 1000;
+
+export const validateCarrierTrackingEvent = (event) => {
     if (!event || typeof event !== "object" || Array.isArray(event)) {
         return "Request body must be a JSON object";
     }
@@ -50,20 +55,90 @@ const validateEvent = (event) => {
     return null;
 };
 
-const updateEvent = async (event, values) => {
-    Object.assign(event, values);
-    await event.save();
+// Only the worker holding the current claim token
+// can update the processing result.
+const markEvent = async (eventId, claimToken, values) => {
+    const result = await TrackingEvent.updateOne(
+        {
+            eventId,
+            claimToken,
+            processingStatus: "PROCESSING"
+        },
+        {
+            $set: {
+                ...values,
+                leaseExpiresAt: null
+            },
+            $unset: {
+                claimToken: ""
+            }
+        }
+    );
+
+    if (
+        result.matchedCount === 0 ||
+        (
+            result.matchedCount == null &&
+            result.modifiedCount === 0
+        )
+    ) {
+        throw new Error(
+            "Processing lease lost: worker no longer owns this event"
+        );
+    }
+
+    return true;
+};
+
+// Atomically claim an event.
+const claimEvent = async (eventId) => {
+    const now = new Date();
+    const claimToken = randomUUID();
+
+    const event = await TrackingEvent.findOneAndUpdate(
+        {
+            eventId,
+            $or: [
+                { processingStatus: "RECEIVED" },
+                { processingStatus: "RETRYABLE" },
+                {
+                    processingStatus: "PROCESSING",
+                    leaseExpiresAt: { $lte: now }
+                }
+            ]
+        },
+        {
+            $set: {
+                processingStatus: "PROCESSING",
+                claimToken,
+                leaseExpiresAt: new Date(
+                    now.getTime() + PROCESSING_LEASE_MS
+                ),
+                failureType: null,
+                lastError: null
+            },
+            $inc: {
+                attempts: 1
+            }
+        },
+        {
+            new: true
+        }
+    );
+
+    return event;
 };
 
 export const processCarrierTrackingEvent = async (payload) => {
-    const validationError = validateEvent(payload);
+    const validationError = validateCarrierTrackingEvent(payload);
 
     if (validationError) {
         return {
             httpStatus: 400,
             body: {
                 success: false,
-                message: validationError
+                message: validationError,
+                failureType: "PERMANENT"
             }
         };
     }
@@ -77,117 +152,99 @@ export const processCarrierTrackingEvent = async (payload) => {
         eventTimestamp: new Date(payload.timestamp)
     };
 
-    let event;
-
+    // Create the durable event record.
+    // The unique index prevents duplicate records.
     try {
-        event = await TrackingEvent.create(eventData);
+        await TrackingEvent.create(eventData);
     } catch (error) {
         if (error.code !== 11000) {
             throw error;
         }
+    }
 
-        event = await TrackingEvent.findOne({
+    // Only one worker can acquire the active claim.
+    const event = await claimEvent(eventData.eventId);
+
+    if (!event) {
+        const existingEvent = await TrackingEvent.findOne({
             eventId: eventData.eventId
         });
 
-        if (!event) {
-            throw error;
+        if (!existingEvent) {
+            throw new Error(
+                "Tracking event record could not be found"
+            );
         }
 
         if (
-            event.processingStatus === "PROCESSED" ||
-            event.processingStatus === "IGNORED"
+            [
+                "PROCESSED",
+                "IGNORED",
+                "REJECTED"
+            ].includes(existingEvent.processingStatus)
         ) {
             return {
                 httpStatus: 200,
                 body: {
                     success: true,
                     duplicate: true,
-                    message: "Event was already processed",
-                    eventId: event.eventId
+                    message: "Event was already handled",
+                    eventId: eventData.eventId
                 }
             };
         }
 
-        // Another request may currently be processing this event.
-        if (event.processingStatus === "PROCESSING") {
-            return {
-                httpStatus: 503,
-                body: {
-                    success: false,
-                    message: "Event is currently being processed; retry later",
-                    eventId: event.eventId
-                }
-            };
-        }
-
-        // A previous processing attempt failed. Allow a retry.
-        event.processingStatus = "PROCESSING";
-        event.attempts += 1;
-        event.lastError = null;
-        await event.save();
+        return {
+            httpStatus: 503,
+            body: {
+                success: false,
+                message: "Event is currently being processed; retry later",
+                eventId: eventData.eventId
+            }
+        };
     }
 
-    if (event.processingStatus === "RECEIVED") {
-        event.processingStatus = "PROCESSING";
-        event.attempts += 1;
-        await event.save();
+    const claimToken = event.claimToken;
+
+    if (!claimToken) {
+        throw new Error("Worker claim token is missing");
     }
 
     try {
-        const shipment = await Shipment.findOne({
-            _id: eventData.shipmentId,
+        const result = await applyCarrierTrackingEvent({
+            shipmentId: eventData.shipmentId,
             carrierCode: eventData.carrierCode,
-            trackingNumber: eventData.trackingNumber
+            trackingNumber: eventData.trackingNumber,
+            eventId: eventData.eventId,
+            nextStatus: eventData.eventType
         });
 
-        if (!shipment) {
-            await updateEvent(event, {
-                processingStatus: "FAILED",
+        if (result.outcome === "NOT_FOUND") {
+            await markEvent(eventData.eventId, claimToken, {
+                processingStatus: "REJECTED",
+                failureType: "PERMANENT",
                 lastError: "Matching shipment was not found"
             });
 
             return {
-                httpStatus: 404,
+                httpStatus: 400,
                 body: {
                     success: false,
-                    message: "Shipment not found for this carrier and tracking number"
+                    permanent: true,
+                    message: "Shipment not found for this carrier and tracking number",
+                    eventId: eventData.eventId
                 }
             };
         }
 
-        // A retry may arrive after the shipment update succeeded
-        // but before the event record was marked PROCESSED.
-        if (shipment.status === eventData.eventType) {
-            await updateEvent(event, {
-                processingStatus: "PROCESSED",
-                processedAt: new Date(),
-                lastError: null
-            });
-
-            return {
-                httpStatus: 200,
-                body: {
-                    success: true,
-                    duplicate: true,
-                    message: "Shipment already has this status",
-                    eventId: event.eventId
-                }
-            };
-        }
-
-        if (
-            !isValidShipmentTransition(
-                shipment.status,
-                eventData.eventType
-            )
-        ) {
+        if (result.outcome === "INVALID_TRANSITION") {
             const reason =
                 `Event ${eventData.eventType} cannot be applied ` +
-                `when shipment is ${shipment.status}`;
+                `when shipment is ${result.currentStatus}`;
 
-            await updateEvent(event, {
+            await markEvent(eventData.eventId, claimToken, {
                 processingStatus: "IGNORED",
+                failureType: "PERMANENT",
                 ignoredReason: reason,
                 processedAt: new Date()
             });
@@ -198,40 +255,60 @@ export const processCarrierTrackingEvent = async (payload) => {
                     success: true,
                     ignored: true,
                     message: reason,
-                    eventId: event.eventId
+                    eventId: eventData.eventId
                 }
             };
         }
 
-        await updateShipmentStatus(
-            eventData.shipmentId,
-            eventData.eventType
+        if (result.outcome === "CONFLICT") {
+            throw new Error(
+                `Shipment status changed concurrently to ${result.currentStatus}`
+            );
+        }
+
+        if (
+            result.outcome === "APPLIED" ||
+            result.outcome === "DUPLICATE"
+        ) {
+            await markEvent(eventData.eventId, claimToken, {
+                processingStatus: "PROCESSED",
+                failureType: null,
+                lastError: null,
+                processedAt: new Date()
+            });
+
+            return {
+                httpStatus: 200,
+                body: {
+                    success: true,
+                    applied: result.outcome === "APPLIED",
+                    duplicate: result.outcome === "DUPLICATE",
+                    message: result.outcome === "DUPLICATE"
+                        ? "Event was already applied"
+                        : "Tracking event processed successfully",
+                    eventId: eventData.eventId,
+                    shipmentId: eventData.shipmentId,
+                    status: eventData.eventType
+                }
+            };
+        }
+
+        throw new Error(
+            `Unknown event processing outcome: ${result.outcome}`
         );
 
-        await updateEvent(event, {
-            processingStatus: "PROCESSED",
-            processedAt: new Date(),
-            lastError: null
-        });
-
-        return {
-            httpStatus: 200,
-            body: {
-                success: true,
-                message: "Tracking event processed successfully",
-                eventId: event.eventId,
-                shipmentId: eventData.shipmentId,
-                status: eventData.eventType
-            }
-        };
     } catch (error) {
         try {
-            await updateEvent(event, {
-                processingStatus: "FAILED",
-                lastError: "Webhook processing failed"
+            await markEvent(eventData.eventId, claimToken, {
+                processingStatus: "RETRYABLE",
+                failureType: "TEMPORARY",
+                lastError: error.message
             });
         } catch (saveError) {
-            console.error("Unable to record webhook processing failure:", saveError);
+            console.error(
+                "Unable to record temporary tracking failure:",
+                saveError.message
+            );
         }
 
         throw error;

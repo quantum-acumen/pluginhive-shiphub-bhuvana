@@ -25,8 +25,12 @@ The application provides order management, seller and carrier management, shippi
 17. [Database Verification](#17-database-verification)
 18. [Testing](#18-testing)
 19. [Frontend Production Build](#19-frontend-production-build)
-20. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#day-22--ci-pipeline-and-migrationrollback-concepts)
-21. [Conclusion](#conclusion)
+20. [Day 20 – End-to-End Testing](#20-day-20--end-to-end-testing)
+21. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#21-day-22--ci-pipeline-and-migrationrollback-concepts)
+22. [Day 23 – Carrier Events on AWS SQS and IAM](#22-day-23--carrier-events-on-aws-sqs-and-iam)
+23. [Day 24 – Reliable Carrier Tracking Events](#23-day-24--reliable-carrier-tracking-events)
+24. [Day 25 – Graceful Failure Handling](#24-day-25--graceful-failure-handling)
+25. [Conclusion](#25-conclusion)
 
 ---
 
@@ -1710,21 +1714,21 @@ These initial setup commands need to be performed only when preparing the test d
 
 ### 18.3 Run the Backend Test Suite
 
-Run the complete backend test suite from the `shiphub-backend` directory:
+The latest complete backend test run was executed using the test Docker Compose configuration.
 
 ```bash
-PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
-npm test -- --runInBand
+docker compose -f docker-compose.yaml -f docker-compose.test.yaml up -d
+
+npm test
 ```
 
-To check for open handles:
+Verified result:
 
-```bash
-PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
-npm test -- --runInBand --detectOpenHandles
-```
+- Test suites: 12 passed, 12 total.
+- Tests: 141 passed, 141 total.
+- Failed tests: 0.
 
-Both commands were executed successfully. All 117 tests passed across 11 test suites.
+The test environment exposes MongoDB on `127.0.0.1:27017` and PostgreSQL on `127.0.0.1:5433` for local test execution.
 
 ### 18.4 Test Types and Automated Test Coverage
 
@@ -1911,6 +1915,7 @@ The frontend includes:
 - Shipment and manifest information.
 - Carrier tracking events.
 - Authentication and authorization error handling.
+
 ## 21. Day 22 – CI Pipeline and Migration/Rollback Concepts
 
 ### Objective
@@ -2023,8 +2028,569 @@ This approach avoids unnecessary data loss during deployment rollback.
 
 The local checks passed. The hosted GitHub Actions execution remains to be verified.
 
+## 22. Day 23 – Carrier Events on Real AWS Infrastructure (SQS and IAM)
 
-## 21. Conclusion
+### 22.1 Objective
+
+Decouple carrier tracking-event processing from the webhook request by using a real AWS SQS queue and a separate background worker.
+
+The webhook validates incoming events and publishes them to SQS. The worker consumes messages asynchronously, processes tracking events, updates shipment status and deletes messages after successful processing.
+
+### 22.2 AWS Resources
+
+The following AWS resources were configured in the sandbox account.
+
+| Resource | Configuration |
+|---|---|
+| AWS Region | `ap-south-2` |
+| Main SQS Queue | `shiphub-dev-carrier-tracking-events` |
+| Dead Letter Queue | `shiphub-dev-carrier-tracking-dlq` |
+| Visibility Timeout | 60 seconds |
+| Message Retention | 4 days |
+| Long Polling | 20 seconds |
+| Maximum Receive Count | 3 |
+| Server-Side Encryption | SSE-SQS |
+
+**Main Queue URL:**
+
+`https://sqs.ap-south-2.amazonaws.com/736252382700/shiphub-dev-carrier-tracking-events`
+
+**Main Queue ARN:**
+
+`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events`
+
+**DLQ ARN:**
+
+`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq`
+
+Messages that repeatedly fail processing are automatically moved to the DLQ after the configured maximum receive count.
+
+### 22.3 IAM Permissions and Security
+
+A dedicated IAM application user named `shiphub-sqs-app` was created for the ShipHub application.
+
+The identity policy `ShipHubCarrierTrackingSQSAccess` grants only the following permissions on the main tracking queue:
+
+- `sqs:SendMessage`
+- `sqs:ReceiveMessage`
+- `sqs:DeleteMessage`
+- `sqs:GetQueueAttributes`
+
+The policy restricts access to the main queue ARN instead of using wildcard resources.
+
+The application user does not have permission to access the DLQ.
+
+**IAM verification:**
+
+An attempt to receive messages from the DLQ using `shiphub-sqs-app` returned `AccessDenied`. This verified that access outside the application's permitted resource is refused.
+
+MFA was enabled on the AWS sandbox login user.
+
+### 22.4 Environment Configuration
+
+AWS configuration is supplied through environment variables rather than hardcoded credentials.
+
+Required variables:
+
+| Variable | Purpose |
+|---|---|
+| `AWS_REGION` | AWS sandbox region |
+| `AWS_ACCESS_KEY_ID` | IAM application access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM application secret key |
+| `SQS_QUEUE_URL` | Main SQS queue URL |
+
+The AWS SDK uses these environment variables to authenticate and communicate with SQS.
+
+Actual credentials and secrets must never be committed to Git or copied into the README.
+
+The `.env` file is excluded through `.gitignore` and `.dockerignore`. The `.env.example` file can contain variable names and placeholder values only.
+
+### 22.5 Webhook-to-SQS Processing Flow
+
+1. The carrier sends a tracking webhook to the ShipHub backend.
+2. The webhook verifies the shared secret and validates the event payload.
+3. The backend sends the validated event to the main SQS queue.
+4. The webhook responds with HTTP 202 after successful queue submission.
+5. The separate carrier tracking worker receives the message.
+6. The worker processes the event and updates the shipment in MongoDB.
+7. Successfully processed, duplicate or permanently rejected messages are deleted according to the worker's processing rules.
+8. Retryable failures are not deleted and are made available for another attempt.
+9. Messages exceeding the configured receive count are moved to the DLQ.
+
+### 22.6 Separate Docker Worker
+
+The carrier tracking worker runs as its own Docker Compose service.
+
+Start or rebuild the worker:
+
+```bash
+docker compose up -d --build carrier-tracking-worker
+```
+
+Check worker status:
+
+```bash
+docker compose ps
+```
+
+View worker logs:
+
+```bash
+docker compose logs -f carrier-tracking-worker
+```
+
+The worker connects to MongoDB and polls the SQS queue independently of the backend webhook request.
+
+### 22.7 Logging and Retry Handling
+
+The worker records structured JSON logs for processing outcomes.
+
+Log entries include:
+
+- Timestamp
+- Event ID
+- Shipment ID
+- SQS message ID
+- Attempt number
+- Processing outcome
+- Error details when applicable
+
+The worker records outcomes such as:
+
+- `RECEIVED`
+- `PROCESSED`
+- `DUPLICATE`
+- `IGNORED`
+- `REJECTED`
+- `RETRY`
+- `WORKER_STARTED`
+
+Retryable errors leave the message in the queue for another attempt. The SQS visibility timeout controls when the message becomes available again.
+
+### 22.8 Queue vs SNS Topic
+
+**Amazon SQS Queue:**
+
+SQS stores messages until a consumer receives and processes them. It is useful for decoupling services and distributing work to background workers.
+
+**Amazon SNS Topic:**
+
+SNS publishes a message to multiple subscribers. It is useful when the same event must notify multiple independent systems.
+
+**Why ShipHub uses SQS:**
+
+ShipHub uses an SQS queue because carrier tracking events need to be processed asynchronously by a separate worker. The queue provides message buffering, retry handling and dead-letter queue support.
+
+If ShipHub later needs to notify multiple independent services about the same tracking event, SNS can be combined with SQS to distribute events to multiple queues.
+
+### 22.9 Verification and Testing
+
+The following scenarios were tested:
+
+**1. Successful tracking event**
+
+- Sent a tracking event through the carrier mock API.
+- Verified that the webhook accepted the event.
+- Verified that the worker consumed the message.
+- Confirmed that the shipment status was updated in MongoDB.
+
+**2. Retry and DLQ handling**
+
+- Sent an event referencing a nonexistent shipment.
+- Verified retryable processing failures in worker logs.
+- Verified three receive attempts for the controlled retry-log test.
+- Previously verified that a failed test message reached the DLQ.
+
+**3. Worker downtime and backlog**
+
+- Stopped the carrier tracking worker.
+- Sent multiple tracking events.
+- Confirmed that messages waited in the SQS queue.
+- Restarted the worker.
+- Confirmed that waiting messages were processed.
+- Verified the final shipment status in MongoDB.
+
+**4. Logging verification**
+
+Verified that retry logs included the event ID, shipment ID, SQS message ID, attempt number, timestamp and outcome.
+
+**5. IAM restriction**
+
+Verified that the application IAM user received `AccessDenied` when attempting to read the DLQ.
+
+**6. Environment security**
+
+Verified that `.env` is ignored by Git, excluded from the Docker build context and not present inside the backend and worker containers.
+
+### 22.10 Final Outcome
+
+Carrier tracking events are now decoupled from the webhook request through a real AWS SQS queue.
+
+A separate Docker Compose worker processes events asynchronously, updates shipment information in MongoDB, handles retries and uses a DLQ for repeatedly failing messages.
+
+The application uses a dedicated least-privilege IAM identity, and structured logs record processing outcomes.
+
+## 23.  Day 24: Reliable Carrier Tracking Events
+
+### Delivery guarantees
+
+- SQS Standard queues provide at-least-once delivery. Duplicate messages are possible.
+- Exactly-once processing is not guaranteed by SQS.
+- ShipHub uses durable event IDs and MongoDB unique constraints to prevent duplicate event application.
+- Atomic event claiming prevents concurrent workers from processing the same event simultaneously.
+- Duplicate and ignored events are acknowledged without applying another shipment update.
+
+### Retry configuration
+
+| Setting | Value |
+|---|---|
+| Main queue visibility timeout | 60 seconds |
+| Maximum receive count | 3 |
+| Long polling | 20 seconds |
+| DLQ visibility timeout | 30 seconds |
+| Message retention | 4 days |
+
+Temporary failures, such as database errors, are not acknowledged. SQS makes the message visible again after the visibility timeout.
+
+Permanent failures, such as invalid payloads and unknown shipments, are rejected and acknowledged. Invalid shipment transitions are recorded as ignored without changing shipment status.
+
+### Dead-letter queue
+
+Main queue: `shiphub-dev-carrier-tracking-events`
+
+DLQ: `shiphub-dev-carrier-tracking-dlq`
+
+The main queue's redrive policy sends messages to the DLQ after the configured maximum receive count of 3.
+
+### DLQ inspection and recovery
+
+1. Inspect DLQ messages and identify their event IDs and failure reasons.
+2. Check application logs and the corresponding tracking event in MongoDB.
+3. Fix the underlying issue before replaying.
+4. If the original payload is valid, use SQS redrive to move messages back to the source queue.
+5. If the payload itself is invalid, publish a corrected message with an appropriate event ID instead of replaying the invalid body.
+6. Verify successful processing and shipment status before removing any remaining failed messages.
+
+Example redrive command:
+
+```bash
+aws sqs start-message-move-task \
+  --source-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq \
+  --destination-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events \
+  --region ap-south-2
+```
+
+### Verification
+
+- Automated test suites: 12 passed.
+- Automated tests: 137 passed.
+- Main queue redrive policy verified.
+- DLQ existence and source queue association verified.
+- Two messages confirmed in the DLQ.
+- Duplicate event handling and concurrent processing protection tested.
+
+## 24. Day 25 – Graceful Failure Handling
+
+### 24.1 Objective
+
+Improve ShipHub's reliability when external carrier services become slow, unavailable, or return invalid responses.
+
+The goal is to ensure that one failing carrier does not bring down the entire shipping-rate workflow.
+
+### 24.2 Failure Scenarios
+
+External services can fail in different ways:
+
+- Carrier API returns a server error.
+- Carrier API takes too long to respond.
+- Carrier API becomes temporarily unavailable.
+- Carrier API returns malformed rate data.
+- Multiple carriers become unavailable simultaneously.
+
+ShipHub uses failure handling to provide predictable responses instead of allowing these failures to interrupt the application.
+
+### 24.3 Mock Carrier Failure Injection
+
+The mock carrier service supports configurable failure injection for testing.
+
+The supported modes are:
+
+| Mode | Behaviour |
+|---|---|
+| `off` | Normal carrier response |
+| `server_error` | Returns a configured server error |
+| `slow` | Delays the carrier response |
+| `intermittent` | Fails according to the configured frequency |
+| `malformed` | Returns invalid rate data |
+
+Failure injection can be configured independently for `MOCK_EXPRESS` and `SWIFT_POST`.
+
+The admin endpoints are:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/admin/failure-injection` | View failure-injection configuration |
+| POST | `/admin/failure-injection` | Configure failure behaviour |
+
+These endpoints require the configured admin token through the `x-admin-token` header.
+
+Failure injection is disabled by default.
+
+### 24.4 Carrier Request Timeouts and Retries
+
+ShipHub uses a configurable carrier request timeout.
+
+| Setting | Value |
+|---|---|
+| Carrier request timeout | 2500 ms by default |
+| Maximum rate request attempts | 2 |
+
+Timeout and temporary carrier availability failures can be retried with a short backoff.
+
+Retries are limited to eligible rate requests. Operations such as shipping label generation must not be blindly retried because they may create duplicate shipments.
+
+### 24.5 Circuit Breaker
+
+A circuit breaker prevents ShipHub from repeatedly calling a carrier that is consistently failing.
+
+ShipHub maintains a separate circuit breaker for each carrier.
+
+The circuit breaker has three states:
+
+| State | Meaning |
+|---|---|
+| CLOSED | Carrier requests are allowed normally |
+| OPEN | Requests to the failing carrier are temporarily blocked |
+| HALF_OPEN | A recovery request is allowed to test the carrier |
+
+Configuration:
+
+| Setting | Value |
+|---|---|
+| Failure threshold | 3 failures |
+| Open duration | 15 seconds |
+| Recovery probe | One request |
+
+**Circuit breaker flow:**
+
+```text
+       CLOSED
+          |
+          v
+   Repeated Failures
+          |
+          v
+         OPEN
+          |
+     Wait 15 Seconds
+          |
+          v
+      HALF_OPEN
+        /     \
+   Success   Failure
+      |         |
+      v         v
+   CLOSED      OPEN
+```
+
+When a recovery probe succeeds, the circuit returns to CLOSED. If the probe fails, it returns to OPEN.
+
+Circuit breaker state changes are recorded in application logs.
+
+### 24.6 Partial Carrier Rate Results
+
+ShipHub processes carrier rate requests independently.
+
+If one carrier fails but another carrier responds successfully, the successful carrier's rates are still returned.
+
+The GraphQL response uses `ShippingRatesResult`, which contains:
+
+- `rates`: Available shipping rates.
+- `unavailableCarriers`: Carriers that could not provide rates.
+
+Example response:
+
+```json
+{
+  "data": {
+    "shippingRates": {
+      "rates": [
+        {
+          "carrierCode": "SWIFT_POST",
+          "price": 348
+        }
+      ],
+      "unavailableCarriers": [
+        {
+          "carrierCode": "MOCK_EXPRESS",
+          "message": "Carrier service is unavailable."
+        }
+      ]
+    }
+  }
+}
+```
+
+This allows the seller to use available carrier options even when another carrier is unavailable.
+
+If all carriers are unavailable, ShipHub returns a meaningful service-unavailable error instead of an empty successful result.
+
+### 24.7 Failure Handling Flow
+
+```text
+Seller Requests Shipping Rates
+             |
+             v
+     Backend Calls Carriers
+             |
+       +-----+-----+
+       |           |
+       v           v
+   Carrier A    Carrier B
+       |           |
+    Success      Failure
+       |           |
+       v           v
+  Return Rates  Record Failure
+       |           |
+       |      Check Circuit Breaker
+       |           |
+       +-----+-----+
+             |
+             v
+     Combine Results
+             |
+             v
+   Return Available Rates
+   and Unavailable Carriers
+```
+
+If every carrier fails, the backend returns a service-unavailable error.
+
+### 24.8 Failure Verification
+
+The following scenarios were manually tested:
+
+| Scenario | Observed Result |
+|---|---|
+| Both carriers working | Rates returned from both carriers |
+| One carrier returns a server error | Other carrier's rates still returned |
+| Both carriers unavailable | Meaningful service-unavailable error returned |
+| Repeated carrier failures | Circuit breaker opened |
+| Recovery probe fails | Circuit breaker returned to OPEN |
+| Carrier becomes available again | Circuit breaker recovered to CLOSED |
+| Successful recovery | Rates returned again from both carriers |
+
+The backend remained running during the tested carrier failure scenarios.
+
+### 24.9 Automated Testing
+
+The carrier rate service tests cover:
+
+- Successful carrier rate retrieval.
+- Carrier request timeouts.
+- Carrier service failures.
+- Invalid carrier responses.
+- Partial rate results.
+- All-carriers-unavailable behaviour.
+- Circuit breaker failure handling.
+- Circuit breaker recovery.
+
+### 24.10 Day 25 Verified Results
+
+| Verification | Result |
+|---|---|
+| MongoDB test connection | Passed |
+| PostgreSQL test connection | Passed |
+| Backend test suites | 12 passed |
+| Backend automated tests | 141 passed |
+| Failed tests | 0 |
+| Carrier rate service tests | Passed |
+| Circuit breaker tests | Passed |
+| Partial rate handling tests | Passed |
+
+The latest complete backend test run passed all 141 tests across 12 test suites.
+
+### 24.11 Final Outcome
+
+ShipHub can handle individual carrier failures without unnecessarily interrupting the entire rate-shopping workflow.
+
+Timeouts, limited retries, independent circuit breakers, partial rate responses, and meaningful service-unavailable errors make carrier integration more predictable and reliable.
+## Evidence
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| SQS message consumption | Worker logs showing `RECEIVED` and `PROCESSED` outcomes | Completed |
+| SQS redrive configuration | Main queue attributes showing DLQ ARN and `maxReceiveCount: 3` | Completed |
+| IAM permission restriction | AWS CLI `AccessDenied` response for unauthorized `sqs:ListQueues` action | Completed |
+| Docker services | Docker Compose output confirming backend, worker, carrier API, LocalStack, MongoDB and PostgreSQL are running | Completed |
+
+### Implementation Verification
+
+- Backend worker is connected to the AWS SQS queue `shiphub-dev-carrier-tracking-events`.
+- SQS visibility timeout is configured to 60 seconds.
+- Main queue has a redrive policy with `maxReceiveCount: 3`.
+- Worker logs demonstrate successful message processing.
+- IAM restricts the application user from listing all SQS queues.
+- Docker Compose services are running.
+
+
+### Dead Letter Queue (DLQ) Retry Test
+
+Verified the SQS retry and dead-letter queue behaviour by temporarily stopping MongoDB while the carrier tracking worker was running.
+
+**Test event ID:** `dlq-test-613a57c9-ce94-445b-ba6e-e87777fa363f`
+
+**Test results:**
+- Attempt 1: `RETRY` — MongoDB unavailable.
+- Attempt 2: `RETRY` — MongoDB unavailable.
+- Attempt 3: `RETRY` — MongoDB unavailable.
+- The worker did not delete the message.
+- SQS moved the message to the configured Dead Letter Queue after the maximum receive count was reached.
+
+**DLQ verification:**
+
+The test event was successfully retrieved from the DLQ.
+
+- Message ID: `0db00e5e-d2a7-4efb-bf22-aab0f99f7b45`
+- Event ID: `dlq-test-613a57c9-ce94-445b-ba6e-e87777fa363f`
+
+MongoDB was restarted after the test and its health status was verified.
+
+## Day 26 – Realtime Updates and Seller Isolation
+
+ShipHub uses Socket.IO to send live shipment status updates to the seller dashboard without requiring a page refresh.
+
+### Connection authentication
+
+- The frontend sends its JWT through `socket.handshake.auth.token`.
+- The backend verifies the JWT using `JWT_SECRET` and the HS256 algorithm.
+- Only authenticated sellers with a valid seller ID can connect.
+- Missing or invalid tokens are rejected with an `Unauthorized` error.
+
+### Seller-specific updates
+
+- Each authenticated seller joins a room named `seller:<sellerId>`.
+- The backend emits `shipment:status_updated` only to the room belonging to the shipment's seller.
+- The internal realtime endpoint is protected by `REALTIME_INTERNAL_SECRET`.
+- Seller ownership is determined by the backend using the related tracking event, shipment, and order records.
+- This prevents one seller from receiving another seller's shipment updates.
+
+### Automated security tests
+
+Test file: `shiphub-backend/tests/realtimeService.test.js`
+
+The tests verify:
+1. Connections with invalid JWTs are rejected.
+2. Shipment updates reach the correct seller and are not broadcast to another seller.
+
+Run from the backend directory:
+
+`npm test -- --runInBand tests/realtimeService.test.js`
+
+**Result:** 2 tests passed, 0 failed.
+
+## 25. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 

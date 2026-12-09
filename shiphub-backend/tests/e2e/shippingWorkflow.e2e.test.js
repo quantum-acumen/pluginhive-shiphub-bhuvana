@@ -9,7 +9,11 @@ import {
     test,
     expect
 } from "@jest/globals";
-
+import {
+    SQSClient,
+    CreateQueueCommand,
+    DeleteQueueCommand
+} from "@aws-sdk/client-sqs";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(currentDir, "../..");
 const carrierRoot = path.resolve(backendRoot, "../shiphub-carrier-mock");
@@ -36,15 +40,29 @@ process.env.SHIPHUB_WEBHOOK_URL =
 
 const BACKEND_URL = "http://127.0.0.1:3301";
 const CARRIER_URL = "http://127.0.0.1:4401";
+const SQS_ENDPOINT =
+    process.env.SQS_ENDPOINT || "http://127.0.0.1:4566";
 
+const e2eSqsClient = new SQSClient({
+    region: "us-east-1",
+    endpoint: SQS_ENDPOINT,
+    credentials: {
+        accessKeyId: "test",
+        secretAccessKey: "test"
+    }
+});
+
+let E2E_SQS_QUEUE_URL;
 const { default: postgresPool } =
     await import("../../config/postgres.js");
 
 let backendProcess;
 let carrierProcess;
+let workerProcess;
 
 let backendLogs = "";
 let carrierLogs = "";
+let workerLogs = "";
 
 let sellerIds = [];
 let testCarrierId;
@@ -68,6 +86,8 @@ function startProcess(command, args, cwd, env, serviceName) {
 
         if (serviceName === "backend") {
             backendLogs += output;
+        } else if (serviceName === "worker") {
+            workerLogs += output;
         } else {
             carrierLogs += output;
         }
@@ -123,7 +143,8 @@ function startCarrier(fail = false) {
             PORT: "4401",
             MOCK_CARRIER_FAIL: String(fail),
             MOCK_CARRIER_DELAY_MS: "0",
-            MOCK_WEBHOOK_RETRY_DELAYS_MS: "0,0,0,0"
+            MOCK_WEBHOOK_RETRY_DELAYS_MS: "0,0,0,0",
+            MOCK_FAILURE_ADMIN_TOKEN: "e2e-admin-token"
         },
         "carrier"
     );
@@ -167,6 +188,38 @@ async function restartCarrier(fail = false) {
         carrierProcess,
         () => carrierLogs
     );
+}
+
+async function setCarrierFailure(
+    carrierCode,
+    mode,
+    statusCode = 503
+) {
+    const response = await fetch(
+        `${CARRIER_URL}/admin/failure-injection`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-admin-token": "e2e-admin-token"
+            },
+            body: JSON.stringify({
+                carrierCode,
+                mode,
+                statusCode
+            })
+        }
+    );
+
+    const body = await response.json();
+
+    if (!response.ok || !body.success) {
+        throw new Error(
+            `Failed to configure carrier failure: ${JSON.stringify(body)}`
+        );
+    }
+
+    return body;
 }
 
 async function graphql(token, query, variables = {}) {
@@ -305,16 +358,58 @@ async function getShipment(token, orderId) {
         { orderId }
     );
 }
+async function createE2EQueue() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+        try {
+            const result = await e2eSqsClient.send(
+                new CreateQueueCommand({
+                    QueueName: `shiphub-e2e-${randomUUID()}`
+                })
+            );
+
+            if (!result.QueueUrl) {
+                throw new Error("LocalStack returned no queue URL");
+            }
+
+            return result.QueueUrl;
+        } catch (error) {
+            if (attempt === 29) {
+                throw error;
+            }
+
+            await pause(1000);
+        }
+    }
+}
 
 beforeAll(async () => {
+    // Verify that E2E tests use isolated test databases.
     if (process.env.PG_DATABASE !== "shiphub_test") {
-        throw new Error("E2E tests must use the shiphub_test PostgreSQL database");
+        throw new Error(
+            "E2E tests must use the shiphub_test PostgreSQL database"
+        );
     }
 
     if (!process.env.MONGO_URI.includes("shiphub_test")) {
-        throw new Error("E2E tests must use the shiphub_test MongoDB database");
+        throw new Error(
+            "E2E tests must use the shiphub_test MongoDB database"
+        );
     }
 
+    // Configure LocalStack for this E2E run.
+    process.env.AWS_REGION = "us-east-1";
+    process.env.SQS_ENDPOINT = SQS_ENDPOINT;
+    process.env.AWS_ACCESS_KEY_ID = "test";
+    process.env.AWS_SECRET_ACCESS_KEY = "test";
+
+    // Create exactly one isolated SQS queue.
+    E2E_SQS_QUEUE_URL = await createE2EQueue();
+
+    if (!E2E_SQS_QUEUE_URL) {
+        throw new Error("Failed to create E2E SQS queue");
+    }
+
+    // Start exactly one mock carrier.
     startCarrier(false);
 
     await waitForReady(
@@ -323,6 +418,7 @@ beforeAll(async () => {
         () => carrierLogs
     );
 
+    // Start the backend API.
     backendProcess = startProcess(
         process.execPath,
         ["server.js"],
@@ -336,24 +432,35 @@ beforeAll(async () => {
             PG_DATABASE: "shiphub_test",
             PG_USER: E2E_PG_USER,
             CARRIER_API_URL: CARRIER_URL,
-            CARRIER_API_TIMEOUT_MS: "2500"
+            CARRIER_API_TIMEOUT_MS: "2500",
+            AWS_REGION: "us-east-1",
+            SQS_ENDPOINT,
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
+            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
         },
         "backend"
     );
 
-    // Apollo's GraphQL endpoint is used as the backend readiness check.
+    // Wait for the backend GraphQL endpoint.
     let ready = false;
 
     for (let attempt = 0; attempt < 60; attempt++) {
         if (backendProcess.exitCode !== null) {
-            throw new Error(`Backend startup failed:\n${backendLogs}`);
+            throw new Error(
+                `Backend startup failed:\n${backendLogs}`
+            );
         }
 
         try {
             const response = await fetch(`${BACKEND_URL}/graphql`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ query: "{ __typename }" })
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    query: "{ __typename }"
+                })
             });
 
             if (response.ok) {
@@ -368,13 +475,58 @@ beforeAll(async () => {
     }
 
     if (!ready) {
-        throw new Error(`Backend did not become ready:\n${backendLogs}`);
+        throw new Error(
+            `Backend did not become ready:\n${backendLogs}`
+        );
     }
 
+    // Start the isolated carrier tracking worker.
+    workerProcess = startProcess(
+        process.execPath,
+        ["workers/carrierTrackingWorker.js"],
+        backendRoot,
+        {
+            ...process.env,
+            NODE_ENV: "development",
+            MONGO_URI: "mongodb://127.0.0.1:27017/shiphub_test",
+            AWS_REGION: "us-east-1",
+            SQS_ENDPOINT,
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
+            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
+        },
+        "worker"
+    );
+
+    // Wait until the worker connects and starts polling.
+    let workerReady = false;
+
+    for (let attempt = 0; attempt < 60; attempt++) {
+        if (workerProcess.exitCode !== null) {
+            throw new Error(
+                `Worker startup failed:\n${workerLogs}`
+            );
+        }
+
+        if (workerLogs.includes('"outcome":"WORKER_STARTED"')) {
+            workerReady = true;
+            break;
+        }
+
+        await pause(500);
+    }
+
+    if (!workerReady) {
+        throw new Error(
+            `Worker did not become ready:\n${workerLogs}`
+        );
+    }
+
+    // Register the two test sellers.
     mainSeller = await registerAndLogin("Main Seller");
     noRatesSeller = await registerAndLogin("No Rates Seller");
 
-    // Give the second seller a carrier that the mock carrier does not offer.
+    // Create a carrier that is not supported by the mock carrier.
     const carrierCode = `E2E_${randomUUID().slice(0, 8)}`;
 
     const carrierResult = await postgresPool.query(
@@ -393,6 +545,7 @@ beforeAll(async () => {
 
     testCarrierId = carrierResult.rows[0].id;
 
+    // Assign the unsupported carrier to the second seller.
     await postgresPool.query(
         `
         INSERT INTO seller_carriers
@@ -408,7 +561,9 @@ beforeAll(async () => {
     );
 });
 
+
 afterAll(async () => {
+    await stopProcess(workerProcess);
     await stopProcess(carrierProcess);
     await stopProcess(backendProcess);
 
@@ -488,305 +643,419 @@ afterAll(async () => {
                 [sellerIds]
             );
         }
+            if (E2E_SQS_QUEUE_URL) {
+                try {
+                    await e2eSqsClient.send(
+                        new DeleteQueueCommand({
+                            QueueUrl: E2E_SQS_QUEUE_URL
+                        })
+                    );
+                } catch (error) {
+                    console.error(
+                        "Failed to delete E2E SQS queue:",
+                        error.message
+                    );
+                }
+            }
     } finally {
         await postgresPool.end();
     }
 });
 
-test("completes the shipping workflow and verifies failure cases", async () => {
-    // 1. Invalid order must be rejected.
-    const invalidOrder = await createOrder(
-        mainSeller.token,
-        `e2e-invalid-${randomUUID()}`,
-        "INVALID"
-    );
+test(
+    "completes the shipping workflow and verifies failure cases",
+    async () => {
+        // 1. Invalid order must be rejected.
+        const invalidOrder = await createOrder(
+            mainSeller.token,
+            `e2e-invalid-${randomUUID()}`,
+            "INVALID"
+        );
 
-    expect(invalidOrder.errors).toBeDefined();
+        expect(invalidOrder.errors).toBeDefined();
 
-    // 2. Create a valid order.
-    const orderResult = await createOrder(
-        mainSeller.token,
-        `e2e-order-${randomUUID()}`
-    );
+        // 2. Create a valid order.
+        const orderResult = await createOrder(
+            mainSeller.token,
+            `e2e-order-${randomUUID()}`
+        );
 
-    expect(orderResult.errors).toBeUndefined();
+        expect(orderResult.errors).toBeUndefined();
 
-    mainOrderId = orderResult.data.createOrder.id;
+        mainOrderId = orderResult.data.createOrder.id;
 
-    expect(orderResult.data.createOrder.status).toBe("PENDING");
+        expect(orderResult.data.createOrder.status).toBe("PENDING");
 
-    // 3. Verify that the second seller has no available rates.
-    const noRatesOrder = await createOrder(
-        noRatesSeller.token,
-        `e2e-no-rates-${randomUUID()}`
-    );
+        // 3. Verify that the second seller has no available rates.
+        const noRatesOrder = await createOrder(
+            noRatesSeller.token,
+            `e2e-no-rates-${randomUUID()}`
+        );
 
-    expect(noRatesOrder.errors).toBeUndefined();
+        expect(noRatesOrder.errors).toBeUndefined();
 
-    const noRatesResult = await graphql(
-        noRatesSeller.token,
-        `
-        query GetRates($orderId: ID!) {
-            shippingRates(orderId: $orderId) {
-                carrierCode
-                serviceType
-                price
-            }
-        }
-        `,
-        { orderId: noRatesOrder.data.createOrder.id }
-    );
-
-    expect(noRatesResult.errors).toBeUndefined();
-    expect(noRatesResult.data.shippingRates).toHaveLength(0);
-
-    // 4. Retrieve shipping rates for the main order.
-    const ratesResult = await graphql(
-        mainSeller.token,
-        `
-        query GetRates($orderId: ID!) {
-            shippingRates(orderId: $orderId) {
-                carrierCode
-                carrierName
-                serviceType
-                price
-                currency
-                estimatedDeliveryDays
-            }
-        }
-        `,
-        { orderId: mainOrderId }
-    );
-
-    expect(ratesResult.errors).toBeUndefined();
-    expect(ratesResult.data.shippingRates.length).toBeGreaterThan(0);
-
-    const selectedRate = ratesResult.data.shippingRates[0];
-
-    // 5. Verify carrier API unavailable handling.
-    await stopProcess(carrierProcess);
-
-    const unavailableRates = await graphql(
-        mainSeller.token,
-        `
-        query GetRates($orderId: ID!) {
-            shippingRates(orderId: $orderId) {
-                carrierCode
-            }
-        }
-        `,
-        { orderId: mainOrderId }
-    );
-
-    expect(unavailableRates.errors).toBeDefined();
-
-    await restartCarrier(false);
-
-    // 6. Select a real rate returned by the carrier.
-    const selectionResult = await graphql(
-        mainSeller.token,
-        `
-        mutation SelectRate(
-            $orderId: ID!
-            $carrierCode: String!
-            $serviceType: String!
-        ) {
-            selectShippingRate(
-                orderId: $orderId
-                carrierCode: $carrierCode
-                serviceType: $serviceType
-            ) {
-                id
-                selectedShippingRate {
-                    carrierCode
-                    serviceType
-                    price
+        const noRatesResult = await graphql(
+            noRatesSeller.token,
+            `
+            query GetRates($orderId: ID!) {
+                shippingRates(orderId: $orderId) {
+                    rates {
+                        carrierCode
+                        carrierName
+                        serviceType
+                        price
+                        currency
+                        estimatedDeliveryDays
+                    }
+                    unavailableCarriers {
+                        carrierCode
+                        message
+                    }
                 }
             }
-        }
-        `,
-        {
-            orderId: mainOrderId,
-            carrierCode: selectedRate.carrierCode,
-            serviceType: selectedRate.serviceType
-        }
-    );
+            `,
+            { orderId: noRatesOrder.data.createOrder.id }
+        );
 
-    expect(selectionResult.errors).toBeUndefined();
-    expect(
-        selectionResult.data.selectShippingRate.selectedShippingRate.carrierCode
-    ).toBe(selectedRate.carrierCode);
+        expect(noRatesResult.errors).toBeUndefined();
 
-    // 7. Simulate carrier label-generation failure.
-    await restartCarrier(true);
+        expect(
+            noRatesResult.data.shippingRates.rates
+        ).toHaveLength(0);
 
-    const failedLabel = await graphql(
-        mainSeller.token,
-        `
-        mutation GenerateLabel($orderId: ID!) {
-            generateShippingLabel(orderId: $orderId) {
-                id
-                status
-                trackingNumber
+        // 4. Retrieve shipping rates for the main order.
+        const ratesResult = await graphql(
+            mainSeller.token,
+            `
+            query GetRates($orderId: ID!) {
+                shippingRates(orderId: $orderId) {
+                    rates {
+                        carrierCode
+                        carrierName
+                        serviceType
+                        price
+                        currency
+                        estimatedDeliveryDays
+                    }
+                    unavailableCarriers {
+                        carrierCode
+                        message
+                    }
+                }
             }
-        }
-        `,
-        { orderId: mainOrderId }
-    );
+            `,
+            { orderId: mainOrderId }
+        );
 
-    expect(failedLabel.errors).toBeDefined();
+        expect(ratesResult.errors).toBeUndefined();
 
-    const failedShipment = await getShipment(
-        mainSeller.token,
-        mainOrderId
-    );
+        const rates = ratesResult.data.shippingRates.rates;
 
-    expect(failedShipment.errors).toBeUndefined();
-    expect(failedShipment.data.shipment.status).toBe("LABEL_FAILED");
+        expect(rates.length).toBeGreaterThan(0);
 
-    // 8. Restore the carrier and retry label generation.
-    await restartCarrier(false);
+        const selectedRate = rates[0];
 
-    const labelResult = await graphql(
-        mainSeller.token,
-        `
-        mutation GenerateLabel($orderId: ID!) {
-            generateShippingLabel(orderId: $orderId) {
-                id
-                orderId
-                carrierCode
-                trackingNumber
-                labelReference
-                status
+        // 4A. Verify partial results when one carrier fails.
+        await setCarrierFailure(
+            "MOCK_EXPRESS",
+            "server_error",
+            503
+        );
+
+        const partialRates = await graphql(
+            mainSeller.token,
+            `
+            query GetRates($orderId: ID!) {
+                shippingRates(orderId: $orderId) {
+                    rates {
+                        carrierCode
+                        serviceType
+                        price
+                    }
+                    unavailableCarriers {
+                        carrierCode
+                        message
+                    }
+                }
             }
-        }
-        `,
-        { orderId: mainOrderId }
-    );
+            `,
+            { orderId: mainOrderId }
+        );
 
-    expect(labelResult.errors).toBeUndefined();
+        expect(partialRates.errors).toBeUndefined();
 
-    const shipment = labelResult.data.generateShippingLabel;
+        const partialResult = partialRates.data.shippingRates;
 
-    expect(shipment.status).toBe("LABEL_CREATED");
-    expect(shipment.trackingNumber).toBeTruthy();
-    expect(shipment.labelReference).toBeTruthy();
+        // SWIFT_POST should still provide rates.
+        expect(partialResult.rates.length).toBeGreaterThan(0);
 
-    // 9. Create the manifest. Tracking events start after this step.
-    const manifestResult = await graphql(
-        mainSeller.token,
-        `
-        mutation CreateManifest($shipmentIds: [ID!]!) {
-            createManifest(shipmentIds: $shipmentIds) {
-                id
-                manifestReference
-                carrierCode
-                shipmentIds
-                shipmentCount
+        expect(
+            partialResult.rates.some(
+                rate => rate.carrierCode === "SWIFT_POST"
+            )
+        ).toBe(true);
+
+        // MOCK_EXPRESS should appear in unavailable-carrier warnings.
+        expect(
+            partialResult.unavailableCarriers.some(
+                carrier => carrier.carrierCode === "MOCK_EXPRESS"
+            )
+        ).toBe(true);
+
+        // Restore MOCK_EXPRESS before continuing.
+        await setCarrierFailure("MOCK_EXPRESS", "off");
+
+        // 5. Verify carrier API unavailable handling.
+        await stopProcess(carrierProcess);
+
+        const unavailableRates = await graphql(
+            mainSeller.token,
+            `
+            query GetRates($orderId: ID!) {
+                shippingRates(orderId: $orderId) {
+                    rates {
+                        carrierCode
+                    }
+                    unavailableCarriers {
+                        carrierCode
+                        message
+                    }
+                }
             }
-        }
-        `,
-        { shipmentIds: [shipment.id] }
-    );
+            `,
+            { orderId: mainOrderId }
+        );
 
-    expect(manifestResult.errors).toBeUndefined();
-    expect(manifestResult.data.createManifest.shipmentCount).toBe(1);
+        expect(unavailableRates.errors).toBeDefined();
 
-    // 10. Send the same valid tracking event twice.
-    const eventId = `E2E-DUP-${randomUUID()}`;
+        await restartCarrier(false);
 
-    const trackingEvent = {
-        eventId,
-        shipmentId: shipment.id,
-        trackingNumber: shipment.trackingNumber,
-        carrierCode: shipment.carrierCode,
-        eventType: "PICKED_UP",
-        timestamp: new Date().toISOString()
-    };
+        // 6. Select a real rate returned by the carrier.
+        const selectionResult = await graphql(
+            mainSeller.token,
+            `
+            mutation SelectRate(
+                $orderId: ID!
+                $carrierCode: String!
+                $serviceType: String!
+            ) {
+                selectShippingRate(
+                    orderId: $orderId
+                    carrierCode: $carrierCode
+                    serviceType: $serviceType
+                ) {
+                    id
+                    selectedShippingRate {
+                        carrierCode
+                        serviceType
+                        price
+                    }
+                }
+            }
+            `,
+            {
+                orderId: mainOrderId,
+                carrierCode: selectedRate.carrierCode,
+                serviceType: selectedRate.serviceType
+            }
+        );
 
-    const sendWebhook = () =>
-        fetch(`${BACKEND_URL}/webhooks/carrier`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "x-webhook-secret": process.env.CARRIER_WEBHOOK_SECRET
-            },
-            body: JSON.stringify(trackingEvent)
-        });
+        expect(selectionResult.errors).toBeUndefined();
 
-    const firstEvent = await sendWebhook();
-    const duplicateEvent = await sendWebhook();
+        expect(
+            selectionResult.data.selectShippingRate
+                .selectedShippingRate.carrierCode
+        ).toBe(selectedRate.carrierCode);
 
-    expect(firstEvent.status).toBe(200);
-    expect(duplicateEvent.status).toBe(200);
+        // 7. Simulate carrier label-generation failure.
+        await restartCarrier(true);
 
-    // 11. Wait for the mock carrier's automatic tracking events.
-    // The mock sends PICKED_UP, IN_TRANSIT, and DELIVERED.
-    let finalShipment;
+        const failedLabel = await graphql(
+            mainSeller.token,
+            `
+            mutation GenerateLabel($orderId: ID!) {
+                generateShippingLabel(orderId: $orderId) {
+                    id
+                    status
+                    trackingNumber
+                }
+            }
+            `,
+            { orderId: mainOrderId }
+        );
 
-    const deadline = Date.now() + 45000;
+        expect(failedLabel.errors).toBeDefined();
 
-    while (Date.now() < deadline) {
-        const current = await getShipment(
+        const failedShipment = await getShipment(
             mainSeller.token,
             mainOrderId
         );
 
-        if (current.data?.shipment?.status === "DELIVERED") {
-            finalShipment = current.data.shipment;
-            break;
-        }
+        expect(failedShipment.errors).toBeUndefined();
 
-        await pause(500);
+        expect(
+            failedShipment.data.shipment.status
+        ).toBe("LABEL_FAILED");
+
+        // 8. Restore the carrier and retry label generation.
+        await restartCarrier(false);
+
+        const labelResult = await graphql(
+            mainSeller.token,
+            `
+            mutation GenerateLabel($orderId: ID!) {
+                generateShippingLabel(orderId: $orderId) {
+                    id
+                    orderId
+                    carrierCode
+                    trackingNumber
+                    labelReference
+                    status
+                }
+            }
+            `,
+            { orderId: mainOrderId }
+        );
+
+        expect(labelResult.errors).toBeUndefined();
+
+        const shipment = labelResult.data.generateShippingLabel;
+
+        expect(shipment.status).toBe("LABEL_CREATED");
+        expect(shipment.trackingNumber).toBeTruthy();
+        expect(shipment.labelReference).toBeTruthy();
+
+        // 9. Create the manifest. Tracking events start after this step.
+        const manifestResult = await graphql(
+            mainSeller.token,
+            `
+            mutation CreateManifest($shipmentIds: [ID!]!) {
+                createManifest(shipmentIds: $shipmentIds) {
+                    id
+                    manifestReference
+                    carrierCode
+                    shipmentIds
+                    shipmentCount
+                }
+            }
+            `,
+            { shipmentIds: [shipment.id] }
+        );
+
+        expect(manifestResult.errors).toBeUndefined();
+
+        expect(
+            manifestResult.data.createManifest.shipmentCount
+        ).toBe(1);
+
+        // 10. Send the same valid tracking event twice.
+        const eventId = `E2E-DUP-${randomUUID()}`;
+
+        const trackingEvent = {
+            eventId,
+            shipmentId: shipment.id,
+            trackingNumber: shipment.trackingNumber,
+            carrierCode: shipment.carrierCode,
+            eventType: "PICKED_UP",
+            timestamp: new Date().toISOString()
+        };
+
+        const sendWebhook = () =>
+            fetch(`${BACKEND_URL}/webhooks/carrier`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-webhook-secret": process.env.CARRIER_WEBHOOK_SECRET
+                },
+                body: JSON.stringify(trackingEvent)
+            });
+
+        const firstEvent = await sendWebhook();
+        const duplicateEvent = await sendWebhook();
+
+        expect(firstEvent.status).toBe(202);
+        expect(duplicateEvent.status).toBe(202);
+
+        // 11. Wait for the mock carrier's automatic tracking events.
+        // The mock sends PICKED_UP, IN_TRANSIT, and DELIVERED.
+        let finalShipment;
+
+        const deadline = Date.now() + 45000;
+
+        while (Date.now() < deadline) {
+            const current = await getShipment(
+                mainSeller.token,
+                mainOrderId
+            );
+
+            if (current.errors) {
+                console.log("Shipment GraphQL errors:", current.errors);
+            } else {
+                console.log(
+                    "Current shipment status:",
+                    current.data?.shipment?.status
+                );
+            }
+
+            if (current.data?.shipment?.status === "DELIVERED") {
+                finalShipment = current.data.shipment;
+                break;
+            }
+
+            await pause(500);
+        }
+        console.log("CARRIER LOGS:", carrierLogs);
+        console.log("BACKEND LOGS:", backendLogs.slice(-10000));
+        expect(finalShipment).toBeDefined();
+        expect(finalShipment.status).toBe("DELIVERED");
+
+        // 12. Verify the final order status.
+        const finalOrder = await graphql(
+            mainSeller.token,
+            `
+            query GetOrder($id: ID!) {
+                order(id: $id) {
+                    id
+                    status
+                    trackingNumber
+                    carrier
+                }
+            }
+            `,
+            { id: mainOrderId }
+        );
+
+        expect(finalOrder.errors).toBeUndefined();
+
+        expect(finalOrder.data.order.status).toBe("DELIVERED");
+
+        expect(
+            finalOrder.data.order.trackingNumber
+        ).toBe(shipment.trackingNumber);
+
+        // 13. Verify tracking events were persisted and processed.
+        const trackingResult = await graphql(
+            mainSeller.token,
+            `
+            query GetTrackingEvents($shipmentId: ID!) {
+                trackingEvents(shipmentId: $shipmentId) {
+                    eventId
+                    eventType
+                    processingStatus
+                }
+            }
+            `,
+            { shipmentId: shipment.id }
+        );
+
+        expect(trackingResult.errors).toBeUndefined();
+
+        const processedTypes = trackingResult.data.trackingEvents
+            .filter(event => event.processingStatus === "PROCESSED")
+            .map(event => event.eventType);
+
+        expect(processedTypes).toContain("PICKED_UP");
+        expect(processedTypes).toContain("IN_TRANSIT");
+        expect(processedTypes).toContain("DELIVERED");
     }
-
-    expect(finalShipment).toBeDefined();
-    expect(finalShipment.status).toBe("DELIVERED");
-
-    // 12. Verify the final order status.
-    const finalOrder = await graphql(
-        mainSeller.token,
-        `
-        query GetOrder($id: ID!) {
-            order(id: $id) {
-                id
-                status
-                trackingNumber
-                carrier
-            }
-        }
-        `,
-        { id: mainOrderId }
-    );
-
-    expect(finalOrder.errors).toBeUndefined();
-    expect(finalOrder.data.order.status).toBe("DELIVERED");
-    expect(finalOrder.data.order.trackingNumber).toBe(
-        shipment.trackingNumber
-    );
-
-    // 13. Verify tracking events were persisted and processed.
-    const trackingResult = await graphql(
-        mainSeller.token,
-        `
-        query GetTrackingEvents($shipmentId: ID!) {
-            trackingEvents(shipmentId: $shipmentId) {
-                eventId
-                eventType
-                processingStatus
-            }
-        }
-        `,
-        { shipmentId: shipment.id }
-    );
-
-    expect(trackingResult.errors).toBeUndefined();
-
-    const processedTypes = trackingResult.data.trackingEvents
-        .filter(event => event.processingStatus === "PROCESSED")
-        .map(event => event.eventType);
-
-    expect(processedTypes).toContain("PICKED_UP");
-    expect(processedTypes).toContain("IN_TRANSIT");
-    expect(processedTypes).toContain("DELIVERED");
-});
+);

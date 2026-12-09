@@ -1,14 +1,11 @@
-
 import mongoose from "mongoose";
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
 import Order from "../models/order.js";
-
 import {
     generateCarrierLabel,
     createCarrierManifest
 } from "./carrierFulfilmentService.js";
-
 export const allowedTransitions = {
     PENDING: ["LABEL_CREATED", "LABEL_FAILED", "CANCELLED"],
     LABEL_FAILED: ["LABEL_CREATED", "CANCELLED"],
@@ -19,12 +16,10 @@ export const allowedTransitions = {
     DELIVERED: [],
     CANCELLED: []
 };
-
 export const isValidShipmentTransition = (current, next) => {
     return (allowedTransitions[current] || []).includes(next);
 };
-
-const orderStatusForShipment = {
+const orderStatusForShipment = { // shipment status - order status
     PENDING: "PENDING",
     LABEL_CREATED: "PROCESSING",
     LABEL_FAILED: "PROCESSING",
@@ -34,20 +29,16 @@ const orderStatusForShipment = {
     DELIVERED: "DELIVERED",
     CANCELLED: "CANCELLED"
 };
-
 const updateOrderStatus = async (orderId, shipmentStatus) => {
     const orderStatus = orderStatusForShipment[shipmentStatus];
-
     await Order.findOneAndUpdate(
         { id: orderId },
         { $set: { status: orderStatus } },
         { runValidators: true }
     );
 };
-
 const addHistory = (shipment, status, note) => {
     shipment.status = status;
-
     shipment.statusHistory.push({
         status,
         note,
@@ -58,24 +49,19 @@ export const getShipmentById = async (shipmentId) => {
     if (!mongoose.isValidObjectId(shipmentId)) {
         throw new Error("Invalid shipment ID");
     }
-
     return Shipment.findById(shipmentId);
 };
 export const getShipmentByOrderId = async (orderId) => {
     return Shipment.findOne({ orderId });
 };
-
 export const generateShippingLabel = async (order, pickup) => {
     if (!order.selectedShippingRate) {
         throw new Error("Select a shipping service before generating a label");
     }
-
     if (order.status === "CANCELLED") {
         throw new Error("Cannot generate a label for a cancelled order");
     }
-
     let shipment = await Shipment.findOne({ orderId: order.id });
-
     if (
         shipment &&
         shipment.status !== "LABEL_FAILED" &&
@@ -83,11 +69,9 @@ export const generateShippingLabel = async (order, pickup) => {
     ) {
         return shipment;
     }
-
     if (!shipment) {
         shipment = await Shipment.create({
             orderId: order.id,
-
             carrierCode: order.selectedShippingRate.carrierCode,
             carrierName: order.selectedShippingRate.carrierName,
             serviceType: order.selectedShippingRate.serviceType,
@@ -95,12 +79,10 @@ export const generateShippingLabel = async (order, pickup) => {
             currency: order.selectedShippingRate.currency,
             estimatedDeliveryDays:
                 order.selectedShippingRate.estimatedDeliveryDays,
-
             pickupAddress: {
                 city: pickup.city,
                 postalCode: pickup.pickupPincode
             },
-
             deliveryAddress: {
                 street: order.shippingAddress.street,
                 city: order.shippingAddress.city,
@@ -108,11 +90,8 @@ export const generateShippingLabel = async (order, pickup) => {
                 postalCode: order.shippingAddress.postalCode,
                 country: order.shippingAddress.country
             },
-
             packageDetails: order.packageDetails,
-
             status: "PENDING",
-
             statusHistory: [{
                 status: "PENDING",
                 note: "Shipment created",
@@ -129,7 +108,6 @@ export const generateShippingLabel = async (order, pickup) => {
             );
         }
     }
-
     try {
         const label = await generateCarrierLabel({
             shipmentId: String(shipment._id),
@@ -141,20 +119,16 @@ export const generateShippingLabel = async (order, pickup) => {
             delivery: shipment.deliveryAddress,
             packageDetails: shipment.packageDetails
         });
-
         shipment.trackingNumber = label.trackingNumber;
         shipment.labelReference = label.labelReference;
         shipment.labelUrl = label.labelUrl;
         shipment.labelError = null;
-
         addHistory(
             shipment,
             "LABEL_CREATED",
             "Shipping label generated successfully"
         );
-
         await shipment.save();
-
         await Order.findOneAndUpdate(
             { id: order.id },
             {
@@ -165,17 +139,14 @@ export const generateShippingLabel = async (order, pickup) => {
                 }
             }
         );
-
         return shipment;
     } catch (error) {
         shipment.labelError = error.message;
-
         addHistory(
             shipment,
             "LABEL_FAILED",
             error.message
         );
-
         await shipment.save();
 
         await updateOrderStatus(order.id, "LABEL_FAILED");
@@ -188,9 +159,7 @@ export const updateShipmentStatus = async (shipmentId, nextStatus) => {
     if (!mongoose.isValidObjectId(shipmentId)) {
         throw new Error("Invalid shipment ID");
     }
-
     const shipment = await Shipment.findById(shipmentId);
-
     if (!shipment) {
         throw new Error("Shipment not found");
     }
@@ -206,19 +175,14 @@ export const updateShipmentStatus = async (shipmentId, nextStatus) => {
         nextStatus,
         `Shipment status changed to ${nextStatus}`
     );
-
     await shipment.save();
-
     await updateOrderStatus(shipment.orderId, nextStatus);
-
     return shipment;
 };
-
 export const createShipmentManifest = async (shipmentIds) => {
     if (!Array.isArray(shipmentIds) || shipmentIds.length === 0) {
         throw new Error("At least one shipment is required");
     }
-
     const uniqueIds = [...new Set(shipmentIds.map(String))];
 
     if (uniqueIds.length !== shipmentIds.length) {
@@ -228,17 +192,13 @@ export const createShipmentManifest = async (shipmentIds) => {
     if (!uniqueIds.every(mongoose.isValidObjectId)) {
         throw new Error("One or more shipment IDs are invalid");
     }
-
     const shipments = await Shipment.find({
         _id: { $in: uniqueIds }
     });
-
     if (shipments.length !== uniqueIds.length) {
         throw new Error("One or more shipments were not found");
     }
-
     const first = shipments[0];
-
     if (shipments.some(s => s.status !== "LABEL_CREATED")) {
         throw new Error(
             "Only shipments with LABEL_CREATED status can be manifested"
@@ -293,4 +253,105 @@ export const getManifestById = async (id) => {
     }
 
     return Manifest.findById(id);
+};
+export const applyCarrierTrackingEvent = async ({
+    shipmentId,
+    carrierCode,
+    trackingNumber,
+    eventId,
+    nextStatus
+}) => {
+    if (!mongoose.isValidObjectId(shipmentId)) {
+        throw new Error("Invalid shipment ID");
+    }
+
+    const shipment = await Shipment.findOne({
+        _id: shipmentId,
+        carrierCode,
+        trackingNumber
+    });
+
+    if (!shipment) {
+        return {
+            outcome: "NOT_FOUND"
+        };
+    }
+
+    // Check whether this exact event was already applied.
+    const alreadyApplied = shipment.statusHistory.some(
+        history => history.eventId === eventId
+    );
+
+    if (alreadyApplied) {
+        return {
+            outcome: "DUPLICATE",
+            shipment
+        };
+    }
+
+    if (!isValidShipmentTransition(shipment.status, nextStatus)) {
+        return {
+            outcome: "INVALID_TRANSITION",
+            currentStatus: shipment.status,
+            nextStatus
+        };
+    }
+
+    const previousStatus = shipment.status;
+
+    // Atomic update: only one worker can apply this event.
+    const updatedShipment = await Shipment.findOneAndUpdate(
+        {
+            _id: shipmentId,
+            carrierCode,
+            trackingNumber,
+            status: previousStatus,
+            "statusHistory.eventId": { $ne: eventId }
+        },
+        {
+            $set: {
+                status: nextStatus
+            },
+            $push: {
+                statusHistory: {
+                    eventId,
+                    status: nextStatus,
+                    note: `Carrier tracking event ${eventId} applied`,
+                    changedAt: new Date()
+                }
+            }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (updatedShipment) {
+        await updateOrderStatus(updatedShipment.orderId, nextStatus);
+
+        return {
+            outcome: "APPLIED",
+            shipment: updatedShipment
+        };
+    }
+
+    // Another worker may have applied the same event first.
+    const latestShipment = await Shipment.findById(shipmentId);
+
+    if (
+        latestShipment?.statusHistory.some(
+            history => history.eventId === eventId
+        )
+    ) {
+        return {
+            outcome: "DUPLICATE",
+            shipment: latestShipment
+        };
+    }
+
+    return {
+        outcome: "CONFLICT",
+        currentStatus: latestShipment?.status
+    };
 };

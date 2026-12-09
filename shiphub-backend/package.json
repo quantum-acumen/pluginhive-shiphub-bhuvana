@@ -8,8 +8,9 @@
     "start": "node server.js",
     "lint": "eslint .",
     "migrate:seller-password": "node migrations/add-seller-password.js",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand",
+    "worker": "node workers/carrierTrackingWorker.js"
   },
   "keywords": [],
   "author": "",
@@ -18,6 +19,7 @@
   "dependencies": {
     "@apollo/server": "^5.5.4",
     "@as-integrations/express5": "^1.1.2",
+    "@aws-sdk/client-sqs": "^3.1186.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
@@ -27,12 +29,14 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.2",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
-    "jest": "^30.5.2"
+    "jest": "^30.5.2",
+    "socket.io-client": "^4.8.4"
   }
 }

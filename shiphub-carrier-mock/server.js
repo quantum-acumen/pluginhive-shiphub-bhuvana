@@ -1,4 +1,3 @@
-
 import express from "express";
 import { randomUUID } from "node:crypto";
 
@@ -82,14 +81,6 @@ const calculateRates = (shipment) => {
             basePrice: 40,
             perKg: 22,
             deliveryDays: sameCity ? 2 : 4
-        },
-        {
-            carrierCode: "SHIPHUB_ECONOMY",
-            carrierName: "ShipHub Economy",
-            serviceType: "Economy",
-            basePrice: 30,
-            perKg: 16,
-            deliveryDays: sameCity ? 3 : 6
         }
     ];
 
@@ -115,7 +106,199 @@ const calculateRates = (shipment) => {
         .sort((a, b) => a.price - b.price);
 };
 
+const SUPPORTED_CARRIERS = ["MOCK_EXPRESS", "SWIFT_POST"];
+
+const createDefaultFailureConfig = (carrierCode) => {
+    const prefix =
+        carrierCode === "MOCK_EXPRESS"
+            ? "MOCK_EXPRESS"
+            : "SWIFT_POST";
+
+    return {
+        mode: process.env[`${prefix}_FAILURE_MODE`] || "off",
+        delayMs: Number(process.env[`${prefix}_DELAY_MS`] || 5000),
+        failEveryN: Number(process.env[`${prefix}_FAIL_EVERY_N`] || 3),
+        statusCode: Number(process.env[`${prefix}_STATUS_CODE`] || 503)
+    };
+};
+
+const carrierFailureConfig = {
+    MOCK_EXPRESS: createDefaultFailureConfig("MOCK_EXPRESS"),
+    SWIFT_POST: createDefaultFailureConfig("SWIFT_POST")
+};
+
+const carrierFailureCounters = {
+    MOCK_EXPRESS: 0,
+    SWIFT_POST: 0
+};
+
+const FAILURE_MODES = [
+    "off",
+    "server_error",
+    "slow",
+    "intermittent",
+    "malformed"
+];
+
+const sleep = (ms) =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+const applyCarrierFailure = async (carrierCode, res) => {
+    const config = carrierFailureConfig[carrierCode];
+
+    if (!config || config.mode === "off") {
+        return false;
+    }
+
+    if (config.mode === "server_error") {
+        res.status(config.statusCode).json({
+            success: false,
+            message: `${carrierCode} is temporarily unavailable`
+        });
+        return true;
+    }
+
+    if (config.mode === "slow") {
+        await sleep(config.delayMs);
+        return false;
+    }
+
+    if (config.mode === "intermittent") {
+        carrierFailureCounters[carrierCode]++;
+
+        if (
+            carrierFailureCounters[carrierCode] %
+            config.failEveryN === 0
+        ) {
+            res.status(config.statusCode).json({
+                success: false,
+                message: `${carrierCode} intermittent failure`
+            });
+            return true;
+        }
+
+        return false;
+    }
+
+    if (config.mode === "malformed") {
+        res.json({
+            success: true,
+            rates: "invalid-rate-data"
+        });
+        return true;
+    }
+
+    return false;
+};
+
+const authenticateFailureAdmin = (req, res, next) => {
+    const adminToken = process.env.MOCK_FAILURE_ADMIN_TOKEN;
+
+    if (!adminToken) {
+        return res.status(503).json({
+            success: false,
+            message: "Failure injection admin token is not configured"
+        });
+    }
+
+    if (req.headers["x-admin-token"] !== adminToken) {
+        return res.status(401).json({
+            success: false,
+            message: "Unauthorized"
+        });
+    }
+
+    next();
+};
+
+// Inspect current failure-injection settings
+app.get(
+    "/admin/failure-injection",
+    authenticateFailureAdmin,
+    (req, res) => {
+        return res.json({
+            success: true,
+            carriers: carrierFailureConfig
+        });
+    }
+);
+
+// Update failure-injection settings without restarting the server
+app.post(
+    "/admin/failure-injection",
+    authenticateFailureAdmin,
+    (req, res) => {
+        const { carrierCode, mode, delayMs, failEveryN, statusCode } =
+            req.body;
+
+        if (!SUPPORTED_CARRIERS.includes(carrierCode)) {
+            return res.status(400).json({
+                success: false,
+                message: "Unsupported carrier code"
+            });
+        }
+
+        if (!FAILURE_MODES.includes(mode)) {
+            return res.status(400).json({
+                success: false,
+                message: `Mode must be one of: ${FAILURE_MODES.join(", ")}`
+            });
+        }
+
+        if (
+            delayMs !== undefined &&
+            (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 60000)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "delayMs must be an integer between 0 and 60000"
+            });
+        }
+
+        if (
+            failEveryN !== undefined &&
+            (!Number.isInteger(failEveryN) || failEveryN < 1)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "failEveryN must be a positive integer"
+            });
+        }
+
+        if (
+            statusCode !== undefined &&
+            ![500, 502, 503, 504].includes(statusCode)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "statusCode must be 500, 502, 503, or 504"
+            });
+        }
+
+        carrierFailureConfig[carrierCode] = {
+            ...carrierFailureConfig[carrierCode],
+            mode,
+            ...(delayMs !== undefined && { delayMs }),
+            ...(failEveryN !== undefined && { failEveryN }),
+            ...(statusCode !== undefined && { statusCode })
+        };
+
+        carrierFailureCounters[carrierCode] = 0;
+
+        console.log(
+            `[Failure Injection] ${carrierCode} mode changed to ${mode}`
+        );
+
+        return res.json({
+            success: true,
+            message: `Failure injection updated for ${carrierCode}`,
+            config: carrierFailureConfig[carrierCode]
+        });
+    }
+);
+
 // Get shipping rates
+
 app.post("/api/rates", async (req, res) => {
     try {
         const {
@@ -143,10 +326,33 @@ app.post("/api/rates", async (req, res) => {
             });
         }
 
-        const delay = Number(process.env.MOCK_CARRIER_DELAY_MS || 0);
+        const requestedCarriers =
+            Array.isArray(allowedCarrierCodes) &&
+            allowedCarrierCodes.length > 0
+                ? allowedCarrierCodes
+                : SUPPORTED_CARRIERS;
 
-        if (delay > 0) {
-            await new Promise(resolve => setTimeout(resolve, delay));
+        // The backend normally requests one carrier per API call.
+        // Apply failure injection independently to that carrier.
+        for (const carrierCode of requestedCarriers) {
+            if (!SUPPORTED_CARRIERS.includes(carrierCode)) {
+                continue;
+            }
+
+            const failed = await applyCarrierFailure(carrierCode, res);
+
+            if (failed) {
+                return;
+            }
+        }
+
+        // Keep support for the existing global delay setting.
+        const globalDelay = Number(
+            process.env.MOCK_CARRIER_DELAY_MS || 0
+        );
+
+        if (globalDelay > 0) {
+            await sleep(globalDelay);
         }
 
         const rates = calculateRates({
@@ -170,9 +376,6 @@ app.post("/api/rates", async (req, res) => {
     }
 });
 
-// ========================================
-// DAY 14: AUTOMATIC TRACKING EVENTS
-// ========================================
 
 const scheduleAutomaticTrackingEvents = (label) => {
     const events = [
@@ -342,7 +545,6 @@ app.post("/api/manifests", async (req, res) => {
         };
 
         generatedManifests.set(existingKey, manifest);
-        // Start automatic tracking events after manifest creation
         shipmentIds.forEach((shipmentId) => {
             const label = generatedLabels.get(shipmentId);
 
@@ -365,23 +567,12 @@ app.post("/api/manifests", async (req, res) => {
     }
 });
 
-// ========================================
-// DAY 14: WEBHOOK RETRY + CIRCUIT BREAKER
-// ========================================
-
-const deliveryRecords = new Map();
-
+const deliveryRecords = new Map(); //circuit breaker
 const retryDelays = (
     process.env.MOCK_WEBHOOK_RETRY_DELAYS_MS || "1000,2000,4000,8000"
 ).split(",").map(Number);
-
-const sleep = (ms) =>
-    new Promise(resolve => setTimeout(resolve, ms));
-
-// Circuit breaker configuration
 const FAILURE_THRESHOLD = 3;
 const OPEN_DURATION_MS = 15000;
-
 const circuitBreaker = {
     state: "CLOSED",
     failureCount: 0,

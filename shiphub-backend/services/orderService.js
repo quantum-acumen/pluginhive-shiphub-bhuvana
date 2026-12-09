@@ -1,6 +1,5 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
-
 export const createOrder = async (
     customer,
     product,
@@ -10,9 +9,7 @@ export const createOrder = async (
 ) => {
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
-
     const existingOrder = await Order.findOne({ idempotencyKey });
-
     if (existingOrder) {
         if (
             existingOrder.customer !== normalizedCustomer ||
@@ -22,10 +19,8 @@ export const createOrder = async (
         ) {
             return { conflict: true };
         }
-
         return { order: existingOrder, duplicate: true };
     }
-
     const newOrder = new Order({
         id: `ORD-${randomUUID()}`,
         customer: normalizedCustomer,
@@ -39,19 +34,15 @@ export const createOrder = async (
 
     try {
         const savedOrder = await newOrder.save();
-
         return { order: savedOrder, duplicate: false };
     } catch (error) {
         if (error.code !== 11000) {
             throw error;
         }
-
         const duplicateOrder = await Order.findOne({ idempotencyKey });
-
         if (!duplicateOrder) {
             throw error;
         }
-
         if (
             duplicateOrder.customer !== normalizedCustomer ||
             duplicateOrder.product !== normalizedProduct ||
@@ -64,7 +55,6 @@ export const createOrder = async (
         return { order: duplicateOrder, duplicate: true };
     }
 };
-
 export const getAllOrders = async (
     status,
     page,
@@ -72,17 +62,13 @@ export const getAllOrders = async (
     sellerId = null
 ) => {
     const filter = {};
-
     if (status) {
         filter.status = status;
     }
-
     if (sellerId !== null) {
         filter.sellerId = Number(sellerId);
     }
-
     const skip = (page - 1) * limit;
-
     const [paginatedOrders, totalRecords] = await Promise.all([
         Order.find(filter)
             .sort({ createdAt: -1 })
@@ -91,7 +77,6 @@ export const getAllOrders = async (
 
         Order.countDocuments(filter)
     ]);
-
     return {
         data: paginatedOrders,
         currentPage: page,
@@ -100,7 +85,6 @@ export const getAllOrders = async (
         totalPages: Math.ceil(totalRecords / limit)
     };
 };
-
 export const getOrderById = async (id, sellerId = null) => {
     const filter = { id };
 
@@ -155,23 +139,17 @@ export const saveSelectedShippingRate = async (
     sellerId = null
 ) => {
     const filter = { id };
-
     if (sellerId !== null) {
         filter.sellerId = Number(sellerId);
     }
-
     const order = await Order.findOne(filter);
-
     if (!order) {
         return null;
     }
-
     order.selectedShippingRate = {
         ...rate,
         selectedAt: new Date()
     };
-
     order.carrier = rate.carrierName;
-
     return await order.save();
 };

@@ -1,3 +1,4 @@
+
 services:
   mongodb:
     ports:
@@ -6,3 +7,20 @@ services:
   postgres:
     ports:
       - "127.0.0.1:5433:5432"
+
+  localstack:
+    image: localstack/localstack:3
+    environment:
+      SERVICES: sqs
+      DEFAULT_REGION: us-east-1
+    ports:
+      - "127.0.0.1:4566:4566"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://localhost:4566/_localstack/health >/dev/null"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20

@@ -10,10 +10,15 @@ import {
 import express from "express";
 import { createServer } from "node:http";
 
-const processCarrierTrackingEventMock = jest.fn();
+const sendCarrierTrackingEventMock = jest.fn();
+const validateCarrierTrackingEventMock = jest.fn();
+
+jest.unstable_mockModule("../services/sqsService.js", () => ({
+    sendCarrierTrackingEvent: sendCarrierTrackingEventMock
+}));
 
 jest.unstable_mockModule("../services/webhookService.js", () => ({
-    processCarrierTrackingEvent: processCarrierTrackingEventMock
+    validateCarrierTrackingEvent: validateCarrierTrackingEventMock
 }));
 
 const webhookRoutes = (await import("../routes/webhookRoutes.js")).default;
@@ -32,10 +37,12 @@ describe("Webhook HTTP authentication", () => {
     beforeEach(async () => {
         process.env.CARRIER_WEBHOOK_SECRET = validSecret;
 
-        processCarrierTrackingEventMock.mockReset();
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 200,
-            body: { success: true }
+        validateCarrierTrackingEventMock.mockReset();
+        validateCarrierTrackingEventMock.mockReturnValue(null);
+
+        sendCarrierTrackingEventMock.mockReset();
+        sendCarrierTrackingEventMock.mockResolvedValue({
+            messageId: "SQS-MESSAGE-001"
         });
 
         server = createServer(app);
@@ -69,7 +76,7 @@ describe("Webhook HTTP authentication", () => {
         });
 
         expect(response.status).toBe(401);
-        expect(processCarrierTrackingEventMock).not.toHaveBeenCalled();
+        expect(sendCarrierTrackingEventMock).not.toHaveBeenCalled();
     });
 
     test("should reject an incorrect webhook secret", async () => {
@@ -83,7 +90,7 @@ describe("Webhook HTTP authentication", () => {
         });
 
         expect(response.status).toBe(401);
-        expect(processCarrierTrackingEventMock).not.toHaveBeenCalled();
+        expect(sendCarrierTrackingEventMock).not.toHaveBeenCalled();
     });
 
     test("should return 503 when webhook authentication is not configured", async () => {
@@ -99,10 +106,26 @@ describe("Webhook HTTP authentication", () => {
         });
 
         expect(response.status).toBe(503);
-        expect(processCarrierTrackingEventMock).not.toHaveBeenCalled();
+        expect(sendCarrierTrackingEventMock).not.toHaveBeenCalled();
     });
 
-    test("should process a request with the correct webhook secret", async () => {
+    test("should reject an invalid payload", async () => {
+        validateCarrierTrackingEventMock.mockReturnValue("Invalid eventType");
+
+        const response = await fetch(`${baseUrl}/webhooks/carrier`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-webhook-secret": validSecret
+            },
+            body: JSON.stringify({ eventId: "EVENT-001" })
+        });
+
+        expect(response.status).toBe(400);
+        expect(sendCarrierTrackingEventMock).not.toHaveBeenCalled();
+    });
+
+    test("should accept a valid request and send it to SQS", async () => {
         const payload = { eventId: "EVENT-001" };
 
         const response = await fetch(`${baseUrl}/webhooks/carrier`, {
@@ -114,8 +137,14 @@ describe("Webhook HTTP authentication", () => {
             body: JSON.stringify(payload)
         });
 
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ success: true });
-        expect(processCarrierTrackingEventMock).toHaveBeenCalledWith(payload);
+        expect(response.status).toBe(202);
+        expect(await response.json()).toEqual({
+            success: true,
+            message: "Tracking event accepted for processing",
+            messageId: "SQS-MESSAGE-001"
+        });
+
+        expect(validateCarrierTrackingEventMock).toHaveBeenCalledWith(payload);
+        expect(sendCarrierTrackingEventMock).toHaveBeenCalledWith(payload);
     });
 });

@@ -1,6 +1,4 @@
-
 import mongoose from "mongoose";
-
 const shipmentStatusValues = [
     "PENDING",
     "LABEL_CREATED",
@@ -11,7 +9,6 @@ const shipmentStatusValues = [
     "DELIVERED",
     "CANCELLED"
 ];
-
 const statusHistorySchema = new mongoose.Schema({
     status: {
         type: String,
@@ -25,9 +22,12 @@ const statusHistorySchema = new mongoose.Schema({
     changedAt: {
         type: Date,
         default: Date.now
-    }
+    },
+    eventId: {
+        type: String,
+        default: null
+    },
 }, { _id: false });
-
 const shipmentSchema = new mongoose.Schema({
     orderId: {
         type: String,
@@ -126,9 +126,6 @@ const shipmentSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
-
 shipmentSchema.index({ status: 1, createdAt: -1 });
-
 const Shipment = mongoose.model("Shipment", shipmentSchema);
-
 export default Shipment;

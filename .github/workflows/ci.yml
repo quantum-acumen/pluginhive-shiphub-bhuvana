@@ -34,6 +34,19 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+      localstack:
+        image: localstack/localstack:3
+        env:
+          SERVICES: sqs
+          DEFAULT_REGION: us-east-1
+        ports:
+          - 4566:4566
+        options: >-
+          --health-cmd "curl -f http://localhost:4566/_localstack/health || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
     env:
       MONGO_URI: mongodb://127.0.0.1:27017/shiphub_test
       PG_HOST: 127.0.0.1
@@ -47,6 +60,11 @@ jobs:
       CARRIER_API_URL: http://127.0.0.1:4401
       SHIPHUB_WEBHOOK_URL: http://127.0.0.1:3301/webhooks/carrier
       VITE_API_URL: http://localhost:3000
+
+      AWS_REGION: us-east-1
+      SQS_ENDPOINT: http://127.0.0.1:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
 
     steps:
       - name: Checkout repository

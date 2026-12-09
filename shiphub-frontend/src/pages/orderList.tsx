@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { io } from "socket.io-client";
 import type { Order } from "../types/order";
 import { graphqlRequest } from "../lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
 interface Pagination {
     currentPage: number;
     pageSize: number;
@@ -9,10 +10,19 @@ interface Pagination {
     totalPages: number;
 }
 
+interface ShipmentStatusUpdate {
+    orderId: string;
+    shipmentId: string;
+    orderStatus: string;
+    shipmentStatus: string;
+    trackingNumber: string | null;
+}
+
 function OrderList() {
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [connected, setConnected] = useState(false);
 
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
@@ -25,65 +35,130 @@ function OrderList() {
         totalPages: 0
     });
 
-    useEffect(() => {
-        const fetchOrders = async () => {
-            setLoading(true);
-            setError("");
+    const fetchOrders = useCallback(async () => {
+        setLoading(true);
+        setError("");
 
-            try {
-                const query = `
-                    query GetOrders($status: OrderStatus, $page: Int, $limit: Int) {
-                        orders(status: $status, page: $page, limit: $limit) {
-                            data {
-                                id
-                                customer
-                                product
-                                status
-                            }
-                            currentPage
-                            pageSize
-                            totalRecords
-                            totalPages
+        try {
+            const query = `
+                query GetOrders($status: OrderStatus, $page: Int, $limit: Int) {
+                    orders(status: $status, page: $page, limit: $limit) {
+                        data {
+                            id
+                            customer
+                            product
+                            status
                         }
+                        currentPage
+                        pageSize
+                        totalRecords
+                        totalPages
                     }
-                `;
+                }
+            `;
 
-                const data = await graphqlRequest<{
-                    orders: {
-                        data: Order[];
-                        currentPage: number;
-                        pageSize: number;
-                        totalRecords: number;
-                        totalPages: number;
-                    };
-                }>(query, {
-                    status: status || null,
-                    page,
-                    limit
-                });
+            const data = await graphqlRequest<{
+                orders: {
+                    data: Order[];
+                    currentPage: number;
+                    pageSize: number;
+                    totalRecords: number;
+                    totalPages: number;
+                };
+            }>(query, {
+                status: status || null,
+                page,
+                limit
+            });
 
-                setOrders(data.orders.data);
+            setOrders(data.orders.data);
 
-                setPagination({
-                    currentPage: data.orders.currentPage,
-                    pageSize: data.orders.pageSize,
-                    totalRecords: data.orders.totalRecords,
-                    totalPages: data.orders.totalPages
-                });
-
-            } catch (err) {
-                setError(
-                    err instanceof Error ? err.message : "Something went wrong"
-                );
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchOrders();
+            setPagination({
+                currentPage: data.orders.currentPage,
+                pageSize: data.orders.pageSize,
+                totalRecords: data.orders.totalRecords,
+                totalPages: data.orders.totalPages
+            });
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Something went wrong"
+            );
+        } finally {
+            setLoading(false);
+        }
     }, [page, limit, status]);
+        // Keep the latest fetch function and filter available to the socket.
+    const fetchOrdersRef = useRef(fetchOrders);
+    const statusRef = useRef(status);
 
-              
+    useEffect(() => {
+        fetchOrdersRef.current = fetchOrders;
+        statusRef.current = status;
+    }, [fetchOrders, status]);
+
+    // Fetch orders when pagination or status filter changes.
+    useEffect(() => {
+        const timeoutId = window.setTimeout(() => {
+            void fetchOrders();
+        }, 0);
+
+        return () => window.clearTimeout(timeoutId);
+    }, [fetchOrders]);
+
+       // Connect once when the order list page mounts.
+    useEffect(() => {
+        const token = sessionStorage.getItem("shiphub_token");
+
+        if (!token) {
+            return;
+        }
+
+        const socket = io(import.meta.env.VITE_API_URL, {
+            auth: { token }
+        });
+
+        socket.on("connect", () => {
+            setConnected(true);
+
+            // Refresh orders after connecting or reconnecting.
+            void fetchOrdersRef.current();
+        });
+
+        socket.on("disconnect", () => {
+            setConnected(false);
+        });
+
+        socket.on("connect_error", () => {
+            setConnected(false);
+        });
+
+        socket.on(
+            "shipment:status_updated",
+            (update: ShipmentStatusUpdate) => {
+                setOrders((currentOrders) =>
+                    currentOrders.map((order) =>
+                        order.id === update.orderId
+                            ? { ...order, status: update.orderStatus }
+                            : order
+                    )
+                );
+
+                // Refresh if the updated order no longer matches the filter.
+                const currentStatus = statusRef.current;
+
+                if (
+                    currentStatus &&
+                    currentStatus !== update.orderStatus
+                ) {
+                    void fetchOrdersRef.current();
+                }
+            }
+        );
+
+        return () => {
+            socket.disconnect();
+        };
+    }, []);
 
     const handleStatusChange = (value: string) => {
         setStatus(value);
@@ -97,11 +172,13 @@ function OrderList() {
 
     return (
         <div className="orders-page">
-
             <div className="page-heading">
                 <div>
                     <h1>Orders</h1>
                     <p>Manage and track all your shipping orders.</p>
+                    <p className="message">
+                        Live updates: {connected ? "Connected" : "Disconnected"}
+                    </p>
                 </div>
             </div>
 
@@ -114,7 +191,6 @@ function OrderList() {
             </div>
 
             <div className="orders-card">
-
                 <div className="orders-toolbar">
                     <div>
                         <h2>All Orders</h2>
@@ -196,9 +272,11 @@ function OrderList() {
                 )}
 
                 <div className="pagination">
-
                     <p>
-                        Showing {pagination.totalRecords === 0 ? 0 : (page - 1) * limit + 1}
+                        Showing{" "}
+                        {pagination.totalRecords === 0
+                            ? 0
+                            : (page - 1) * limit + 1}
                         {" - "}
                         {Math.min(page * limit, pagination.totalRecords)}
                         {" of "}
@@ -224,9 +302,7 @@ function OrderList() {
                             Next
                         </button>
                     </div>
-
                 </div>
-
             </div>
         </div>
     );
