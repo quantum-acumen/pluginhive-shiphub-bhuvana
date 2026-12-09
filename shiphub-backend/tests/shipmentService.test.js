@@ -10,7 +10,7 @@ const shipmentFindOneMock = jest.fn();
 const shipmentCreateMock = jest.fn();
 const shipmentFindByIdMock = jest.fn();
 const shipmentFindMock = jest.fn();
-
+const shipmentFindOneAndUpdateMock = jest.fn();
 const manifestCreateMock = jest.fn();
 
 const orderFindOneAndUpdateMock = jest.fn();
@@ -27,6 +27,7 @@ jest.unstable_mockModule("mongoose", () => ({
 jest.unstable_mockModule("../models/shipment.js", () => ({
     default: {
         findOne: shipmentFindOneMock,
+        findOneAndUpdate: shipmentFindOneAndUpdateMock,
         create: shipmentCreateMock,
         findById: shipmentFindByIdMock,
         find: shipmentFindMock
@@ -55,7 +56,8 @@ const { default: mongoose } = await import("mongoose");
 const {
     generateShippingLabel,
     updateShipmentStatus,
-    createShipmentManifest
+    createShipmentManifest,
+    applyCarrierTrackingEvent
 } = await import("../services/shipmentService.js");
 
 const makeShipment = (overrides = {}) => ({
@@ -467,4 +469,125 @@ describe("Shipment service unit tests", () => {
 
         expect(orderFindOneAndUpdateMock).toHaveBeenCalledTimes(2);
     });
+
+    test("should apply a carrier tracking event atomically", async () => {
+        const shipment = makeShipment({
+            status: "PICKED_UP"
+        });
+
+        const updatedShipment = makeShipment({
+            status: "IN_TRANSIT",
+            statusHistory: [{
+                eventId: "EVENT-101",
+                status: "IN_TRANSIT"
+            }]
+        });
+
+        shipmentFindOneMock.mockResolvedValue(shipment);
+        shipmentFindOneAndUpdateMock.mockResolvedValue(updatedShipment);
+
+        const result = await applyCarrierTrackingEvent({
+            shipmentId: shipment._id,
+            carrierCode: shipment.carrierCode,
+            trackingNumber: "TRACK-101",
+            eventId: "EVENT-101",
+            nextStatus: "IN_TRANSIT"
+        });
+
+        expect(result.outcome).toBe("APPLIED");
+
+        expect(shipmentFindOneAndUpdateMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                _id: shipment._id,
+                carrierCode: shipment.carrierCode,
+                trackingNumber: "TRACK-101",
+                status: "PICKED_UP",
+                "statusHistory.eventId": { $ne: "EVENT-101" }
+            }),
+            expect.objectContaining({
+                $set: { status: "IN_TRANSIT" },
+                $push: {
+                    statusHistory: expect.objectContaining({
+                        eventId: "EVENT-101",
+                        status: "IN_TRANSIT"
+                    })
+                }
+            }),
+            expect.objectContaining({
+                new: true,
+                runValidators: true
+            })
+        );
+    });
+
+    test("should not apply an event that already exists in shipment history", async () => {
+        const shipment = makeShipment({
+            status: "IN_TRANSIT",
+            statusHistory: [{
+                eventId: "EVENT-101",
+                status: "IN_TRANSIT"
+            }]
+        });
+
+        shipmentFindOneMock.mockResolvedValue(shipment);
+
+        const result = await applyCarrierTrackingEvent({
+            shipmentId: shipment._id,
+            carrierCode: shipment.carrierCode,
+            trackingNumber: "TRACK-101",
+            eventId: "EVENT-101",
+            nextStatus: "IN_TRANSIT"
+        });
+
+        expect(result.outcome).toBe("DUPLICATE");
+        expect(shipmentFindOneAndUpdateMock).not.toHaveBeenCalled();
+        expect(orderFindOneAndUpdateMock).not.toHaveBeenCalled();
+    });
+
+    test("should reject an invalid carrier tracking transition", async () => {
+        const shipment = makeShipment({
+            status: "DELIVERED"
+        });
+
+        shipmentFindOneMock.mockResolvedValue(shipment);
+
+        const result = await applyCarrierTrackingEvent({
+            shipmentId: shipment._id,
+            carrierCode: shipment.carrierCode,
+            trackingNumber: "TRACK-101",
+            eventId: "EVENT-102",
+            nextStatus: "PICKED_UP"
+        });
+
+        expect(result.outcome).toBe("INVALID_TRANSITION");
+        expect(shipmentFindOneAndUpdateMock).not.toHaveBeenCalled();
+        expect(orderFindOneAndUpdateMock).not.toHaveBeenCalled();
+    });
+
+    test("should detect a concurrent shipment update conflict", async () => {
+        const shipment = makeShipment({
+            status: "PICKED_UP"
+        });
+
+        const latestShipment = makeShipment({
+            status: "IN_TRANSIT"
+        });
+
+        shipmentFindOneMock.mockResolvedValue(shipment);
+        shipmentFindOneAndUpdateMock.mockResolvedValue(null);
+        shipmentFindByIdMock.mockResolvedValue(latestShipment);
+
+        const result = await applyCarrierTrackingEvent({
+            shipmentId: shipment._id,
+            carrierCode: shipment.carrierCode,
+            trackingNumber: "TRACK-101",
+            eventId: "EVENT-103",
+            nextStatus: "IN_TRANSIT"
+        });
+
+        expect(result.outcome).toBe("CONFLICT");
+        expect(result.currentStatus).toBe("IN_TRANSIT");
+        expect(shipmentFindOneAndUpdateMock).toHaveBeenCalledTimes(1);
+    });
+
 });

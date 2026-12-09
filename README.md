@@ -2225,7 +2225,67 @@ Carrier tracking events are now decoupled from the webhook request through a rea
 A separate Docker Compose worker processes events asynchronously, updates shipment information in MongoDB, handles retries and uses a DLQ for repeatedly failing messages.
 
 The application uses a dedicated least-privilege IAM identity, and structured logs record processing outcomes.
-## 22. Conclusion
+
+## Day 24: Reliable Carrier Tracking Events
+
+### Delivery guarantees
+
+- SQS Standard queues provide at-least-once delivery. Duplicate messages are possible.
+- Exactly-once processing is not guaranteed by SQS.
+- ShipHub uses durable event IDs and MongoDB unique constraints to prevent duplicate event application.
+- Atomic event claiming prevents concurrent workers from processing the same event simultaneously.
+- Duplicate and ignored events are acknowledged without applying another shipment update.
+
+### Retry configuration
+
+| Setting | Value |
+|---|---|
+| Main queue visibility timeout | 60 seconds |
+| Maximum receive count | 3 |
+| Long polling | 20 seconds |
+| DLQ visibility timeout | 30 seconds |
+| Message retention | 4 days |
+
+Temporary failures, such as database errors, are not acknowledged. SQS makes the message visible again after the visibility timeout.
+
+Permanent failures, such as invalid payloads and unknown shipments, are rejected and acknowledged. Invalid shipment transitions are recorded as ignored without changing shipment status.
+
+### Dead-letter queue
+
+Main queue: `shiphub-dev-carrier-tracking-events`
+
+DLQ: `shiphub-dev-carrier-tracking-dlq`
+
+The main queue's redrive policy sends messages to the DLQ after the configured maximum receive count of 3.
+
+### DLQ inspection and recovery
+
+1. Inspect DLQ messages and identify their event IDs and failure reasons.
+2. Check application logs and the corresponding tracking event in MongoDB.
+3. Fix the underlying issue before replaying.
+4. If the original payload is valid, use SQS redrive to move messages back to the source queue.
+5. If the payload itself is invalid, publish a corrected message with an appropriate event ID instead of replaying the invalid body.
+6. Verify successful processing and shipment status before removing any remaining failed messages.
+
+Example redrive command:
+
+```bash
+aws sqs start-message-move-task \
+  --source-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq \
+  --destination-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events \
+  --region ap-south-2
+```
+
+### Verification
+
+- Automated test suites: 12 passed.
+- Automated tests: 137 passed.
+- Main queue redrive policy verified.
+- DLQ existence and source queue association verified.
+- Two messages confirmed in the DLQ.
+- Duplicate event handling and concurrent processing protection tested.
+
+## 23. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 

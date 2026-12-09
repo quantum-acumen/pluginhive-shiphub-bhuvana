@@ -1,3 +1,4 @@
+
 import {
     jest,
     describe,
@@ -6,28 +7,23 @@ import {
     beforeEach
 } from "@jest/globals";
 
-const shipmentFindOneMock = jest.fn();
 const trackingEventCreateMock = jest.fn();
 const trackingEventFindOneMock = jest.fn();
-const updateShipmentStatusMock = jest.fn();
-const isValidShipmentTransitionMock = jest.fn();
-
-jest.unstable_mockModule("../models/shipment.js", () => ({
-    default: {
-        findOne: shipmentFindOneMock
-    }
-}));
+const trackingEventFindOneAndUpdateMock = jest.fn();
+const trackingEventUpdateOneMock = jest.fn();
+const applyCarrierTrackingEventMock = jest.fn();
 
 jest.unstable_mockModule("../models/trackingEvent.js", () => ({
     default: {
         create: trackingEventCreateMock,
-        findOne: trackingEventFindOneMock
+        findOne: trackingEventFindOneMock,
+        findOneAndUpdate: trackingEventFindOneAndUpdateMock,
+        updateOne: trackingEventUpdateOneMock
     }
 }));
 
 jest.unstable_mockModule("../services/shipmentService.js", () => ({
-    updateShipmentStatus: updateShipmentStatusMock,
-    isValidShipmentTransition: isValidShipmentTransitionMock
+    applyCarrierTrackingEvent: applyCarrierTrackingEventMock
 }));
 
 const {
@@ -35,6 +31,7 @@ const {
 } = await import("../services/webhookService.js");
 
 const shipmentId = "507f1f77bcf86cd799439011";
+const TEST_CLAIM_TOKEN = "worker-claim-token-1";
 
 const validPayload = () => ({
     eventId: "EVENT-TEST-001",
@@ -46,11 +43,10 @@ const validPayload = () => ({
 });
 
 const createEventRecord = (overrides = {}) => ({
-    ...validPayload(),
+    eventId: "EVENT-TEST-001",
     processingStatus: "RECEIVED",
-    attempts: 0,
-    lastError: null,
-    save: jest.fn().mockResolvedValue(undefined),
+    attempts: 1,
+    claimToken: TEST_CLAIM_TOKEN,
     ...overrides
 });
 
@@ -58,17 +54,22 @@ describe("Carrier webhook processing tests", () => {
     beforeEach(() => {
         jest.clearAllMocks();
 
-        trackingEventCreateMock.mockResolvedValue(createEventRecord());
+        trackingEventCreateMock.mockResolvedValue({});
 
-        shipmentFindOneMock.mockResolvedValue({
-            _id: shipmentId,
-            carrierCode: "MOCK_EXPRESS",
-            trackingNumber: "TRACK-TEST-001",
-            status: "PENDING"
+        trackingEventFindOneAndUpdateMock.mockResolvedValue(
+            createEventRecord({
+                processingStatus: "PROCESSING"
+            })
+        );
+
+        trackingEventUpdateOneMock.mockResolvedValue({
+            matchedCount: 1,
+            modifiedCount: 1
         });
 
-        isValidShipmentTransitionMock.mockReturnValue(true);
-        updateShipmentStatusMock.mockResolvedValue({});
+        applyCarrierTrackingEventMock.mockResolvedValue({
+            outcome: "APPLIED"
+        });
     });
 
     test("should reject an invalid webhook payload", async () => {
@@ -79,6 +80,7 @@ describe("Carrier webhook processing tests", () => {
 
         expect(result.httpStatus).toBe(400);
         expect(result.body.success).toBe(false);
+        expect(result.body.failureType).toBe("PERMANENT");
         expect(trackingEventCreateMock).not.toHaveBeenCalled();
     });
 
@@ -93,115 +95,231 @@ describe("Carrier webhook processing tests", () => {
         expect(trackingEventCreateMock).not.toHaveBeenCalled();
     });
 
-    test("should return 404 when the shipment does not exist", async () => {
-        const event = createEventRecord();
-
-        trackingEventCreateMock.mockResolvedValue(event);
-        shipmentFindOneMock.mockResolvedValue(null);
-
-        const result = await processCarrierTrackingEvent(validPayload());
-
-        expect(result.httpStatus).toBe(404);
-        expect(result.body.success).toBe(false);
-        expect(event.processingStatus).toBe("FAILED");
-        expect(event.lastError).toMatch(/not found/i);
-    });
-
     test("should process a valid tracking event successfully", async () => {
-        const event = createEventRecord();
-
-        trackingEventCreateMock.mockResolvedValue(event);
-
         const result = await processCarrierTrackingEvent(validPayload());
 
-        expect(shipmentFindOneMock).toHaveBeenCalledWith({
-            _id: shipmentId,
+        expect(trackingEventCreateMock).toHaveBeenCalled();
+        expect(trackingEventFindOneAndUpdateMock).toHaveBeenCalled();
+
+        expect(applyCarrierTrackingEventMock).toHaveBeenCalledWith({
+            shipmentId,
             carrierCode: "MOCK_EXPRESS",
-            trackingNumber: "TRACK-TEST-001"
+            trackingNumber: "TRACK-TEST-001",
+            eventId: "EVENT-TEST-001",
+            nextStatus: "PICKED_UP"
         });
 
-        expect(updateShipmentStatusMock).toHaveBeenCalledWith(
-            shipmentId,
-            "PICKED_UP"
+        expect(result.httpStatus).toBe(200);
+        expect(result.body.success).toBe(true);
+        expect(result.body.duplicate).toBe(false);
+
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledWith(
+            {
+                eventId: "EVENT-TEST-001",
+                claimToken: TEST_CLAIM_TOKEN,
+                processingStatus: "PROCESSING"
+            },
+            expect.objectContaining({
+                $set: expect.objectContaining({
+                    processingStatus: "PROCESSED",
+                    leaseExpiresAt: null
+                }),
+                $unset: {
+                    claimToken: ""
+                }
+            })
+        );
+    });
+
+    test("should not apply an event that was already processed", async () => {
+        trackingEventFindOneAndUpdateMock.mockResolvedValue(null);
+
+        trackingEventFindOneMock.mockResolvedValue(
+            createEventRecord({
+                processingStatus: "PROCESSED",
+                claimToken: null
+            })
         );
 
-        expect(result.httpStatus).toBe(200);
-        expect(result.body.success).toBe(true);
-        expect(event.processingStatus).toBe("PROCESSED");
-        expect(event.attempts).toBe(1);
-    });
-
-    test("should acknowledge an event that was already processed", async () => {
-        const duplicateEvent = createEventRecord({
-            processingStatus: "PROCESSED",
-            attempts: 1
-        });
-
-        const duplicateError = new Error("Duplicate event");
-        duplicateError.code = 11000;
-
-        trackingEventCreateMock.mockRejectedValue(duplicateError);
-        trackingEventFindOneMock.mockResolvedValue(duplicateEvent);
-
         const result = await processCarrierTrackingEvent(validPayload());
 
         expect(result.httpStatus).toBe(200);
-        expect(result.body.success).toBe(true);
         expect(result.body.duplicate).toBe(true);
-        expect(shipmentFindOneMock).not.toHaveBeenCalled();
-        expect(updateShipmentStatusMock).not.toHaveBeenCalled();
+        expect(applyCarrierTrackingEventMock).not.toHaveBeenCalled();
     });
 
-    test("should ask the sender to retry when the event is already processing", async () => {
-        const processingEvent = createEventRecord({
-            processingStatus: "PROCESSING",
-            attempts: 1
-        });
+    test("should ask for retry when another worker is processing the event", async () => {
+        trackingEventFindOneAndUpdateMock.mockResolvedValue(null);
 
-        const duplicateError = new Error("Duplicate event");
-        duplicateError.code = 11000;
-
-        trackingEventCreateMock.mockRejectedValue(duplicateError);
-        trackingEventFindOneMock.mockResolvedValue(processingEvent);
+        trackingEventFindOneMock.mockResolvedValue(
+            createEventRecord({
+                processingStatus: "PROCESSING"
+            })
+        );
 
         const result = await processCarrierTrackingEvent(validPayload());
 
         expect(result.httpStatus).toBe(503);
         expect(result.body.success).toBe(false);
         expect(result.body.message).toMatch(/retry later/i);
-        expect(shipmentFindOneMock).not.toHaveBeenCalled();
+        expect(applyCarrierTrackingEventMock).not.toHaveBeenCalled();
     });
 
-    test("should retry a previously failed event", async () => {
-        const failedEvent = createEventRecord({
-            processingStatus: "FAILED",
-            attempts: 1,
-            lastError: "Previous processing failed"
+    test("should allow only one worker to claim a simultaneous duplicate event", async () => {
+        trackingEventFindOneAndUpdateMock
+            .mockResolvedValueOnce(
+                createEventRecord({
+                    processingStatus: "PROCESSING",
+                    claimToken: "worker-A"
+                })
+            )
+            .mockResolvedValueOnce(null);
+
+        trackingEventFindOneMock.mockResolvedValue(
+            createEventRecord({
+                processingStatus: "PROCESSING",
+                claimToken: "worker-A"
+            })
+        );
+
+        const [firstResult, secondResult] = await Promise.all([
+            processCarrierTrackingEvent(validPayload()),
+            processCarrierTrackingEvent(validPayload())
+        ]);
+
+        expect(firstResult.httpStatus).toBe(200);
+        expect(secondResult.httpStatus).toBe(503);
+
+        expect(applyCarrierTrackingEventMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("should not allow an old worker to update an event after losing its claim", async () => {
+        trackingEventUpdateOneMock.mockResolvedValue({
+            matchedCount: 0,
+            modifiedCount: 0
         });
 
-        const duplicateError = new Error("Duplicate event");
-        duplicateError.code = 11000;
+        await expect(
+            processCarrierTrackingEvent(validPayload())
+        ).rejects.toThrow(/lease lost/i);
 
-        trackingEventCreateMock.mockRejectedValue(duplicateError);
-        trackingEventFindOneMock.mockResolvedValue(failedEvent);
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledTimes(2);
 
-        shipmentFindOneMock.mockResolvedValue({
-            _id: shipmentId,
-            carrierCode: "MOCK_EXPRESS",
-            trackingNumber: "TRACK-TEST-001",
-            status: "PENDING"
+        expect(
+            trackingEventUpdateOneMock.mock.calls[0][0]
+        ).toEqual({
+            eventId: "EVENT-TEST-001",
+            claimToken: TEST_CLAIM_TOKEN,
+            processingStatus: "PROCESSING"
+        });
+
+        expect(
+            trackingEventUpdateOneMock.mock.calls[1][0]
+        ).toEqual({
+            eventId: "EVENT-TEST-001",
+            claimToken: TEST_CLAIM_TOKEN,
+            processingStatus: "PROCESSING"
+        });
+    });
+
+    test("should mark an invalid shipment transition as ignored", async () => {
+        applyCarrierTrackingEventMock.mockResolvedValue({
+            outcome: "INVALID_TRANSITION",
+            currentStatus: "DELIVERED",
+            nextStatus: "PICKED_UP"
         });
 
         const result = await processCarrierTrackingEvent(validPayload());
 
         expect(result.httpStatus).toBe(200);
-        expect(result.body.success).toBe(true);
-        expect(failedEvent.processingStatus).toBe("PROCESSED");
-        expect(failedEvent.attempts).toBe(2);
-        expect(failedEvent.lastError).toBeNull();
-        expect(updateShipmentStatusMock).toHaveBeenCalledWith(
-            shipmentId,
-            "PICKED_UP"
+        expect(result.body.ignored).toBe(true);
+
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledWith(
+            {
+                eventId: "EVENT-TEST-001",
+                claimToken: TEST_CLAIM_TOKEN,
+                processingStatus: "PROCESSING"
+            },
+            expect.objectContaining({
+                $set: expect.objectContaining({
+                    processingStatus: "IGNORED",
+                    failureType: "PERMANENT"
+                })
+            })
+        );
+    });
+
+    test("should reject an event for an unknown shipment", async () => {
+        applyCarrierTrackingEventMock.mockResolvedValue({
+            outcome: "NOT_FOUND"
+        });
+
+        const result = await processCarrierTrackingEvent(validPayload());
+
+        expect(result.httpStatus).toBe(400);
+        expect(result.body.permanent).toBe(true);
+
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledWith(
+            {
+                eventId: "EVENT-TEST-001",
+                claimToken: TEST_CLAIM_TOKEN,
+                processingStatus: "PROCESSING"
+            },
+            expect.objectContaining({
+                $set: expect.objectContaining({
+                    processingStatus: "REJECTED",
+                    failureType: "PERMANENT"
+                })
+            })
+        );
+    });
+
+    test("should mark temporary processing errors as retryable", async () => {
+        applyCarrierTrackingEventMock.mockRejectedValue(
+            new Error("Database connection failed")
+        );
+
+        await expect(
+            processCarrierTrackingEvent(validPayload())
+        ).rejects.toThrow("Database connection failed");
+
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledWith(
+            {
+                eventId: "EVENT-TEST-001",
+                claimToken: TEST_CLAIM_TOKEN,
+                processingStatus: "PROCESSING"
+            },
+            expect.objectContaining({
+                $set: expect.objectContaining({
+                    processingStatus: "RETRYABLE",
+                    failureType: "TEMPORARY",
+                    lastError: "Database connection failed"
+                })
+            })
+        );
+    });
+
+    test("should recognize an already-applied event", async () => {
+        applyCarrierTrackingEventMock.mockResolvedValue({
+            outcome: "DUPLICATE"
+        });
+
+        const result = await processCarrierTrackingEvent(validPayload());
+
+        expect(result.httpStatus).toBe(200);
+        expect(result.body.duplicate).toBe(true);
+
+        expect(trackingEventUpdateOneMock).toHaveBeenCalledWith(
+            {
+                eventId: "EVENT-TEST-001",
+                claimToken: TEST_CLAIM_TOKEN,
+                processingStatus: "PROCESSING"
+            },
+            expect.objectContaining({
+                $set: expect.objectContaining({
+                    processingStatus: "PROCESSED"
+                })
+            })
         );
     });
 });

@@ -22,7 +22,11 @@ const statusHistorySchema = new mongoose.Schema({
     changedAt: {
         type: Date,
         default: Date.now
-    }
+    },
+    eventId: {
+        type: String,
+        default: null
+    },
 }, { _id: false });
 const shipmentSchema = new mongoose.Schema({
     orderId: {

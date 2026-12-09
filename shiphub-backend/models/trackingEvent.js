@@ -1,4 +1,6 @@
+
 import mongoose from "mongoose";
+
 const trackingEventSchema = new mongoose.Schema({
     eventId: {
         type: String,
@@ -38,7 +40,15 @@ const trackingEventSchema = new mongoose.Schema({
 
     processingStatus: {
         type: String,
-        enum: ["RECEIVED", "PROCESSING", "PROCESSED", "IGNORED", "FAILED"],
+        enum: [
+            "RECEIVED",
+            "PROCESSING",
+            "RETRYABLE",
+            "PROCESSED",
+            "IGNORED",
+            "REJECTED",
+            "FAILED"
+        ],
         default: "RECEIVED",
         required: true
     },
@@ -46,6 +56,23 @@ const trackingEventSchema = new mongoose.Schema({
     attempts: {
         type: Number,
         default: 0
+    },
+
+    // Unique ownership token for the current worker.
+    claimToken: {
+        type: String,
+        default: null
+    },
+
+    leaseExpiresAt: {
+        type: Date,
+        default: null
+    },
+
+    failureType: {
+        type: String,
+        enum: ["TEMPORARY", "PERMANENT", null],
+        default: null
     },
 
     lastError: {
@@ -71,9 +98,14 @@ const trackingEventSchema = new mongoose.Schema({
     timestamps: true
 });
 
-trackingEventSchema.index({ shipmentId: 1, eventTimestamp: -1 });
+trackingEventSchema.index({
+    shipmentId: 1,
+    eventTimestamp: -1
+});
 
-
-const TrackingEvent = mongoose.model("TrackingEvent", trackingEventSchema);
+const TrackingEvent = mongoose.model(
+    "TrackingEvent",
+    trackingEventSchema
+);
 
 export default TrackingEvent;

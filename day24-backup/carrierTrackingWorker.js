@@ -1,0 +1,168 @@
+
+import "dotenv/config";
+
+import {
+    ReceiveMessageCommand,
+    DeleteMessageCommand
+} from "@aws-sdk/client-sqs";
+
+import sqsClient from "../config/sqs.js";
+import connectDB from "../config/db.js";
+import { processCarrierTrackingEvent } from "../services/webhookService.js";
+
+const QUEUE_URL = process.env.SQS_QUEUE_URL;
+const WAIT_TIME_SECONDS = 20;
+const VISIBILITY_TIMEOUT_SECONDS = 60;
+
+const receiveMessages = async () => {
+    const command = new ReceiveMessageCommand({
+        QueueUrl: QUEUE_URL,
+        MaxNumberOfMessages: 5,
+        WaitTimeSeconds: WAIT_TIME_SECONDS,
+        VisibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
+        AttributeNames: ["ApproximateReceiveCount"]
+    });
+
+    const response = await sqsClient.send(command);
+
+    return response.Messages || [];
+};
+
+const deleteMessage = async (message) => {
+    await sqsClient.send(
+        new DeleteMessageCommand({
+            QueueUrl: QUEUE_URL,
+            ReceiptHandle: message.ReceiptHandle
+        })
+    );
+};
+
+const logEvent = (details) => {
+    console.log(JSON.stringify({
+        service: "carrier-tracking-worker",
+        timestamp: new Date().toISOString(),
+        ...details
+    }));
+};
+
+const processMessage = async (message) => {
+    const attempt = Number(
+        message.Attributes?.ApproximateReceiveCount || 1
+    );
+
+    let event;
+
+    try {
+        event = JSON.parse(message.Body);
+    } catch {
+        logEvent({
+            messageId: message.MessageId,
+            attempt,
+            outcome: "RETRY",
+            error: "Invalid JSON message body"
+        });
+
+        return;
+    }
+
+    const eventInfo = {
+        eventId: event.eventId,
+        shipmentId: event.shipmentId,
+        messageId: message.MessageId,
+        attempt
+    };
+
+    logEvent({
+        ...eventInfo,
+        outcome: "RECEIVED"
+    });
+
+    try {
+        const result = await processCarrierTrackingEvent(event);
+
+        // Successfully processed, duplicate, or ignored.
+        if (result.httpStatus === 200) {
+            await deleteMessage(message);
+
+            const outcome = result.body.ignored
+                ? "IGNORED"
+                : result.body.duplicate
+                    ? "DUPLICATE"
+                    : "PROCESSED";
+
+            logEvent({
+                ...eventInfo,
+                outcome
+            });
+
+            return;
+        }
+
+        // Invalid payload is a permanent failure.
+        if (result.httpStatus === 400) {
+            await deleteMessage(message);
+
+            logEvent({
+                ...eventInfo,
+                outcome: "REJECTED",
+                reason: result.body.message
+            });
+
+            return;
+        }
+
+        // 404 and 5xx errors should be retried.
+        if (result.httpStatus === 404 || result.httpStatus >= 500) {
+            throw new Error(
+                `Retryable processing error: ${result.body.message}`
+            );
+        }
+
+        throw new Error(
+            `Unexpected processing response: ${result.httpStatus}`
+        );
+
+    } catch (error) {
+        logEvent({
+            ...eventInfo,
+            outcome: "RETRY",
+            error: error.message
+        });
+    }
+};
+
+const startWorker = async () => {
+    if (!QUEUE_URL) {
+        throw new Error("SQS_QUEUE_URL is not configured");
+    }
+
+    await connectDB();
+
+    logEvent({
+        outcome: "WORKER_STARTED"
+    });
+
+    while (true) {
+        try {
+            const messages = await receiveMessages();
+
+            for (const message of messages) {
+                await processMessage(message);
+            }
+        } catch (error) {
+            logEvent({
+                outcome: "POLLING_ERROR",
+                error: error.message
+            });
+
+            await new Promise(resolve =>
+                setTimeout(resolve, 5000)
+            );
+        }
+    }
+};
+
+startWorker().catch(error => {
+    console.error("Worker startup failed:", error.message);
+    process.exit(1);
+});

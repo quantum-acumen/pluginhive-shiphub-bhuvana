@@ -8,7 +8,9 @@ import {
 
 import sqsClient from "../config/sqs.js";
 import connectDB from "../config/db.js";
-import { processCarrierTrackingEvent } from "../services/webhookService.js";
+import {
+    processCarrierTrackingEvent
+} from "../services/webhookService.js";
 
 const QUEUE_URL = process.env.SQS_QUEUE_URL;
 const WAIT_TIME_SECONDS = 20;
@@ -17,7 +19,7 @@ const VISIBILITY_TIMEOUT_SECONDS = 60;
 const receiveMessages = async () => {
     const command = new ReceiveMessageCommand({
         QueueUrl: QUEUE_URL,
-        MaxNumberOfMessages: 5,
+        MaxNumberOfMessages: 1,
         WaitTimeSeconds: WAIT_TIME_SECONDS,
         VisibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
         AttributeNames: ["ApproximateReceiveCount"]
@@ -45,20 +47,24 @@ const logEvent = (details) => {
     }));
 };
 
-const processMessage = async (message) => {
+// Exported so Jest can test message processing independently.
+export const processMessage = async (message) => {
     const attempt = Number(
         message.Attributes?.ApproximateReceiveCount || 1
     );
 
     let event;
 
+    // Invalid JSON is a permanent failure.
     try {
         event = JSON.parse(message.Body);
     } catch {
+        await deleteMessage(message);
+
         logEvent({
             messageId: message.MessageId,
             attempt,
-            outcome: "RETRY",
+            outcome: "REJECTED",
             error: "Invalid JSON message body"
         });
 
@@ -66,8 +72,8 @@ const processMessage = async (message) => {
     }
 
     const eventInfo = {
-        eventId: event.eventId,
-        shipmentId: event.shipmentId,
+        eventId: event?.eventId || null,
+        shipmentId: event?.shipmentId || null,
         messageId: message.MessageId,
         attempt
     };
@@ -80,7 +86,7 @@ const processMessage = async (message) => {
     try {
         const result = await processCarrierTrackingEvent(event);
 
-        // Successfully processed, duplicate, or ignored.
+        // Success, duplicate, or ignored event.
         if (result.httpStatus === 200) {
             await deleteMessage(message);
 
@@ -98,7 +104,7 @@ const processMessage = async (message) => {
             return;
         }
 
-        // Invalid payload is a permanent failure.
+        // Permanent failure: acknowledge and remove the message.
         if (result.httpStatus === 400) {
             await deleteMessage(message);
 
@@ -111,11 +117,25 @@ const processMessage = async (message) => {
             return;
         }
 
-        // 404 and 5xx errors should be retried.
-        if (result.httpStatus === 404 || result.httpStatus >= 500) {
+        // Temporary failure: do not delete.
+        // SQS will make the message visible again.
+        if (result.httpStatus >= 500) {
             throw new Error(
-                `Retryable processing error: ${result.body.message}`
+                `Temporary processing error: ${result.body.message}`
             );
+        }
+
+        // Other 4xx responses are treated as permanent failures.
+        if (result.httpStatus >= 400) {
+            await deleteMessage(message);
+
+            logEvent({
+                ...eventInfo,
+                outcome: "REJECTED",
+                reason: result.body.message
+            });
+
+            return;
         }
 
         throw new Error(
@@ -123,6 +143,8 @@ const processMessage = async (message) => {
         );
 
     } catch (error) {
+        // No DeleteMessageCommand here.
+        // SQS will retry this message.
         logEvent({
             ...eventInfo,
             outcome: "RETRY",
@@ -162,7 +184,14 @@ const startWorker = async () => {
     }
 };
 
-startWorker().catch(error => {
-    console.error("Worker startup failed:", error.message);
-    process.exit(1);
-});
+// Do not start the infinite polling loop during Jest tests.
+if (process.env.NODE_ENV !== "test") {
+    startWorker().catch(error => {
+        console.error(
+            "Worker startup failed:",
+            error.message
+        );
+
+        process.exit(1);
+    });
+}
