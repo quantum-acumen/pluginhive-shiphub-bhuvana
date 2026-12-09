@@ -1,10 +1,8 @@
-
-import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { io } from "socket.io-client";
 import type { Order } from "../types/order";
 import { graphqlRequest } from "../lib/api";
-
+import { useCallback, useEffect, useRef, useState } from "react";
 interface Pagination {
     currentPage: number;
     pageSize: number;
@@ -89,6 +87,14 @@ function OrderList() {
             setLoading(false);
         }
     }, [page, limit, status]);
+        // Keep the latest fetch function and filter available to the socket.
+    const fetchOrdersRef = useRef(fetchOrders);
+    const statusRef = useRef(status);
+
+    useEffect(() => {
+        fetchOrdersRef.current = fetchOrders;
+        statusRef.current = status;
+    }, [fetchOrders, status]);
 
     // Fetch orders when pagination or status filter changes.
     useEffect(() => {
@@ -99,7 +105,7 @@ function OrderList() {
         return () => window.clearTimeout(timeoutId);
     }, [fetchOrders]);
 
-    // Connect the seller dashboard to real-time updates.
+       // Connect once when the order list page mounts.
     useEffect(() => {
         const token = sessionStorage.getItem("shiphub_token");
 
@@ -114,8 +120,8 @@ function OrderList() {
         socket.on("connect", () => {
             setConnected(true);
 
-            // Get the latest data after connecting or reconnecting.
-            fetchOrders();
+            // Refresh orders after connecting or reconnecting.
+            void fetchOrdersRef.current();
         });
 
         socket.on("disconnect", () => {
@@ -138,8 +144,13 @@ function OrderList() {
                 );
 
                 // Refresh if the updated order no longer matches the filter.
-                if (status && status !== update.orderStatus) {
-                    fetchOrders();
+                const currentStatus = statusRef.current;
+
+                if (
+                    currentStatus &&
+                    currentStatus !== update.orderStatus
+                ) {
+                    void fetchOrdersRef.current();
                 }
             }
         );
@@ -147,7 +158,7 @@ function OrderList() {
         return () => {
             socket.disconnect();
         };
-    }, [fetchOrders, status]);
+    }, []);
 
     const handleStatusChange = (value: string) => {
         setStatus(value);

@@ -114,12 +114,21 @@ export const processMessage = async (message) => {
         // Success, duplicate, or ignored event.
         if (result.httpStatus === 200) {
             if (result.body.applied === true) {
-                await notifyRealtimeBackend(
-                    result.body.eventId,
-                    result.body.shipmentId
-                );
+                try {
+                    await notifyRealtimeBackend(
+                        result.body.eventId,
+                        result.body.shipmentId
+                    );
+                } catch (error) {
+                    logEvent({
+                        ...eventInfo,
+                        outcome: "REALTIME_NOTIFICATION_FAILED",
+                        error: error.message
+                    });
+                }
             }
 
+            // Delete the SQS message even if realtime notification fails.
             await deleteMessage(message);
 
             const outcome = result.body.ignored

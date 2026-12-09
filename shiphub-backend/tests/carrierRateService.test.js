@@ -272,7 +272,7 @@ describe("Carrier rate integration tests", () => {
             .spyOn(global, "fetch")
             .mockRejectedValue(
                 Object.assign(new Error("Carrier server failed"), {
-                    code: "CARRIER_REQUEST_FAILED"
+                    code: "CARRIER_INVALID_RESPONSE"
                 })
             );
 
@@ -300,7 +300,7 @@ describe("Carrier rate integration tests", () => {
             .spyOn(global, "fetch")
             .mockRejectedValue(
                 Object.assign(new Error("Carrier server failed"), {
-                    code: "CARRIER_REQUEST_FAILED"
+                    code: "CARRIER_INVALID_RESPONSE"
                 })
             );
 
@@ -335,7 +335,7 @@ describe("Carrier rate integration tests", () => {
             .spyOn(global, "fetch")
             .mockRejectedValue(
                 Object.assign(new Error("Carrier server failed"), {
-                    code: "CARRIER_REQUEST_FAILED"
+                    code: "CARRIER_INVALID_RESPONSE"
                 })
             );
 
@@ -401,6 +401,35 @@ describe("Carrier rate integration tests", () => {
             state: "CLOSED",
             failureCount: 0,
             openedAt: null,
+            probeInProgress: false
+        });
+    });
+    test("Should not count 4xx responses as circuit-breaker failures", async () => {
+        const fetchMock = jest
+            .spyOn(global, "fetch")
+            .mockResolvedValue({
+                ok: false,
+                status: 400,
+                json: async () => ({
+                    message: "Invalid shipment details"
+                })
+            });
+
+        for (let i = 0; i < 3; i += 1) {
+            await expect(
+                getShippingRates(shipment)
+            ).rejects.toMatchObject({
+                code: "CARRIER_ALL_UNAVAILABLE"
+            });
+        }
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+
+        expect(
+            getCarrierCircuitBreakerState("MOCK_EXPRESS")
+        ).toMatchObject({
+            state: "CLOSED",
+            failureCount: 0,
             probeInProgress: false
         });
     });

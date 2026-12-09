@@ -1,3 +1,4 @@
+
 services:
   mongodb:
     image: mongo:7.0
@@ -33,12 +34,11 @@ services:
       PORT: 4000
       MOCK_CARRIER_FAIL: ${MOCK_CARRIER_FAIL:-false}
       MOCK_CARRIER_DELAY_MS: ${MOCK_CARRIER_DELAY_MS:-0}
-      MOCK_FAILURE_ADMIN_TOKEN: ${MOCK_FAILURE_ADMIN_TOKEN:-shiphub-local-admin-token}
+      MOCK_FAILURE_ADMIN_TOKEN: ${MOCK_FAILURE_ADMIN_TOKEN:?Set MOCK_FAILURE_ADMIN_TOKEN in .env}
       MOCK_EXPRESS_FAILURE_MODE: ${MOCK_EXPRESS_FAILURE_MODE:-off}
       SWIFT_POST_FAILURE_MODE: ${SWIFT_POST_FAILURE_MODE:-off}
       SHIPHUB_WEBHOOK_URL: http://backend:3000/webhooks/carrier
       CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
-
     ports:
       - "4000:4000"
     expose:
@@ -62,8 +62,6 @@ services:
       - "${PORT:-3000}:${PORT:-3000}"
     env_file:
       - .env
-    volumes:
-      - ${HOME}/.aws:/root/.aws:ro
     environment:
       PORT: ${PORT:-3000}
       MONGO_URI: mongodb://mongodb:27017/shiphub
@@ -75,6 +73,10 @@ services:
       CARRIER_API_URL: http://carrier-api:4000
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
       CARRIER_API_TIMEOUT_MS: 2500
+      AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -83,17 +85,20 @@ services:
       carrier-api:
         condition: service_healthy
     restart: unless-stopped
+
   carrier-tracking-worker:
     build: .
     command: npm run worker
     env_file:
       - .env
-    volumes:
-      - ${HOME}/.aws:/root/.aws:ro
     environment:
       MONGO_URI: mongodb://mongodb:27017/shiphub
       REALTIME_BACKEND_URL: http://backend:3000
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
+      AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -106,4 +111,3 @@ volumes:
     name: shiphub-capstone_shiphub-mongo-data
   postgres_data:
     name: shiphub-capstone_shiphub-postgres-data
-

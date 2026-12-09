@@ -211,8 +211,15 @@ export const getShippingRates = async (shipment) => {
                 recordSuccess(carrierCode);
 
                 return { rates, unavailable: null };
-            } catch (error) {
-                recordFailure(carrierCode);
+                        } catch (error) {
+                if (error.code === "CARRIER_REQUEST_FAILED") {
+                    // 4xx means the carrier is reachable.
+                    // Do not count it as a circuit-breaker failure.
+                    recordSuccess(carrierCode);
+                } else {
+                    // Count timeout, 5xx, network and invalid-response errors.
+                    recordFailure(carrierCode);
+                }
 
                 console.error(
                     `[Carrier Rates] ${carrierCode} failed: ${error.message}`

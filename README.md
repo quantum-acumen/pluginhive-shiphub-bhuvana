@@ -2535,6 +2535,61 @@ Timeouts, limited retries, independent circuit breakers, partial rate responses,
 - Docker Compose services are running.
 
 
+### Dead Letter Queue (DLQ) Retry Test
+
+Verified the SQS retry and dead-letter queue behaviour by temporarily stopping MongoDB while the carrier tracking worker was running.
+
+**Test event ID:** `dlq-test-613a57c9-ce94-445b-ba6e-e87777fa363f`
+
+**Test results:**
+- Attempt 1: `RETRY` — MongoDB unavailable.
+- Attempt 2: `RETRY` — MongoDB unavailable.
+- Attempt 3: `RETRY` — MongoDB unavailable.
+- The worker did not delete the message.
+- SQS moved the message to the configured Dead Letter Queue after the maximum receive count was reached.
+
+**DLQ verification:**
+
+The test event was successfully retrieved from the DLQ.
+
+- Message ID: `0db00e5e-d2a7-4efb-bf22-aab0f99f7b45`
+- Event ID: `dlq-test-613a57c9-ce94-445b-ba6e-e87777fa363f`
+
+MongoDB was restarted after the test and its health status was verified.
+
+## Day 26 – Realtime Updates and Seller Isolation
+
+ShipHub uses Socket.IO to send live shipment status updates to the seller dashboard without requiring a page refresh.
+
+### Connection authentication
+
+- The frontend sends its JWT through `socket.handshake.auth.token`.
+- The backend verifies the JWT using `JWT_SECRET` and the HS256 algorithm.
+- Only authenticated sellers with a valid seller ID can connect.
+- Missing or invalid tokens are rejected with an `Unauthorized` error.
+
+### Seller-specific updates
+
+- Each authenticated seller joins a room named `seller:<sellerId>`.
+- The backend emits `shipment:status_updated` only to the room belonging to the shipment's seller.
+- The internal realtime endpoint is protected by `REALTIME_INTERNAL_SECRET`.
+- Seller ownership is determined by the backend using the related tracking event, shipment, and order records.
+- This prevents one seller from receiving another seller's shipment updates.
+
+### Automated security tests
+
+Test file: `shiphub-backend/tests/realtimeService.test.js`
+
+The tests verify:
+1. Connections with invalid JWTs are rejected.
+2. Shipment updates reach the correct seller and are not broadcast to another seller.
+
+Run from the backend directory:
+
+`npm test -- --runInBand tests/realtimeService.test.js`
+
+**Result:** 2 tests passed, 0 failed.
+
 ## 25. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.

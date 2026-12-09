@@ -22,6 +22,7 @@ ShipHub uses environment variables to configure its services.
 - Backend communicates with the carrier using carrier-api:4000.
 - Services receive runtime configuration through Docker Compose.
 
+
 ## Important environment variables
 
 | Variable | Purpose |
@@ -39,7 +40,39 @@ ShipHub uses environment variables to configure its services.
 | JWT_SECRET | JWT signing secret |
 | JWT_EXPIRES_IN | JWT expiration |
 | CARRIER_WEBHOOK_SECRET | Webhook authentication |
+| REALTIME_INTERNAL_SECRET | Authenticates internal realtime notification requests |
+| SQS_QUEUE_URL | URL of the SQS carrier tracking queue |
+| AWS_REGION | AWS region containing the SQS queue |
+| AWS_ACCESS_KEY_ID | Access key for the dedicated shiphub-sqs-app IAM identity |
+| AWS_SECRET_ACCESS_KEY | Secret key for the dedicated shiphub-sqs-app IAM identity |
+| MOCK_FAILURE_ADMIN_TOKEN | Protects mock carrier failure-injection administration endpoints |
+| ADMIN_EMAIL | Email address configured for administrator access |
 | VITE_API_URL | Public frontend API endpoint |
+
+### AWS and SQS configuration
+
+- The backend and tracking worker use AWS SQS to exchange carrier tracking events asynchronously.
+- Configure `AWS_REGION` and `SQS_QUEUE_URL` for the same AWS region and queue.
+- Use credentials belonging to the dedicated `shiphub-sqs-app` IAM identity.
+- Grant only the SQS permissions required by the application.
+- Do not mount personal AWS credentials into application containers.
+- Local development can use LocalStack with test credentials and a local queue URL.
+
+### Realtime configuration
+
+- `REALTIME_INTERNAL_SECRET` authenticates internal requests used to send realtime dashboard notifications.
+- Keep this secret identical wherever the internal notification mechanism requires it.
+- Never expose it through frontend environment variables.
+
+### Mock carrier administration
+
+- `MOCK_FAILURE_ADMIN_TOKEN` protects administrative endpoints used to simulate carrier failures.
+- Use a separate random token outside local testing.
+
+### Administrator configuration
+
+- `ADMIN_EMAIL` identifies the configured administrator email address.
+- Configure an appropriate administrator email for each environment.
 
 ## Security
 
