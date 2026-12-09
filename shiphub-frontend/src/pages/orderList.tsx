@@ -90,9 +90,13 @@ function OrderList() {
         }
     }, [page, limit, status]);
 
-    // Fetch orders when the page, limit, or status filter changes.
+    // Fetch orders when pagination or status filter changes.
     useEffect(() => {
-        fetchOrders();
+        const timeoutId = window.setTimeout(() => {
+            void fetchOrders();
+        }, 0);
+
+        return () => window.clearTimeout(timeoutId);
     }, [fetchOrders]);
 
     // Connect the seller dashboard to real-time updates.
@@ -100,7 +104,6 @@ function OrderList() {
         const token = sessionStorage.getItem("shiphub_token");
 
         if (!token) {
-            setConnected(false);
             return;
         }
 
@@ -134,8 +137,7 @@ function OrderList() {
                     )
                 );
 
-                // If the updated order no longer matches the selected filter,
-                // refresh the list so pagination and filtering stay correct.
+                // Refresh if the updated order no longer matches the filter.
                 if (status && status !== update.orderStatus) {
                     fetchOrders();
                 }
@@ -144,7 +146,6 @@ function OrderList() {
 
         return () => {
             socket.disconnect();
-            setConnected(false);
         };
     }, [fetchOrders, status]);
 
@@ -160,7 +161,6 @@ function OrderList() {
 
     return (
         <div className="orders-page">
-
             <div className="page-heading">
                 <div>
                     <h1>Orders</h1>
@@ -180,7 +180,6 @@ function OrderList() {
             </div>
 
             <div className="orders-card">
-
                 <div className="orders-toolbar">
                     <div>
                         <h2>All Orders</h2>
@@ -262,9 +261,11 @@ function OrderList() {
                 )}
 
                 <div className="pagination">
-
                     <p>
-                        Showing {pagination.totalRecords === 0 ? 0 : (page - 1) * limit + 1}
+                        Showing{" "}
+                        {pagination.totalRecords === 0
+                            ? 0
+                            : (page - 1) * limit + 1}
                         {" - "}
                         {Math.min(page * limit, pagination.totalRecords)}
                         {" of "}
@@ -290,9 +291,7 @@ function OrderList() {
                             Next
                         </button>
                     </div>
-
                 </div>
-
             </div>
         </div>
     );
