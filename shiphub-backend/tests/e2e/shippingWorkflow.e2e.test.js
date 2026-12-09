@@ -1,4 +1,3 @@
-
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -382,7 +381,9 @@ async function createE2EQueue() {
         }
     }
 }
+
 beforeAll(async () => {
+    // Verify that E2E tests use isolated test databases.
     if (process.env.PG_DATABASE !== "shiphub_test") {
         throw new Error(
             "E2E tests must use the shiphub_test PostgreSQL database"
@@ -394,26 +395,21 @@ beforeAll(async () => {
             "E2E tests must use the shiphub_test MongoDB database"
         );
     }
-        // Create an isolated queue in LocalStack for this E2E run.
+
+    // Configure LocalStack for this E2E run.
     process.env.AWS_REGION = "us-east-1";
     process.env.SQS_ENDPOINT = SQS_ENDPOINT;
     process.env.AWS_ACCESS_KEY_ID = "test";
     process.env.AWS_SECRET_ACCESS_KEY = "test";
 
+    // Create exactly one isolated SQS queue.
     E2E_SQS_QUEUE_URL = await createE2EQueue();
-
-    startCarrier(false);
-    const queueResult = await e2eSqsClient.send(
-        new CreateQueueCommand({
-            QueueName: `shiphub-e2e-${randomUUID()}`
-        })
-    );
-
-    E2E_SQS_QUEUE_URL = queueResult.QueueUrl;
 
     if (!E2E_SQS_QUEUE_URL) {
         throw new Error("Failed to create E2E SQS queue");
     }
+
+    // Start exactly one mock carrier.
     startCarrier(false);
 
     await waitForReady(
@@ -422,6 +418,7 @@ beforeAll(async () => {
         () => carrierLogs
     );
 
+    // Start the backend API.
     backendProcess = startProcess(
         process.execPath,
         ["server.js"],
@@ -445,19 +442,25 @@ beforeAll(async () => {
         "backend"
     );
 
-    // Apollo's GraphQL endpoint is used as the backend readiness check.
+    // Wait for the backend GraphQL endpoint.
     let ready = false;
 
     for (let attempt = 0; attempt < 60; attempt++) {
         if (backendProcess.exitCode !== null) {
-            throw new Error(`Backend startup failed:\n${backendLogs}`);
+            throw new Error(
+                `Backend startup failed:\n${backendLogs}`
+            );
         }
 
         try {
             const response = await fetch(`${BACKEND_URL}/graphql`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ query: "{ __typename }" })
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    query: "{ __typename }"
+                })
             });
 
             if (response.ok) {
@@ -472,9 +475,12 @@ beforeAll(async () => {
     }
 
     if (!ready) {
-        throw new Error(`Backend did not become ready:\n${backendLogs}`);
+        throw new Error(
+            `Backend did not become ready:\n${backendLogs}`
+        );
     }
-    // Start the E2E tracking worker using isolated test resources.
+
+    // Start the isolated carrier tracking worker.
     workerProcess = startProcess(
         process.execPath,
         ["workers/carrierTrackingWorker.js"],
@@ -492,12 +498,14 @@ beforeAll(async () => {
         "worker"
     );
 
-    // Wait until the worker connects to MongoDB and starts polling.
+    // Wait until the worker connects and starts polling.
     let workerReady = false;
 
     for (let attempt = 0; attempt < 60; attempt++) {
         if (workerProcess.exitCode !== null) {
-            throw new Error(`Worker startup failed:\n${workerLogs}`);
+            throw new Error(
+                `Worker startup failed:\n${workerLogs}`
+            );
         }
 
         if (workerLogs.includes('"outcome":"WORKER_STARTED"')) {
@@ -509,12 +517,16 @@ beforeAll(async () => {
     }
 
     if (!workerReady) {
-        throw new Error(`Worker did not become ready:\n${workerLogs}`);
+        throw new Error(
+            `Worker did not become ready:\n${workerLogs}`
+        );
     }
+
+    // Register the two test sellers.
     mainSeller = await registerAndLogin("Main Seller");
     noRatesSeller = await registerAndLogin("No Rates Seller");
 
-    // Give the second seller a carrier that the mock carrier does not offer.
+    // Create a carrier that is not supported by the mock carrier.
     const carrierCode = `E2E_${randomUUID().slice(0, 8)}`;
 
     const carrierResult = await postgresPool.query(
@@ -533,6 +545,7 @@ beforeAll(async () => {
 
     testCarrierId = carrierResult.rows[0].id;
 
+    // Assign the unsupported carrier to the second seller.
     await postgresPool.query(
         `
         INSERT INTO seller_carriers
@@ -547,6 +560,7 @@ beforeAll(async () => {
         ]
     );
 });
+
 
 afterAll(async () => {
     await stopProcess(workerProcess);
