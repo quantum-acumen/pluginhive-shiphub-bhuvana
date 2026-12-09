@@ -122,7 +122,15 @@ export const typeDefs = parse(`
         currency: String!
         estimatedDeliveryDays: Int!
     }
+        type CarrierUnavailable {
+        carrierCode: String!
+        message: String!
+    }
 
+    type ShippingRatesResult {
+        rates: [ShippingRate!]!
+        unavailableCarriers: [CarrierUnavailable!]!
+    }
     type SelectedShippingRate {
         carrierCode: String!
         carrierName: String!
@@ -226,8 +234,7 @@ export const typeDefs = parse(`
 
         carriers: [Carrier!]!
         carrier(id: ID!): Carrier
-
-        shippingRates(orderId: ID!): [ShippingRate!]!
+        shippingRates(orderId: ID!): ShippingRatesResult!
         shipment(orderId: ID!): Shipment
         manifest(id: ID!): Manifest
         trackingEvents(shipmentId: ID!): [TrackingEvent!]!

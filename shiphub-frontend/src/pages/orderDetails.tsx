@@ -79,7 +79,9 @@ const nextStatuses: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
     PICKED_UP: ["IN_TRANSIT"],
     IN_TRANSIT: ["DELIVERED"]
 };
-
+const [unavailableCarriers, setUnavailableCarriers] = useState<
+    { carrierCode: string; message: string }[]
+>([]);
 function OrderDetails() {
     const { id } = useParams();
 
@@ -286,19 +288,26 @@ function OrderDetails() {
         }
     };
 
-    // Compare shipping rates
     const compareRates = async () => {
-        setRatesLoading(true);
-        setRatesError("");
-        setRates([]);
+    setRatesLoading(true);
+    setRatesError("");
+    setRates([]);
+    setUnavailableCarriers([]);
 
-        try {
-            const data = await graphqlRequest<{
-                shippingRates: ShippingRate[];
-            }>(
-                `
-                    query ShippingRates($orderId: ID!) {
-                        shippingRates(orderId: $orderId) {
+    try {
+        const data = await graphqlRequest<{
+            shippingRates: {
+                rates: ShippingRate[];
+                unavailableCarriers: {
+                    carrierCode: string;
+                    message: string;
+                }[];
+            };
+        }>(
+            `
+                query ShippingRates($orderId: ID!) {
+                    shippingRates(orderId: $orderId) {
+                        rates {
                             carrierCode
                             carrierName
                             serviceType
@@ -306,14 +315,22 @@ function OrderDetails() {
                             currency
                             estimatedDeliveryDays
                         }
+                        unavailableCarriers {
+                            carrierCode
+                            message
+                        }
                     }
-                `,
+                }
+            `,
                 { orderId: id }
             );
 
-            setRates(data.shippingRates);
+            setRates(data.shippingRates.rates);
+            setUnavailableCarriers(
+                data.shippingRates.unavailableCarriers
+            );
 
-            if (data.shippingRates.length === 0) {
+            if (data.shippingRates.rates.length === 0) {
                 setRatesError("No shipping rates are available.");
             }
         } catch (err) {
@@ -326,7 +343,6 @@ function OrderDetails() {
             setRatesLoading(false);
         }
     };
-
     // Select a shipping rate
     const selectRate = async (rate: ShippingRate) => {
         setSelectingRate(rate.carrierCode);
@@ -717,7 +733,19 @@ function OrderDetails() {
                 </button>
 
                 {ratesError && <p className="error-message">{ratesError}</p>}
+                {unavailableCarriers.length > 0 && (
+                    <div className="error-message">
+                        <h3>Some carriers are currently unavailable</h3>
 
+                        {unavailableCarriers.map(carrier => (
+                            <p key={carrier.carrierCode}>
+                                {carrier.carrierCode}: {carrier.message}
+                            </p>
+                        ))}
+
+                        <p>You can still select a rate from the available carriers.</p>
+                    </div>
+                )}
                 {rates.length > 0 && (
                     <div className="rate-list">
                         <h2>Available Shipping Rates</h2>

@@ -1,58 +1,266 @@
 const CARRIER_API_URL =
     process.env.CARRIER_API_URL || "http://localhost:4000";
+
 const configuredTimeout = Number(process.env.CARRIER_API_TIMEOUT_MS);
 const TIMEOUT_MS =
     Number.isInteger(configuredTimeout) && configuredTimeout > 0
         ? configuredTimeout
         : 2500;
-export const getShippingRates = async (shipment) => {
-    let response;
-    try {
-        response = await fetch(`${CARRIER_API_URL}/api/rates`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(shipment),
-            signal: AbortSignal.timeout(TIMEOUT_MS)
+
+const FAILURE_THRESHOLD = 3;
+const OPEN_DURATION_MS = 15000;
+const MAX_RATE_ATTEMPTS = 2;
+
+const circuitBreakers = new Map();
+
+const getBreaker = (carrierCode) => {
+    if (!circuitBreakers.has(carrierCode)) {
+        circuitBreakers.set(carrierCode, {
+            state: "CLOSED",
+            failureCount: 0,
+            openedAt: null,
+            probeInProgress: false
         });
-    } catch (error) {
-        if (error.name === "TimeoutError" || error.name === "AbortError") {
-            const timeoutError = new Error(
-                "Carrier API request timed out. Please try again."
-            );
-            timeoutError.code = "CARRIER_TIMEOUT";
-            throw timeoutError;
+    }
+
+    return circuitBreakers.get(carrierCode);
+};
+
+const openBreaker = (carrierCode, breaker) => {
+    breaker.state = "OPEN";
+    breaker.openedAt = Date.now();
+    breaker.probeInProgress = false;
+
+    console.warn(
+        `[Carrier Circuit Breaker] ${carrierCode}: CLOSED/HALF_OPEN -> OPEN`
+    );
+};
+
+const canRequestCarrier = (carrierCode) => {
+    const breaker = getBreaker(carrierCode);
+    if (breaker.state === "CLOSED") {
+        return true;
+    }
+
+    if (breaker.state === "OPEN") {
+        if (Date.now() - breaker.openedAt < OPEN_DURATION_MS) {
+            return false;
         }
 
-        const unavailableError = new Error(
-            "Carrier service is unavailable. Please try again later."
-        );
-        unavailableError.code = "CARRIER_UNAVAILABLE";
-        throw unavailableError;
-    }
-    let result;
-    try {
-        result = await response.json();
-    } catch {
-        const error = new Error("Carrier API returned an invalid response");
-        error.code = "CARRIER_INVALID_RESPONSE";
-        throw error;
-    }
-    if (!response.ok) {
-        const error = new Error(
-            result.message || "Carrier service request failed"
-        );
-        error.code = response.status === 503
-            ? "CARRIER_UNAVAILABLE"
-            : "CARRIER_REQUEST_FAILED";
+        breaker.state = "HALF_OPEN";
+        breaker.probeInProgress = false;
 
-        throw error;
+        console.info(
+            `[Carrier Circuit Breaker] ${carrierCode}: OPEN -> HALF_OPEN`
+        );
     }
-    if (!Array.isArray(result.rates)) {
-        const error = new Error("Carrier API returned invalid rate data");
-        error.code = "CARRIER_INVALID_RESPONSE";
-        throw error;
+
+    if (breaker.probeInProgress) {
+        return false;
     }
-    return result.rates;
+
+    breaker.probeInProgress = true;
+    return true;
 };
+
+const recordSuccess = (carrierCode) => {
+    const breaker = getBreaker(carrierCode);
+    const previousState = breaker.state;
+
+    breaker.state = "CLOSED";
+    breaker.failureCount = 0;
+    breaker.openedAt = null;
+    breaker.probeInProgress = false;
+
+    if (previousState !== "CLOSED") {
+        console.info(
+            `[Carrier Circuit Breaker] ${carrierCode}: ${previousState} -> CLOSED`
+        );
+    }
+};
+
+const recordFailure = (carrierCode) => {
+    const breaker = getBreaker(carrierCode);
+
+    breaker.failureCount += 1;
+    breaker.probeInProgress = false;
+
+    if (
+        breaker.state === "HALF_OPEN" ||
+        breaker.failureCount >= FAILURE_THRESHOLD
+    ) {
+        openBreaker(carrierCode, breaker);
+    }
+};
+
+const requestCarrierRates = async (shipment, carrierCode) => {
+    let lastError;
+
+    for (let attempt = 1; attempt <= MAX_RATE_ATTEMPTS; attempt += 1) {
+        try {
+            const response = await fetch(`${CARRIER_API_URL}/api/rates`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    ...shipment,
+                    allowedCarrierCodes: [carrierCode]
+                }),
+                signal: AbortSignal.timeout(TIMEOUT_MS)
+            });
+
+            let result;
+
+            try {
+                result = await response.json();
+            } catch {
+                const error = new Error(
+                    "Carrier API returned an invalid response"
+                );
+                error.code = "CARRIER_INVALID_RESPONSE";
+                throw error;
+            }
+
+            if (!response.ok) {
+                const error = new Error(
+                    result.message || "Carrier service request failed"
+                );
+                error.code =
+                    response.status >= 500
+                        ? "CARRIER_UNAVAILABLE"
+                        : "CARRIER_REQUEST_FAILED";
+                throw error;
+            }
+
+            if (!Array.isArray(result.rates)) {
+                const error = new Error(
+                    "Carrier API returned invalid rate data"
+                );
+                error.code = "CARRIER_INVALID_RESPONSE";
+                throw error;
+            }
+
+            return result.rates;
+        } catch (error) {
+            lastError = error;
+
+            if (
+                error.name === "TimeoutError" ||
+                error.name === "AbortError"
+            ) {
+                lastError = new Error(
+                    "Carrier API request timed out. Please try again."
+                );
+                lastError.code = "CARRIER_TIMEOUT";
+            } else if (!error.code) {
+                lastError = new Error(
+                    "Carrier service is unavailable. Please try again later."
+                );
+                lastError.code = "CARRIER_UNAVAILABLE";
+            }
+
+            const retryable = [
+                "CARRIER_TIMEOUT",
+                "CARRIER_UNAVAILABLE"
+            ].includes(lastError.code);
+
+            if (!retryable || attempt === MAX_RATE_ATTEMPTS) {
+                throw lastError;
+            }
+
+            await new Promise(resolve =>
+                setTimeout(resolve, 200 * attempt)
+            );
+        }
+    }
+
+    throw lastError;
+};
+
+export const getShippingRates = async (shipment) => {
+    const carrierCodes = [
+        ...new Set(shipment.allowedCarrierCodes || [])
+    ];
+
+    if (carrierCodes.length === 0) {
+        throw Object.assign(
+            new Error("No shipping carriers are available for this seller."),
+            { code: "CARRIER_ALL_UNAVAILABLE" }
+        );
+    }
+
+    const results = await Promise.all(
+        carrierCodes.map(async carrierCode => {
+            if (!canRequestCarrier(carrierCode)) {
+                return {
+                    rates: [],
+                    unavailable: {
+                        carrierCode,
+                        message: "Temporarily unavailable. Please try again shortly."
+                    }
+                };
+            }
+
+            try {
+                const rates = await requestCarrierRates(
+                    shipment,
+                    carrierCode
+                );
+
+                recordSuccess(carrierCode);
+
+                return { rates, unavailable: null };
+            } catch (error) {
+                recordFailure(carrierCode);
+
+                console.error(
+                    `[Carrier Rates] ${carrierCode} failed: ${error.message}`
+                );
+
+                return {
+                    rates: [],
+                    unavailable: {
+                        carrierCode,
+                        message: error.message
+                    }
+                };
+            }
+        })
+    );
+
+    const rates = results.flatMap(result => result.rates);
+    const unavailableCarriers = results
+        .map(result => result.unavailable)
+        .filter(Boolean);
+
+    console.info(
+        `[Carrier Rates] returned ${rates.length} rates; ${unavailableCarriers.length} carriers unavailable`
+    );
+
+    if (rates.length === 0 && unavailableCarriers.length > 0) {
+        throw Object.assign(
+            new Error(
+                "All shipping carriers are currently unavailable. Please try again later."
+            ),
+            {
+                code: "CARRIER_ALL_UNAVAILABLE",
+                unavailableCarriers
+            }
+        );
+    }
+
+    return {
+        rates,
+        unavailableCarriers
+    };
+};
+
+// Exported only to support isolated automated tests.
+export const resetCarrierCircuitBreakers = () => {
+    circuitBreakers.clear();
+};
+
+export const getCarrierCircuitBreakerState = (carrierCode) => ({
+    ...getBreaker(carrierCode)
+});

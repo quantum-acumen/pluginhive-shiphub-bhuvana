@@ -25,9 +25,12 @@ The application provides order management, seller and carrier management, shippi
 17. [Database Verification](#17-database-verification)
 18. [Testing](#18-testing)
 19. [Frontend Production Build](#19-frontend-production-build)
-20. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#day-22--ci-pipeline-and-migrationrollback-concepts)
-21. [Day 23 – Carrier Events on Real AWS Infrastructure (SQS and IAM)](#22-day-23--carrier-events-on-real-aws-infrastructure-sqs-and-iam)
-22. [Conclusion](#conclusion)
+20. [Day 20 – End-to-End Testing](#20-day-20--end-to-end-testing)
+21. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#21-day-22--ci-pipeline-and-migrationrollback-concepts)
+22. [Day 23 – Carrier Events on AWS SQS and IAM](#22-day-23--carrier-events-on-aws-sqs-and-iam)
+23. [Day 24 – Reliable Carrier Tracking Events](#23-day-24--reliable-carrier-tracking-events)
+24. [Day 25 – Graceful Failure Handling](#24-day-25--graceful-failure-handling)
+25. [Conclusion](#25-conclusion)
 
 ---
 
@@ -1711,21 +1714,21 @@ These initial setup commands need to be performed only when preparing the test d
 
 ### 18.3 Run the Backend Test Suite
 
-Run the complete backend test suite from the `shiphub-backend` directory:
+The latest complete backend test run was executed using the test Docker Compose configuration.
 
 ```bash
-PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
-npm test -- --runInBand
+docker compose -f docker-compose.yaml -f docker-compose.test.yaml up -d
+
+npm test
 ```
 
-To check for open handles:
+Verified result:
 
-```bash
-PG_HOST=127.0.0.1 PG_PORT=5433 PG_DATABASE=shiphub_test \
-npm test -- --runInBand --detectOpenHandles
-```
+- Test suites: 12 passed, 12 total.
+- Tests: 141 passed, 141 total.
+- Failed tests: 0.
 
-Both commands were executed successfully. All 117 tests passed across 11 test suites.
+The test environment exposes MongoDB on `127.0.0.1:27017` and PostgreSQL on `127.0.0.1:5433` for local test execution.
 
 ### 18.4 Test Types and Automated Test Coverage
 
@@ -1912,6 +1915,7 @@ The frontend includes:
 - Shipment and manifest information.
 - Carrier tracking events.
 - Authentication and authorization error handling.
+
 ## 21. Day 22 – CI Pipeline and Migration/Rollback Concepts
 
 ### Objective
@@ -2226,7 +2230,7 @@ A separate Docker Compose worker processes events asynchronously, updates shipme
 
 The application uses a dedicated least-privilege IAM identity, and structured logs record processing outcomes.
 
-## Day 24: Reliable Carrier Tracking Events
+## 23.  Day 24: Reliable Carrier Tracking Events
 
 ### Delivery guarantees
 
@@ -2285,7 +2289,235 @@ aws sqs start-message-move-task \
 - Two messages confirmed in the DLQ.
 - Duplicate event handling and concurrent processing protection tested.
 
-## 23. Conclusion
+## 24. Day 25 – Graceful Failure Handling
+
+### 24.1 Objective
+
+Improve ShipHub's reliability when external carrier services become slow, unavailable, or return invalid responses.
+
+The goal is to ensure that one failing carrier does not bring down the entire shipping-rate workflow.
+
+### 24.2 Failure Scenarios
+
+External services can fail in different ways:
+
+- Carrier API returns a server error.
+- Carrier API takes too long to respond.
+- Carrier API becomes temporarily unavailable.
+- Carrier API returns malformed rate data.
+- Multiple carriers become unavailable simultaneously.
+
+ShipHub uses failure handling to provide predictable responses instead of allowing these failures to interrupt the application.
+
+### 24.3 Mock Carrier Failure Injection
+
+The mock carrier service supports configurable failure injection for testing.
+
+The supported modes are:
+
+| Mode | Behaviour |
+|---|---|
+| `off` | Normal carrier response |
+| `server_error` | Returns a configured server error |
+| `slow` | Delays the carrier response |
+| `intermittent` | Fails according to the configured frequency |
+| `malformed` | Returns invalid rate data |
+
+Failure injection can be configured independently for `MOCK_EXPRESS` and `SWIFT_POST`.
+
+The admin endpoints are:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/admin/failure-injection` | View failure-injection configuration |
+| POST | `/admin/failure-injection` | Configure failure behaviour |
+
+These endpoints require the configured admin token through the `x-admin-token` header.
+
+Failure injection is disabled by default.
+
+### 24.4 Carrier Request Timeouts and Retries
+
+ShipHub uses a configurable carrier request timeout.
+
+| Setting | Value |
+|---|---|
+| Carrier request timeout | 2500 ms by default |
+| Maximum rate request attempts | 2 |
+
+Timeout and temporary carrier availability failures can be retried with a short backoff.
+
+Retries are limited to eligible rate requests. Operations such as shipping label generation must not be blindly retried because they may create duplicate shipments.
+
+### 24.5 Circuit Breaker
+
+A circuit breaker prevents ShipHub from repeatedly calling a carrier that is consistently failing.
+
+ShipHub maintains a separate circuit breaker for each carrier.
+
+The circuit breaker has three states:
+
+| State | Meaning |
+|---|---|
+| CLOSED | Carrier requests are allowed normally |
+| OPEN | Requests to the failing carrier are temporarily blocked |
+| HALF_OPEN | A recovery request is allowed to test the carrier |
+
+Configuration:
+
+| Setting | Value |
+|---|---|
+| Failure threshold | 3 failures |
+| Open duration | 15 seconds |
+| Recovery probe | One request |
+
+**Circuit breaker flow:**
+
+```text
+       CLOSED
+          |
+          v
+   Repeated Failures
+          |
+          v
+         OPEN
+          |
+     Wait 15 Seconds
+          |
+          v
+      HALF_OPEN
+        /     \
+   Success   Failure
+      |         |
+      v         v
+   CLOSED      OPEN
+```
+
+When a recovery probe succeeds, the circuit returns to CLOSED. If the probe fails, it returns to OPEN.
+
+Circuit breaker state changes are recorded in application logs.
+
+### 24.6 Partial Carrier Rate Results
+
+ShipHub processes carrier rate requests independently.
+
+If one carrier fails but another carrier responds successfully, the successful carrier's rates are still returned.
+
+The GraphQL response uses `ShippingRatesResult`, which contains:
+
+- `rates`: Available shipping rates.
+- `unavailableCarriers`: Carriers that could not provide rates.
+
+Example response:
+
+```json
+{
+  "data": {
+    "shippingRates": {
+      "rates": [
+        {
+          "carrierCode": "SWIFT_POST",
+          "price": 348
+        }
+      ],
+      "unavailableCarriers": [
+        {
+          "carrierCode": "MOCK_EXPRESS",
+          "message": "Carrier service is unavailable."
+        }
+      ]
+    }
+  }
+}
+```
+
+This allows the seller to use available carrier options even when another carrier is unavailable.
+
+If all carriers are unavailable, ShipHub returns a meaningful service-unavailable error instead of an empty successful result.
+
+### 24.7 Failure Handling Flow
+
+```text
+Seller Requests Shipping Rates
+             |
+             v
+     Backend Calls Carriers
+             |
+       +-----+-----+
+       |           |
+       v           v
+   Carrier A    Carrier B
+       |           |
+    Success      Failure
+       |           |
+       v           v
+  Return Rates  Record Failure
+       |           |
+       |      Check Circuit Breaker
+       |           |
+       +-----+-----+
+             |
+             v
+     Combine Results
+             |
+             v
+   Return Available Rates
+   and Unavailable Carriers
+```
+
+If every carrier fails, the backend returns a service-unavailable error.
+
+### 24.8 Failure Verification
+
+The following scenarios were manually tested:
+
+| Scenario | Observed Result |
+|---|---|
+| Both carriers working | Rates returned from both carriers |
+| One carrier returns a server error | Other carrier's rates still returned |
+| Both carriers unavailable | Meaningful service-unavailable error returned |
+| Repeated carrier failures | Circuit breaker opened |
+| Recovery probe fails | Circuit breaker returned to OPEN |
+| Carrier becomes available again | Circuit breaker recovered to CLOSED |
+| Successful recovery | Rates returned again from both carriers |
+
+The backend remained running during the tested carrier failure scenarios.
+
+### 24.9 Automated Testing
+
+The carrier rate service tests cover:
+
+- Successful carrier rate retrieval.
+- Carrier request timeouts.
+- Carrier service failures.
+- Invalid carrier responses.
+- Partial rate results.
+- All-carriers-unavailable behaviour.
+- Circuit breaker failure handling.
+- Circuit breaker recovery.
+
+### 24.10 Day 25 Verified Results
+
+| Verification | Result |
+|---|---|
+| MongoDB test connection | Passed |
+| PostgreSQL test connection | Passed |
+| Backend test suites | 12 passed |
+| Backend automated tests | 141 passed |
+| Failed tests | 0 |
+| Carrier rate service tests | Passed |
+| Circuit breaker tests | Passed |
+| Partial rate handling tests | Passed |
+
+The latest complete backend test run passed all 141 tests across 12 test suites.
+
+### 24.11 Final Outcome
+
+ShipHub can handle individual carrier failures without unnecessarily interrupting the entire rate-shopping workflow.
+
+Timeouts, limited retries, independent circuit breakers, partial rate responses, and meaningful service-unavailable errors make carrier integration more predictable and reliable.
+
+## 25. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 
