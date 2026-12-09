@@ -10,7 +10,11 @@ import {
     test,
     expect
 } from "@jest/globals";
-
+import {
+    SQSClient,
+    CreateQueueCommand,
+    DeleteQueueCommand
+} from "@aws-sdk/client-sqs";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(currentDir, "../..");
 const carrierRoot = path.resolve(backendRoot, "../shiphub-carrier-mock");
@@ -37,8 +41,19 @@ process.env.SHIPHUB_WEBHOOK_URL =
 
 const BACKEND_URL = "http://127.0.0.1:3301";
 const CARRIER_URL = "http://127.0.0.1:4401";
-const E2E_SQS_QUEUE_URL =
-    "https://sqs.ap-south-2.amazonaws.com/736252382700/shiphub-e2e-carrier-tracking-events";
+const SQS_ENDPOINT =
+    process.env.SQS_ENDPOINT || "http://127.0.0.1:4566";
+
+const e2eSqsClient = new SQSClient({
+    region: "us-east-1",
+    endpoint: SQS_ENDPOINT,
+    credentials: {
+        accessKeyId: "test",
+        secretAccessKey: "test"
+    }
+});
+
+let E2E_SQS_QUEUE_URL;
 const { default: postgresPool } =
     await import("../../config/postgres.js");
 
@@ -344,7 +359,29 @@ async function getShipment(token, orderId) {
         { orderId }
     );
 }
+async function createE2EQueue() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+        try {
+            const result = await e2eSqsClient.send(
+                new CreateQueueCommand({
+                    QueueName: `shiphub-e2e-${randomUUID()}`
+                })
+            );
 
+            if (!result.QueueUrl) {
+                throw new Error("LocalStack returned no queue URL");
+            }
+
+            return result.QueueUrl;
+        } catch (error) {
+            if (attempt === 29) {
+                throw error;
+            }
+
+            await pause(1000);
+        }
+    }
+}
 beforeAll(async () => {
     if (process.env.PG_DATABASE !== "shiphub_test") {
         throw new Error(
@@ -357,7 +394,26 @@ beforeAll(async () => {
             "E2E tests must use the shiphub_test MongoDB database"
         );
     }
+        // Create an isolated queue in LocalStack for this E2E run.
+    process.env.AWS_REGION = "us-east-1";
+    process.env.SQS_ENDPOINT = SQS_ENDPOINT;
+    process.env.AWS_ACCESS_KEY_ID = "test";
+    process.env.AWS_SECRET_ACCESS_KEY = "test";
 
+    E2E_SQS_QUEUE_URL = await createE2EQueue();
+
+    startCarrier(false);
+    const queueResult = await e2eSqsClient.send(
+        new CreateQueueCommand({
+            QueueName: `shiphub-e2e-${randomUUID()}`
+        })
+    );
+
+    E2E_SQS_QUEUE_URL = queueResult.QueueUrl;
+
+    if (!E2E_SQS_QUEUE_URL) {
+        throw new Error("Failed to create E2E SQS queue");
+    }
     startCarrier(false);
 
     await waitForReady(
@@ -380,7 +436,10 @@ beforeAll(async () => {
             PG_USER: E2E_PG_USER,
             CARRIER_API_URL: CARRIER_URL,
             CARRIER_API_TIMEOUT_MS: "2500",
-            AWS_REGION: "ap-south-2",
+            AWS_REGION: "us-east-1",
+            SQS_ENDPOINT,
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
             SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
         },
         "backend"
@@ -424,7 +483,10 @@ beforeAll(async () => {
             ...process.env,
             NODE_ENV: "development",
             MONGO_URI: "mongodb://127.0.0.1:27017/shiphub_test",
-            AWS_REGION: "ap-south-2",
+            AWS_REGION: "us-east-1",
+            SQS_ENDPOINT,
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
             SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
         },
         "worker"
@@ -567,6 +629,20 @@ afterAll(async () => {
                 [sellerIds]
             );
         }
+            if (E2E_SQS_QUEUE_URL) {
+                try {
+                    await e2eSqsClient.send(
+                        new DeleteQueueCommand({
+                            QueueUrl: E2E_SQS_QUEUE_URL
+                        })
+                    );
+                } catch (error) {
+                    console.error(
+                        "Failed to delete E2E SQS queue:",
+                        error.message
+                    );
+                }
+            }
     } finally {
         await postgresPool.end();
     }

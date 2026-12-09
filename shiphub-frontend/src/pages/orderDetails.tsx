@@ -79,9 +79,6 @@ const nextStatuses: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
     PICKED_UP: ["IN_TRANSIT"],
     IN_TRANSIT: ["DELIVERED"]
 };
-const [unavailableCarriers, setUnavailableCarriers] = useState<
-    { carrierCode: string; message: string }[]
->([]);
 function OrderDetails() {
     const { id } = useParams();
 
@@ -100,6 +97,9 @@ function OrderDetails() {
     const [ratesError, setRatesError] = useState("");
     const [selectingRate, setSelectingRate] = useState("");
 
+    const [unavailableCarriers, setUnavailableCarriers] = useState<
+        { carrierCode: string; message: string }[]
+    >([]);
     const [labelLoading, setLabelLoading] = useState(false);
     const [statusLoading, setStatusLoading] = useState(false);
     const [manifestLoading, setManifestLoading] = useState(false);

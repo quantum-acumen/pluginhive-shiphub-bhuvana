@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 
 import {
@@ -38,7 +37,33 @@ const deleteMessage = async (message) => {
         })
     );
 };
+const notifyRealtimeBackend = async (eventId, shipmentId) => {
+    const backendUrl = process.env.REALTIME_BACKEND_URL;
+    const secret = process.env.REALTIME_INTERNAL_SECRET;
 
+    if (!backendUrl || !secret) {
+        throw new Error("Realtime backend configuration is missing");
+    }
+
+    const response = await fetch(
+        `${backendUrl}/internal/realtime/shipment-status`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-realtime-secret": secret
+            },
+            body: JSON.stringify({ eventId, shipmentId }),
+            signal: AbortSignal.timeout(5000)
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error(
+            `Realtime notification returned HTTP ${response.status}`
+        );
+    }
+};
 const logEvent = (details) => {
     console.log(JSON.stringify({
         service: "carrier-tracking-worker",
@@ -88,6 +113,13 @@ export const processMessage = async (message) => {
 
         // Success, duplicate, or ignored event.
         if (result.httpStatus === 200) {
+            if (result.body.applied === true) {
+                await notifyRealtimeBackend(
+                    result.body.eventId,
+                    result.body.shipmentId
+                );
+            }
+
             await deleteMessage(message);
 
             const outcome = result.body.ignored

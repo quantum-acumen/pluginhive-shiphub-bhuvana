@@ -281,6 +281,7 @@ export const processCarrierTrackingEvent = async (payload) => {
                 httpStatus: 200,
                 body: {
                     success: true,
+                    applied: result.outcome === "APPLIED",
                     duplicate: result.outcome === "DUPLICATE",
                     message: result.outcome === "DUPLICATE"
                         ? "Event was already applied"

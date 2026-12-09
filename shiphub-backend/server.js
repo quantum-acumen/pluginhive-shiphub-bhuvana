@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 
 import express from "express";
@@ -22,6 +21,9 @@ import { GraphQLError } from "graphql";
 
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
+import { createServer } from "node:http";
+import { initializeRealtime } from "./services/realtimeService.js";
+import realtimeRoutes from "./routes/realtimeRoutes.js";
 
 const app = express();
 
@@ -51,7 +53,7 @@ app.use("/auth", authRoutes);
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
 app.use("/carriers", carrierRoutes);
-
+app.use("/internal/realtime", realtimeRoutes);
 const apolloServer = new ApolloServer({
     typeDefs,
     resolvers,
@@ -242,7 +244,11 @@ const startServer = async () => {
         });
     });
 
-    app.listen(PORT, () => {
+    const httpServer = createServer(app);
+
+    initializeRealtime(httpServer);
+
+    httpServer.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
         console.log(`GraphQL endpoint: http://localhost:${PORT}/graphql`);
         console.log("Carrier webhook endpoint is configured");

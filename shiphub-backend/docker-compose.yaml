@@ -1,4 +1,3 @@
-
 services:
   mongodb:
     image: mongo:7.0
@@ -63,6 +62,8 @@ services:
       - "${PORT:-3000}:${PORT:-3000}"
     env_file:
       - .env
+    volumes:
+      - ${HOME}/.aws:/root/.aws:ro
     environment:
       PORT: ${PORT:-3000}
       MONGO_URI: mongodb://mongodb:27017/shiphub
@@ -72,6 +73,7 @@ services:
       PG_USER: shiphub
       PG_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD in .env}
       CARRIER_API_URL: http://carrier-api:4000
+      REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
       CARRIER_API_TIMEOUT_MS: 2500
     depends_on:
       mongodb:
@@ -86,11 +88,17 @@ services:
     command: npm run worker
     env_file:
       - .env
+    volumes:
+      - ${HOME}/.aws:/root/.aws:ro
     environment:
       MONGO_URI: mongodb://mongodb:27017/shiphub
+      REALTIME_BACKEND_URL: http://backend:3000
+      REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
     depends_on:
       mongodb:
         condition: service_healthy
+      backend:
+        condition: service_started
     restart: unless-stopped
 
 volumes:
