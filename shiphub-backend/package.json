@@ -8,7 +8,7 @@
     "start": "node server.js",
     "lint": "eslint .",
     "migrate:seller-password": "node migrations/add-seller-password.js",
-    "test": "PG_HOST=127.0.0.1 PG_PORT=5433 PG_USER=shiphub PG_DATABASE=shiphub_test node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand",
     "worker": "node workers/carrierTrackingWorker.js"
   },
