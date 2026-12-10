@@ -4,7 +4,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import jwt from "jsonwebtoken";
-
+import mongoose from "mongoose";
 import orderRoutes from "./routes/orderRoutes.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
@@ -24,7 +24,7 @@ import { resolvers } from "./graphql/resolvers.js";
 import { createServer } from "node:http";
 import { initializeRealtime } from "./services/realtimeService.js";
 import realtimeRoutes from "./routes/realtimeRoutes.js";
-
+import correlationIdMiddleware from "./middleware/correlationId.js";
 const app = express();
 
 app.disable("x-powered-by");
@@ -36,17 +36,36 @@ app.use(helmet({
 app.use(cors({
     origin: process.env.FRONTEND_URL || "http://localhost:5173",
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization", "x-webhook-secret"]
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "x-webhook-secret",
+        "x-correlation-id"
+    ]
 }));
 
 app.use(express.json({ limit: "1mb" }));
+app.use(correlationIdMiddleware);
+app.get("/health", (req, res) => {
+    const mongoConnected =
+        mongoose.connection.readyState === 1;
 
-// Do not log query strings or authorization headers.
-app.use((req, res, next) => {
-    console.log(`${req.method} ${req.path}`);
-    next();
+    if (!mongoConnected) {
+        return res.status(503).json({
+            success: false,
+            service: "order-service",
+            status: "unhealthy",
+            mongo: "disconnected"
+        });
+    }
+
+    return res.status(200).json({
+        success: true,
+        service: "order-service",
+        status: "healthy",
+        mongo: "connected"
+    });
 });
-
 // REST routes
 app.use("/webhooks", webhookRoutes);
 app.use("/auth", authRoutes);
@@ -82,7 +101,11 @@ const startServer = async () => {
                 const authHeader = req.headers.authorization;
 
                 if (!authHeader) {
-                    return { seller: null, admin: null };
+                    return {
+                        seller: null,
+                        admin: null,
+                        correlationId: req.correlationId
+                    };
                 }
 
                 if (!authHeader.startsWith("Bearer ")) {
@@ -112,13 +135,13 @@ const startServer = async () => {
                         ) {
                             throw new Error("Invalid admin token");
                         }
-
                         return {
                             seller: null,
                             admin: {
-                                email: configuredEmail,
+                                email: decoded.email,
                                 role: "admin"
-                            }
+                            },
+                            correlationId: req.correlationId
                         };
                     }
 
@@ -145,7 +168,8 @@ const startServer = async () => {
 
                     return {
                         seller: result.rows[0],
-                        admin: null
+                        admin: null,
+                        correlationId: req.correlationId
                     };
                 } catch (error) {
                     if (

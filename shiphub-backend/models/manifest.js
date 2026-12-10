@@ -25,7 +25,11 @@ const manifestSchema = new mongoose.Schema({
     shipmentCount: {
         type: Number,
         required: true
-    }
+    },
+    manifestS3Key: {
+        type: String,
+        default: null
+    },
 }, {
     timestamps: true
 });

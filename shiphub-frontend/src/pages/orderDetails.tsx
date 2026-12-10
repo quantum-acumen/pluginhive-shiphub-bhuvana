@@ -103,6 +103,8 @@ function OrderDetails() {
     const [labelLoading, setLabelLoading] = useState(false);
     const [statusLoading, setStatusLoading] = useState(false);
     const [manifestLoading, setManifestLoading] = useState(false);
+    const [labelDownloadLoading, setLabelDownloadLoading] = useState(false);
+    const [manifestDownloadLoading, setManifestDownloadLoading] = useState(false);
 
     const [manifest, setManifest] = useState<ManifestDetails | null>(null);
 
@@ -424,6 +426,86 @@ function OrderDetails() {
         }
     };
 
+    // Download shipping label from private S3 storage
+    const downloadShippingLabel = async () => {
+        if (!order?.shipment) return;
+
+        setLabelDownloadLoading(true);
+        setError("");
+        setSuccess("");
+
+        const downloadTab = window.open("about:blank", "_blank");
+
+        try {
+            const data = await graphqlRequest<{
+                labelDownloadUrl: string;
+            }>(
+                `
+                    query LabelDownloadUrl($shipmentId: ID!) {
+                        labelDownloadUrl(shipmentId: $shipmentId)
+                    }
+                `,
+                { shipmentId: order.shipment.id }
+            );
+
+            if (downloadTab) {
+                downloadTab.opener = null;
+                downloadTab.location.href = data.labelDownloadUrl;
+            } else {
+                window.location.assign(data.labelDownloadUrl);
+            }
+        } catch (err) {
+            downloadTab?.close();
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to download shipping label"
+            );
+        } finally {
+            setLabelDownloadLoading(false);
+        }
+    };
+
+    // Download manifest from private S3 storage
+    const downloadManifest = async () => {
+        if (!manifest) return;
+
+        setManifestDownloadLoading(true);
+        setError("");
+        setSuccess("");
+
+        const downloadTab = window.open("about:blank", "_blank");
+
+        try {
+            const data = await graphqlRequest<{
+                manifestDownloadUrl: string;
+            }>(
+                `
+                    query ManifestDownloadUrl($manifestId: ID!) {
+                        manifestDownloadUrl(manifestId: $manifestId)
+                    }
+                `,
+                { manifestId: manifest.id }
+            );
+
+            if (downloadTab) {
+                downloadTab.opener = null;
+                downloadTab.location.href = data.manifestDownloadUrl;
+            } else {
+                window.location.assign(data.manifestDownloadUrl);
+            }
+        } catch (err) {
+            downloadTab?.close();
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to download manifest"
+            );
+        } finally {
+            setManifestDownloadLoading(false);
+        }
+    };
+
     // Change shipment status
     const changeShipmentStatus = async (status: ShipmentStatus) => {
         if (!order?.shipment) return;
@@ -722,14 +804,20 @@ function OrderDetails() {
                 <button
                     type="button"
                     className="submit-button"
-                    onClick={compareRates}
-                    disabled={
-                        ratesLoading ||
-                        !order.packageDetails ||
-                        Boolean(shipment)
-                    }
+                    onClick={downloadManifest}
+                    disabled={manifestDownloadLoading}
                 >
-                    {ratesLoading ? "Comparing..." : "Compare Shipping Rates"}
+                    {manifestDownloadLoading
+                        ? "Preparing manifest..."
+                        : "Download Manifest"}
+                </button>
+                <button
+                    type="button"
+                    className="submit-button"
+                    onClick={compareRates}
+                    disabled={ratesLoading}
+                >
+                    {ratesLoading ? "Comparing shipping rates..." : "Compare Shipping Rates"}
                 </button>
 
                 {ratesError && <p className="error-message">{ratesError}</p>}
@@ -851,6 +939,19 @@ function OrderDetails() {
                             </div>
                         </div>
 
+                        {shipment.labelReference && (
+                            <button
+                                type="button"
+                                className="submit-button"
+                                onClick={downloadShippingLabel}
+                                disabled={labelDownloadLoading}
+                            >
+                                {labelDownloadLoading
+                                    ? "Preparing label..."
+                                    : "Download Shipping Label"}
+                            </button>
+                        )}
+
                         {manifest && (
                             <div className="manifest-panel">
                                 <h3>Manifest Details</h3>
@@ -897,6 +998,17 @@ function OrderDetails() {
                                 ) : (
                                     <p>No shipments included.</p>
                                 )}
+
+                                <button
+                                    type="button"
+                                    className="submit-button"
+                                    onClick={downloadManifest}
+                                    disabled={manifestDownloadLoading}
+                                >
+                                    {manifestDownloadLoading
+                                        ? "Preparing manifest..."
+                                        : "Download Manifest"}
+                                </button>
                             </div>
                         )}
 

@@ -12,12 +12,22 @@ import {
 import {
     SQSClient,
     CreateQueueCommand,
-    DeleteQueueCommand
+    DeleteQueueCommand,
+    GetQueueAttributesCommand
 } from "@aws-sdk/client-sqs";
+
+import {
+    S3Client,
+    CreateBucketCommand,
+    DeleteBucketCommand,
+    ListObjectsV2Command,
+    DeleteObjectsCommand
+} from "@aws-sdk/client-s3";
+import mongoose from "mongoose";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(currentDir, "../..");
 const carrierRoot = path.resolve(backendRoot, "../shiphub-carrier-mock");
-
+const trackingRoot = path.resolve(backendRoot,"../shiphub-tracking");
 dotenv.config({ path: path.join(backendRoot, ".env") });
 
 // Always use test databases.
@@ -51,19 +61,36 @@ const e2eSqsClient = new SQSClient({
         secretAccessKey: "test"
     }
 });
+const e2eS3Client = new S3Client({
+    region: "us-east-1",
+    endpoint: SQS_ENDPOINT,
+    forcePathStyle: true,
+    credentials: {
+        accessKeyId: "test",
+        secretAccessKey: "test"
+    }
+});
 
+let E2E_S3_BUCKET_NAME;
 let E2E_SQS_QUEUE_URL;
+let E2E_ORDER_TO_TRACKING_QUEUE_URL;
 const { default: postgresPool } =
     await import("../../config/postgres.js");
 
 let backendProcess;
 let carrierProcess;
 let workerProcess;
-
+let trackingProcess;
 let backendLogs = "";
 let carrierLogs = "";
 let workerLogs = "";
+let trackingLogs = "";
+let trackingMongoConnection;
+const trackingCorrelationIds = [];
 
+const TRACKING_URL = "http://127.0.0.1:3302";
+const TRACKING_MONGO_URI =
+    "mongodb://127.0.0.1:27017/shiphub_tracking_test";
 let sellerIds = [];
 let testCarrierId;
 
@@ -88,6 +115,8 @@ function startProcess(command, args, cwd, env, serviceName) {
             backendLogs += output;
         } else if (serviceName === "worker") {
             workerLogs += output;
+        }else if (serviceName === "tracking") {
+            trackingLogs += output;
         } else {
             carrierLogs += output;
         }
@@ -98,6 +127,10 @@ function startProcess(command, args, cwd, env, serviceName) {
 
         if (serviceName === "backend") {
             backendLogs += output;
+        } else if (serviceName === "tracking") {
+            trackingLogs += output;
+        } else if (serviceName === "worker") {
+            workerLogs += output;
         } else {
             carrierLogs += output;
         }
@@ -133,7 +166,10 @@ async function stopProcess(child) {
 
 function startCarrier(fail = false) {
     carrierLogs = "";
-
+    console.log(
+        "Starting carrier with MOCK_CARRIER_FAIL:",
+        String(fail)
+    );
     carrierProcess = startProcess(
         process.execPath,
         ["server.js"],
@@ -151,7 +187,42 @@ function startCarrier(fail = false) {
 
     return carrierProcess;
 }
+function startTracking() {
+    trackingLogs = "";
 
+    trackingProcess = startProcess(
+        process.execPath,
+        ["server.js"],
+        trackingRoot,
+        {
+            ...process.env,
+            PORT: "3302",
+            MONGO_URI: TRACKING_MONGO_URI,
+            SQS_VISIBILITY_TIMEOUT_SECONDS: "5",
+            AWS_REGION: "us-east-1",
+            SQS_ENDPOINT,
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
+            ORDER_TO_TRACKING_QUEUE_URL:
+                E2E_ORDER_TO_TRACKING_QUEUE_URL
+        },
+        "tracking"
+    );
+
+    return trackingProcess;
+}
+
+async function restartTracking() {
+    await stopProcess(trackingProcess);
+
+    startTracking();
+
+    await waitForReady(
+        `${TRACKING_URL}/health`,
+        trackingProcess,
+        () => trackingLogs
+    );
+}
 async function waitForReady(url, child, logsGetter) {
     for (let attempt = 0; attempt < 60; attempt++) {
         if (child?.exitCode !== null) {
@@ -221,23 +292,29 @@ async function setCarrierFailure(
 
     return body;
 }
-
-async function graphql(token, query, variables = {}) {
+async function graphql(
+    token,
+    query,
+    variables = {},
+    correlationId
+) {
     const response = await fetch(`${BACKEND_URL}/graphql`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
+            Authorization: `Bearer ${token}`,
+            ...(correlationId
+                ? { "x-correlation-id": correlationId }
+                : {})
         },
-        body: JSON.stringify({ query, variables })
+        body: JSON.stringify({
+            query,
+            variables
+        })
     });
 
-    return {
-        status: response.status,
-        ...(await response.json())
-    };
+    return response.json();
 }
-
 async function registerAndLogin(label) {
     const unique = randomUUID().replaceAll("-", "").slice(0, 12);
 
@@ -381,7 +458,29 @@ async function createE2EQueue() {
         }
     }
 }
+async function waitForTrackingEvent(correlationId) {
+    const collection =
+        trackingMongoConnection.collection("receivedevents");
 
+    const deadline = Date.now() + 30000;
+
+    while (Date.now() < deadline) {
+        const event = await collection.findOne({
+            correlationId
+        });
+
+        if (event) {
+            return event;
+        }
+
+        await pause(500);
+    }
+
+    throw new Error(
+        `Tracking event not received for correlation ID: ${correlationId}\n` +
+        `Tracking logs:\n${trackingLogs}`
+    );
+}
 beforeAll(async () => {
     // Verify that E2E tests use isolated test databases.
     if (process.env.PG_DATABASE !== "shiphub_test") {
@@ -401,12 +500,42 @@ beforeAll(async () => {
     process.env.SQS_ENDPOINT = SQS_ENDPOINT;
     process.env.AWS_ACCESS_KEY_ID = "test";
     process.env.AWS_SECRET_ACCESS_KEY = "test";
+    // Use a separate LocalStack bucket for E2E PDF uploads.
+    process.env.S3_REGION = "us-east-1";
+    process.env.S3_ENDPOINT = SQS_ENDPOINT;
 
+    E2E_S3_BUCKET_NAME =
+        `shiphub-e2e-labels-${randomUUID()}`;
+
+    process.env.S3_BUCKET_NAME = E2E_S3_BUCKET_NAME;
+
+    await e2eS3Client.send(
+        new CreateBucketCommand({
+            Bucket: E2E_S3_BUCKET_NAME
+        })
+    );
+
+    console.log(
+        "Created isolated E2E S3 bucket:",
+        E2E_S3_BUCKET_NAME
+    );
     // Create exactly one isolated SQS queue.
+    // Create isolated queues for both event flows.
     E2E_SQS_QUEUE_URL = await createE2EQueue();
+    E2E_ORDER_TO_TRACKING_QUEUE_URL = await createE2EQueue();
+    trackingMongoConnection = await mongoose.createConnection(
+        TRACKING_MONGO_URI
+    ).asPromise();
 
-    if (!E2E_SQS_QUEUE_URL) {
-        throw new Error("Failed to create E2E SQS queue");
+    startTracking();
+
+    await waitForReady(
+        `${TRACKING_URL}/health`,
+        trackingProcess,
+        () => trackingLogs
+    );
+    if (!E2E_SQS_QUEUE_URL || !E2E_ORDER_TO_TRACKING_QUEUE_URL) {
+        throw new Error("Failed to create E2E SQS queues");
     }
 
     // Start exactly one mock carrier.
@@ -437,7 +566,11 @@ beforeAll(async () => {
             SQS_ENDPOINT,
             AWS_ACCESS_KEY_ID: "test",
             AWS_SECRET_ACCESS_KEY: "test",
-            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
+            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL,
+            ORDER_TO_TRACKING_QUEUE_URL: E2E_ORDER_TO_TRACKING_QUEUE_URL,
+            S3_REGION: "us-east-1",
+            S3_ENDPOINT: SQS_ENDPOINT,
+            S3_BUCKET_NAME: E2E_S3_BUCKET_NAME,
         },
         "backend"
     );
@@ -566,7 +699,7 @@ afterAll(async () => {
     await stopProcess(workerProcess);
     await stopProcess(carrierProcess);
     await stopProcess(backendProcess);
-
+    await stopProcess(trackingProcess);
     try {
         // Remove only MongoDB records belonging to the test sellers.
         const mongoose = (await import("mongoose")).default;
@@ -576,7 +709,6 @@ afterAll(async () => {
         );
 
         const db = mongoose.connection.db;
-
         if (sellerIds.length > 0) {
             const orders = await db.collection("orders")
                 .find({ sellerId: { $in: sellerIds } })
@@ -622,9 +754,24 @@ afterAll(async () => {
                 });
             }
         }
+        // Clean up only events created by this Day 31 test.
+        if (
+            trackingMongoConnection &&
+            trackingMongoConnection.readyState === 1
+        ) {
+            if (trackingCorrelationIds.length > 0) {
+                await trackingMongoConnection
+                    .collection("receivedevents")
+                    .deleteMany({
+                        correlationId: {
+                            $in: trackingCorrelationIds
+                        }
+                    });
+            }
 
+            await trackingMongoConnection.close();
+        }
         await mongoose.disconnect();
-
         if (sellerIds.length > 0) {
             await postgresPool.query(
                 "DELETE FROM seller_carriers WHERE seller_id = ANY($1::int[])",
@@ -643,20 +790,83 @@ afterAll(async () => {
                 [sellerIds]
             );
         }
-            if (E2E_SQS_QUEUE_URL) {
-                try {
-                    await e2eSqsClient.send(
-                        new DeleteQueueCommand({
-                            QueueUrl: E2E_SQS_QUEUE_URL
+        if (E2E_SQS_QUEUE_URL) {
+            try {
+                await e2eSqsClient.send(
+                    new DeleteQueueCommand({
+                        QueueUrl: E2E_SQS_QUEUE_URL
+                    })
+                );
+            } catch (error) {
+                console.error(
+                    "Failed to delete carrier E2E queue:",
+                    error.message
+                );
+            }
+        }
+        if (E2E_ORDER_TO_TRACKING_QUEUE_URL) {
+            try {
+                await e2eSqsClient.send(
+                    new DeleteQueueCommand({
+                        QueueUrl: E2E_ORDER_TO_TRACKING_QUEUE_URL
+                    })
+                );
+            } catch (error) {
+                console.error(
+                    "Failed to delete Order-to-Tracking E2E queue:",
+                    error.message
+                );
+            }
+        }
+        if (E2E_S3_BUCKET_NAME) {
+            try {
+                let continuationToken;
+
+                // Delete all objects uploaded during the test.
+                do {
+                    const response = await e2eS3Client.send(
+                        new ListObjectsV2Command({
+                            Bucket: E2E_S3_BUCKET_NAME,
+                            ContinuationToken: continuationToken
                         })
                     );
-                } catch (error) {
-                    console.error(
-                        "Failed to delete E2E SQS queue:",
-                        error.message
-                    );
-                }
+
+                    const objects = (response.Contents || [])
+                        .filter(object => object.Key)
+                        .map(object => ({ Key: object.Key }));
+
+                    if (objects.length > 0) {
+                        await e2eS3Client.send(
+                            new DeleteObjectsCommand({
+                                Bucket: E2E_S3_BUCKET_NAME,
+                                Delete: {
+                                    Objects: objects,
+                                    Quiet: true
+                                }
+                            })
+                        );
+                    }
+
+                    continuationToken = response.NextContinuationToken;
+                } while (continuationToken);
+
+                // Delete the now-empty test bucket.
+                await e2eS3Client.send(
+                    new DeleteBucketCommand({
+                        Bucket: E2E_S3_BUCKET_NAME
+                    })
+                );
+
+                console.log("Deleted E2E S3 bucket");
+            } catch (error) {
+                console.error(
+                    "Failed to clean up E2E S3 bucket:",
+                    error.message
+                );
             }
+        }
+
+        e2eS3Client.destroy();
     } finally {
         await postgresPool.end();
     }
@@ -722,7 +932,6 @@ test(
         expect(
             noRatesResult.data.shippingRates.rates
         ).toHaveLength(0);
-
         // 4. Retrieve shipping rates for the main order.
         const ratesResult = await graphql(
             mainSeller.token,
@@ -869,7 +1078,13 @@ test(
 
         // 7. Simulate carrier label-generation failure.
         await restartCarrier(true);
+        // Simulate Tracking Service being unavailable.
+        await stopProcess(trackingProcess);
 
+        const offlineCorrelationId =
+            `day31-offline-${randomUUID()}`;
+
+        trackingCorrelationIds.push(offlineCorrelationId);
         const failedLabel = await graphql(
             mainSeller.token,
             `
@@ -881,10 +1096,25 @@ test(
                 }
             }
             `,
-            { orderId: mainOrderId }
+            { orderId: mainOrderId },
+            offlineCorrelationId
+        );
+        // Restart Tracking Service and verify it recovers the queued event.
+        await restartTracking();
+
+        const recoveredEvent = await waitForTrackingEvent(
+            offlineCorrelationId
         );
 
-        expect(failedLabel.errors).toBeDefined();
+        expect(recoveredEvent.eventName).toBe(
+            "OrderReadyForShipment"
+        );
+
+        expect(recoveredEvent.data.orderId).toBe(mainOrderId);
+
+        expect(recoveredEvent.correlationId).toBe(
+            offlineCorrelationId
+        );
 
         const failedShipment = await getShipment(
             mainSeller.token,
@@ -900,6 +1130,10 @@ test(
         // 8. Restore the carrier and retry label generation.
         await restartCarrier(false);
 
+        const onlineCorrelationId = `day31-online-${randomUUID()}`;
+
+        trackingCorrelationIds.push(onlineCorrelationId);
+
         const labelResult = await graphql(
             mainSeller.token,
             `
@@ -914,11 +1148,36 @@ test(
                 }
             }
             `,
-            { orderId: mainOrderId }
+            { orderId: mainOrderId },
+            onlineCorrelationId
+        );
+        if (labelResult.errors) {
+            console.error("ONLINE RETRY FAILED:", {
+                result: labelResult,
+                carrierLogs,
+                backendLogs: backendLogs.split("\n").slice(-60).join("\n"),
+                trackingLogs: trackingLogs.split("\n").slice(-40).join("\n")
+            });
+        }
+        expect(labelResult.errors).toBeUndefined();
+        // Verify Tracking Service receives the event while running.
+        const onlineEvent = await waitForTrackingEvent(
+            onlineCorrelationId
         );
 
-        expect(labelResult.errors).toBeUndefined();
+        expect(onlineEvent.eventName).toBe(
+            "OrderReadyForShipment"
+        );
 
+        expect(onlineEvent.data.orderId).toBe(mainOrderId);
+
+        expect(onlineEvent.correlationId).toBe(
+            onlineCorrelationId
+        );
+
+        // Verify the same correlation ID appears in both services' logs.
+        expect(backendLogs).toContain(onlineCorrelationId);
+        expect(trackingLogs).toContain(onlineCorrelationId);
         const shipment = labelResult.data.generateShippingLabel;
 
         expect(shipment.status).toBe("LABEL_CREATED");

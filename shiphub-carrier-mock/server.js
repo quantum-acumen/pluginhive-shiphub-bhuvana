@@ -17,7 +17,33 @@ app.get("/health", (req, res) => {
         status: "healthy"
     });
 });
+const createMockPdf = (title, lines) => {
+    const escapePdfText = (value) =>
+        String(value).replace(/[()\\]/g, "\\$&");
 
+    const textLines = [title, ...lines];
+
+    const commands = textLines
+        .map((line, index) => {
+            const y = 750 - index * 30;
+            return `BT /F1 12 Tf 50 ${y} Td (${escapePdfText(line)}) Tj ET`;
+        })
+        .join("\n");
+
+    const stream = commands;
+    const pdf = [
+        "%PDF-1.4",
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj",
+        "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
+        `5 0 obj << /Length ${Buffer.byteLength(stream)} >> stream\n${stream}\nendstream endobj`,
+        "trailer << /Root 1 0 R >>",
+        "%%EOF"
+    ].join("\n");
+
+    return Buffer.from(pdf).toString("base64");
+};
 // Address validation
 const validateAddress = (address) => {
     return (
@@ -475,11 +501,22 @@ app.post("/api/labels", async (req, res) => {
             trackingNumber: `TRK-${randomUUID().slice(0, 12).toUpperCase()}`,
             labelReference: `LBL-${randomUUID().slice(0, 12).toUpperCase()}`,
             labelUrl: `https://mock-carrier.local/labels/${shipmentId}`,
-            createdAt: new Date().toISOString()
+            createdAt: new Date().toISOString(),
+            labelPdfBase64: createMockPdf("SHIPHUB SHIPPING LABEL", [
+                `Shipment: ${shipmentId}`,
+                `Order: ${orderId}`,
+                `Carrier: ${carrierName}`,
+                `Tracking: TRK-${shipmentId}`,
+                `Service: ${serviceType}`
+            ])
         };
-
         generatedLabels.set(shipmentId, label);
-
+        console.log("PDF DEBUG:", JSON.stringify({
+            pdfType: typeof label.labelPdfBase64,
+            pdfLength: label.labelPdfBase64?.length,
+            hasPdf: Boolean(label.labelPdfBase64),
+            labelKeys: Object.keys(label)
+        }));
         return res.status(201).json({
             success: true,
             label,
@@ -534,16 +571,23 @@ app.post("/api/manifests", async (req, res) => {
             });
         }
 
+        const manifestReference =
+            `MAN-${randomUUID().slice(0, 12).toUpperCase()}`;
+
         const manifest = {
-            manifestReference:
-                `MAN-${randomUUID().slice(0, 12).toUpperCase()}`,
+            manifestReference,
             carrierCode,
             shipmentIds,
             trackingNumbers,
             shipmentCount: shipmentIds.length,
-            createdAt: new Date().toISOString()
+            createdAt: new Date().toISOString(),
+            manifestPdfBase64: createMockPdf("SHIPHUB SHIPPING MANIFEST", [
+                `Manifest: ${manifestReference}`,
+                `Carrier: ${carrierCode}`,
+                `Shipments: ${shipmentIds.join(", ")}`,
+                `Tracking: ${trackingNumbers.join(", ")}`
+            ])
         };
-
         generatedManifests.set(existingKey, manifest);
         shipmentIds.forEach((shipmentId) => {
             const label = generatedLabels.get(shipmentId);

@@ -40,7 +40,12 @@ import postgresPool from "../config/postgres.js";
 
 import mongoose from "mongoose";
 import TrackingEvent from "../models/trackingEvent.js";
-
+import {
+    publishOrderReadyForShipment
+} from "../services/orderTrackingEventPublisher.js";
+import {
+    createSignedPdfUrl
+} from "../services/s3StorageService.js";
 /* -------------------- VALIDATION HELPERS -------------------- */
 
 const validOrderId = (id) =>
@@ -422,6 +427,51 @@ export const resolvers = {
                 processedAt: event.processedAt?.toISOString()
             }));
         },
+        labelDownloadUrl: async (_, { shipmentId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!mongoose.isValidObjectId(shipmentId)) {
+                throw new GraphQLError("Invalid shipment ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const shipment = await requireOwnedShipment(
+                shipmentId,
+                seller.id
+            );
+
+            if (!shipment.labelS3Key) {
+                throw new GraphQLError("Shipping label not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return await createSignedPdfUrl(shipment.labelS3Key);
+        },
+
+        manifestDownloadUrl: async (_, { manifestId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!mongoose.isValidObjectId(manifestId)) {
+                throw new GraphQLError("Invalid manifest ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const manifest = await requireOwnedManifest(
+                manifestId,
+                seller.id
+            );
+
+            if (!manifest.manifestS3Key) {
+                throw new GraphQLError("Manifest PDF not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return await createSignedPdfUrl(manifest.manifestS3Key);
+        },
     },
 
     /* -------------------- ORDER FIELD RESOLVERS -------------------- */
@@ -541,6 +591,7 @@ export const resolvers = {
             return result.order;
         },
 
+
         generateShippingLabel: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
 
@@ -564,7 +615,17 @@ export const resolvers = {
 
                 const pickup = await loadPickupForShipment(order);
 
+                // Publish the order event to the separate Tracking queue.
+                await publishOrderReadyForShipment({
+                    order,
+                    pickup,
+                    correlationId: context.correlationId
+                });
+
+                // Temporary transition: existing label generation remains here.
+                // Tracking currently stores the event; it does not generate labels yet.
                 return await generateShippingLabel(order, pickup);
+
             } catch (error) {
                 handleShipmentError(error);
             }

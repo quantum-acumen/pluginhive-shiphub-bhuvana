@@ -17,7 +17,7 @@ const orderFindOneAndUpdateMock = jest.fn();
 
 const generateCarrierLabelMock = jest.fn();
 const createCarrierManifestMock = jest.fn();
-
+const uploadPdfMock = jest.fn();
 jest.unstable_mockModule("mongoose", () => ({
     default: {
         isValidObjectId: jest.fn(() => true)
@@ -50,7 +50,9 @@ jest.unstable_mockModule("../services/carrierFulfilmentService.js", () => ({
     generateCarrierLabel: generateCarrierLabelMock,
     createCarrierManifest: createCarrierManifestMock
 }));
-
+jest.unstable_mockModule("../services/s3StorageService.js", () => ({
+    uploadPdf: uploadPdfMock
+}));
 const { default: mongoose } = await import("mongoose");
 
 const {
@@ -102,6 +104,7 @@ const makeOrder = (overrides = {}) => ({
 describe("Shipment service unit tests", () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        uploadPdfMock.mockResolvedValue("test.pdf");
         mongoose.isValidObjectId.mockReturnValue(true);
     });
 

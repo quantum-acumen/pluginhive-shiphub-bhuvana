@@ -30,7 +30,9 @@ The application provides order management, seller and carrier management, shippi
 22. [Day 23 – Carrier Events on AWS SQS and IAM](#22-day-23--carrier-events-on-aws-sqs-and-iam)
 23. [Day 24 – Reliable Carrier Tracking Events](#23-day-24--reliable-carrier-tracking-events)
 24. [Day 25 – Graceful Failure Handling](#24-day-25--graceful-failure-handling)
-25. [Conclusion](#25-conclusion)
+25. [Day 26 – Realtime Updates and Seller Isolation](#day-26--realtime-updates-and-seller-isolation)
+26. [Day 29 – Tracking Service, Event-Driven Communication and S3 Storage](#day-29--tracking-service-event-driven-communication-and-s3-storage)
+27. [Conclusion](#27-conclusion)
 
 ---
 
@@ -137,6 +139,12 @@ The application provides order management, seller and carrier management, shippi
 | Testing | Backend automated test suite |
 | Containerization | Docker, Docker Compose |
 | Version control | Git, GitHub |
+| Background messaging | Amazon SQS |
+| Event processing | Node.js background worker |
+| Object storage | Amazon S3 |
+| PDF access | AWS S3 presigned URLs |
+| Realtime communication | Socket.IO |
+| AWS authentication | IAM application identity |
 
 ---
 
@@ -149,34 +157,40 @@ The React frontend communicates with the backend through REST and GraphQL APIs. 
 ### High-Level Architecture
 
 ```text
-                 React Frontend
-                  (TypeScript)
+                           React Frontend
+                              |
+                    REST / GraphQL / Socket.IO
+                              |
+                              v
+                       Order Service
+                       (Port 3000)
+                         /   |   \
+                        /    |    \
+                       v     v     v
+                  MongoDB PostgreSQL S3
+                  shiphub    Sellers  Private
+                            Carriers  PDF Storage
                        |
-             REST / GraphQL Requests
+                       | OrderReadyForShipment
+                       | (Amazon SQS)
+                       v
+                  Tracking Service
+                    (Port 3001)
                        |
                        v
-              Node.js / Express
+              MongoDB: shiphub_tracking
+
+              Carrier Tracking Events
                        |
-              Authentication and
-                Authorization
+                       v
+                Amazon SQS Queue
                        |
-                 API Layer
-                /          \
-               /            \
-        REST Services    GraphQL
-               \            /
-                \          /
-                 Backend
-                 Services
-                     |
-          +----------+----------+
-          |          |          |
-          v          v          v
-       MongoDB   PostgreSQL   Carrier
-                             Integration
-                                  |
-                                  v
-                           Mock Carrier API
+                       v
+              Carrier Tracking Worker
+
+                       |
+                       v
+                 Mock Carrier API
 ```
 
 ### Main Components
@@ -216,6 +230,30 @@ Stores seller, carrier, and seller-carrier relationship information.
 
 Provides mock shipping rates, shipment-related functionality, and tracking event delivery.
 
+**Tracking Service**
+
+- Runs as a separate Node.js service on port 3001.
+- Uses its own logical MongoDB database named `shiphub_tracking`.
+- Consumes order-related events from Amazon SQS.
+- Records received events and their processing information.
+- Exposes a health endpoint.
+
+**Amazon SQS**
+
+- Provides asynchronous communication between application services.
+- Stores messages until a consumer receives and processes them.
+- Separates event publishing from event consumption.
+
+**Amazon S3**
+
+- Stores generated shipping label and manifest PDF files.
+- Uses a private bucket rather than public file access.
+- Provides temporary signed URLs for authorized downloads.
+
+**Socket.IO**
+
+- Sends realtime shipment status updates to authenticated sellers.
+- Uses seller-specific rooms to prevent cross-seller notifications.
 ---
 
 ## 4. Database Responsibilities
@@ -255,19 +293,47 @@ PostgreSQL uses primary keys, foreign keys, and relational queries to maintain d
 
 ### Resource Mapping
 
-| Resource | Database |
+| Resource | Storage |
 |---|---|
 | Sellers | PostgreSQL |
 | Carriers | PostgreSQL |
 | Seller-carrier relationships | PostgreSQL |
-| Orders | MongoDB |
-| Shipping rates and selections | MongoDB |
+| Orders | Order Service MongoDB |
 | Shipments | MongoDB |
 | Manifests | MongoDB |
-| Tracking events | MongoDB |
+| Carrier tracking events | MongoDB |
+| Received order events | Tracking Service MongoDB |
+| Shipping label PDFs | Private Amazon S3 bucket |
+| Manifest PDFs | Private Amazon S3 bucket |
 
 The backend service layer coordinates operations between the two databases when required.
+### Tracking MongoDB Database
 
+The Tracking Service uses a separate logical MongoDB database:
+
+`shiphub_tracking`
+
+It runs on the same MongoDB server but uses a different database name from the Order Service.
+
+This separation helps keep tracking-related service data independent from order data.
+
+The Tracking Service does not directly update the Order Service's MongoDB records.
+
+Services communicate through events, and each service remains responsible for its own data.
+
+### Object Storage – Amazon S3
+
+Shipping label and manifest PDF files are stored in a private Amazon S3 bucket.
+
+MongoDB stores the corresponding S3 object keys rather than the PDF file contents.
+
+For example:
+
+`labels/<shipment-id>.pdf`
+
+The backend generates a temporary signed URL when an authorized seller requests a document.
+
+Signed URLs expire after five minutes in the current implementation.
 ---
 
 ## 5. Prerequisites
@@ -2590,7 +2656,25 @@ Run from the backend directory:
 
 **Result:** 2 tests passed, 0 failed.
 
-## 25. Conclusion
+### Day 29 Environment Variables
+
+| Variable | Purpose |
+|---|---|
+| `AWS_REGION` | AWS region used by the application |
+| `AWS_ACCESS_KEY_ID` | IAM application access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM application secret key |
+| `SQS_QUEUE_URL` | Existing carrier tracking events queue |
+| `ORDER_TO_TRACKING_QUEUE_URL` | Queue for Order Service events |
+| `S3_BUCKET_NAME` | Private S3 bucket for PDF storage |
+| `TRACKING_MONGO_URI` | Tracking Service MongoDB connection |
+| `TRACKING_PORT` | Tracking Service host port |
+| `REALTIME_INTERNAL_SECRET` | Protects internal realtime communication |
+
+The AWS credentials belong to the dedicated application IAM identity. They must not be replaced with personal AWS credentials.
+
+The backend requires S3 upload and download permissions for the configured bucket. The Tracking Service requires the SQS permissions needed to consume its order event queue.
+
+## 29. Conclusion
 
 ShipHub demonstrates a full-stack shipping management system using React, Node.js, Express, GraphQL, MongoDB, and PostgreSQL.
 
