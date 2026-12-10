@@ -37,7 +37,7 @@ jobs:
       localstack:
         image: localstack/localstack:3
         env:
-          SERVICES: sqs
+          SERVICES: sqs,s3
           DEFAULT_REGION: us-east-1
         ports:
           - 4566:4566
