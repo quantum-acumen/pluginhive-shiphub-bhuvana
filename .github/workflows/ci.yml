@@ -37,7 +37,7 @@ jobs:
       localstack:
         image: localstack/localstack:3
         env:
-          SERVICES: sqs
+          SERVICES: sqs,s3
           DEFAULT_REGION: us-east-1
         ports:
           - 4566:4566
@@ -79,6 +79,7 @@ jobs:
             shiphub-backend/package-lock.json
             shiphub-frontend/package-lock.json
             shiphub-carrier-mock/package-lock.json
+            shiphub-tracking/package-lock.json
 
       - name: Install backend dependencies
         run: npm ci
@@ -92,6 +93,11 @@ jobs:
         run: npm ci
         working-directory: shiphub-carrier-mock
 
+      - name: Install tracking service dependencies
+        run: npm ci
+        working-directory: shiphub-tracking
+
+  
       - name: Initialize test database schema
         run: |
           PGPASSWORD="$PG_PASSWORD" psql \

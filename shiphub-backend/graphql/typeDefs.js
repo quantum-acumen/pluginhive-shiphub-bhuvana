@@ -238,6 +238,8 @@ export const typeDefs = parse(`
         shipment(orderId: ID!): Shipment
         manifest(id: ID!): Manifest
         trackingEvents(shipmentId: ID!): [TrackingEvent!]!
+        labelDownloadUrl(shipmentId: ID!): String!
+        manifestDownloadUrl(manifestId: ID!): String!
     }
 
     type Mutation {

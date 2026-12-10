@@ -100,7 +100,10 @@ const shipmentSchema = new mongoose.Schema({
         type: String,
         default: null
     },
-
+    labelS3Key: {
+        type: String,
+        default: null
+    },
     status: {
         type: String,
         enum: shipmentStatusValues,

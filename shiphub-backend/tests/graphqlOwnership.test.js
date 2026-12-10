@@ -11,7 +11,10 @@ const getShipmentByIdMock = jest.fn();
 const getManifestByIdMock = jest.fn();
 const updateShipmentStatusMock = jest.fn();
 const createShipmentManifestMock = jest.fn();
+const generateShippingLabelMock = jest.fn();
 const trackingFindMock = jest.fn();
+const postgresQueryMock = jest.fn();
+const publishOrderReadyForShipmentMock = jest.fn();
 
 jest.unstable_mockModule("../services/orderService.js", () => ({
     createOrder: jest.fn(),
@@ -42,7 +45,7 @@ jest.unstable_mockModule("../services/carrierRateService.js", () => ({
 }));
 
 jest.unstable_mockModule("../services/shipmentService.js", () => ({
-    generateShippingLabel: jest.fn(),
+    generateShippingLabel: generateShippingLabelMock,
     updateShipmentStatus: updateShipmentStatusMock,
     createShipmentManifest: createShipmentManifestMock,
     getShipmentByOrderId: jest.fn(),
@@ -50,8 +53,14 @@ jest.unstable_mockModule("../services/shipmentService.js", () => ({
     getManifestById: getManifestByIdMock
 }));
 
+jest.unstable_mockModule("../services/orderTrackingEventPublisher.js", () => ({
+    publishOrderReadyForShipment: publishOrderReadyForShipmentMock
+}));
+
 jest.unstable_mockModule("../config/postgres.js", () => ({
-    default: {}
+    default: {
+        query: postgresQueryMock
+    }
 }));
 
 jest.unstable_mockModule("mongoose", () => ({
@@ -145,5 +154,64 @@ describe("GraphQL seller shipment ownership", () => {
 
         expect(trackingFindMock).not.toHaveBeenCalled();
     });
-});
 
+    test("Successful label generation is not blocked when SQS publishing fails", async () => {
+        const order = {
+            id: orderId,
+            sellerId: 1
+        };
+
+        const pickup = {
+            city: "Mumbai",
+            pickupPincode: "400001"
+        };
+
+        const shipment = {
+            id: "shipment-101",
+            orderId
+        };
+
+        const correlationId = "test-correlation-123";
+
+        getOrderByIdMock.mockResolvedValue(order);
+
+        postgresQueryMock.mockResolvedValue({
+            rows: [
+                {
+                    city: pickup.city,
+                    pickup_pincode: pickup.pickupPincode
+                }
+            ]
+        });
+
+        generateShippingLabelMock.mockResolvedValue(shipment);
+
+        publishOrderReadyForShipmentMock.mockRejectedValue(
+            new Error("SQS unavailable")
+        );
+
+        const result = await resolvers.Mutation.generateShippingLabel(
+            null,
+            { orderId },
+            {
+                ...sellerContext,
+                correlationId
+            }
+        );
+
+        expect(getOrderByIdMock).toHaveBeenCalledWith(orderId, 1);
+
+        expect(generateShippingLabelMock).toHaveBeenCalledWith(
+            order,
+            pickup
+        );
+
+        expect(publishOrderReadyForShipmentMock).toHaveBeenCalledWith({
+            order,
+            pickup,
+            correlationId
+        });
+
+        expect(result).toEqual(shipment);
+    });
+});

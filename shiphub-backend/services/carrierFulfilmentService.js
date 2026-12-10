@@ -65,6 +65,7 @@ const callCarrierAPI = async (endpoint, payload) => {
     }
     return result;
 };
+
 export const generateCarrierLabel = async (shipment) => {
     const result = await callCarrierAPI(
         "/api/labels",
@@ -76,21 +77,29 @@ export const generateCarrierLabel = async (shipment) => {
             serviceType: shipment.serviceType
         }
     );
+
+    const label = result.label;
+
     if (
-        !result.label ||
-        !result.label.trackingNumber ||
-        !result.label.labelReference ||
-        !result.label.labelUrl
+        !label ||
+        !label.trackingNumber ||
+        !label.labelReference ||
+        !label.labelUrl ||
+        typeof label.labelPdfBase64 !== "string" ||
+        !label.labelPdfBase64.startsWith("JVBER")
     ) {
         const error = new Error(
-            "Carrier returned incomplete shipping label information"
+            "Carrier returned incomplete shipping label or PDF information"
         );
+
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
 
-    return result.label;
+    return label;
 };
+
+
 export const createCarrierManifest = async (manifest) => {
     const result = await callCarrierAPI(
         "/api/manifests",
@@ -100,17 +109,22 @@ export const createCarrierManifest = async (manifest) => {
             trackingNumbers: manifest.trackingNumbers
         }
     );
+
+    const carrierManifest = result.manifest;
+
     if (
-        !result.manifest ||
-        !result.manifest.manifestReference
+        !carrierManifest ||
+        !carrierManifest.manifestReference ||
+        typeof carrierManifest.manifestPdfBase64 !== "string" ||
+        !carrierManifest.manifestPdfBase64.startsWith("JVBER")
     ) {
         const error = new Error(
-            "Carrier returned invalid manifest information"
+            "Carrier returned incomplete manifest or PDF information"
         );
 
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
 
-    return result.manifest;
+    return carrierManifest;
 };

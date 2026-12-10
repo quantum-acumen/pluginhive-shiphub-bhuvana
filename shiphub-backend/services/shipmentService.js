@@ -1,11 +1,19 @@
+
 import mongoose from "mongoose";
+
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
 import Order from "../models/order.js";
+
 import {
     generateCarrierLabel,
     createCarrierManifest
 } from "./carrierFulfilmentService.js";
+
+import { uploadPdf } from "./s3StorageService.js";
+
+/* -------------------- SHIPMENT STATUS TRANSITIONS -------------------- */
+
 export const allowedTransitions = {
     PENDING: ["LABEL_CREATED", "LABEL_FAILED", "CANCELLED"],
     LABEL_FAILED: ["LABEL_CREATED", "CANCELLED"],
@@ -16,10 +24,15 @@ export const allowedTransitions = {
     DELIVERED: [],
     CANCELLED: []
 };
+
 export const isValidShipmentTransition = (current, next) => {
     return (allowedTransitions[current] || []).includes(next);
 };
-const orderStatusForShipment = { // shipment status - order status
+
+/* -------------------- ORDER STATUS MAPPING -------------------- */
+
+// Shipment status -> Order status
+const orderStatusForShipment = {
     PENDING: "PENDING",
     LABEL_CREATED: "PROCESSING",
     LABEL_FAILED: "PROCESSING",
@@ -29,39 +42,76 @@ const orderStatusForShipment = { // shipment status - order status
     DELIVERED: "DELIVERED",
     CANCELLED: "CANCELLED"
 };
+
 const updateOrderStatus = async (orderId, shipmentStatus) => {
     const orderStatus = orderStatusForShipment[shipmentStatus];
+
+    if (!orderStatus) {
+        throw new Error(
+            `No order status mapping found for shipment status: ${shipmentStatus}`
+        );
+    }
+
     await Order.findOneAndUpdate(
         { id: orderId },
-        { $set: { status: orderStatus } },
-        { runValidators: true }
+        {
+            $set: {
+                status: orderStatus
+            }
+        },
+        {
+            runValidators: true
+        }
     );
 };
-const addHistory = (shipment, status, note) => {
+
+/* -------------------- SHIPMENT HISTORY -------------------- */
+
+const addHistory = (shipment, status, note, eventId = undefined) => {
     shipment.status = status;
+
     shipment.statusHistory.push({
         status,
         note,
-        changedAt: new Date()
+        changedAt: new Date(),
+        ...(eventId ? { eventId } : {})
     });
 };
+
+/* -------------------- GET SHIPMENT -------------------- */
+
 export const getShipmentById = async (shipmentId) => {
     if (!mongoose.isValidObjectId(shipmentId)) {
         throw new Error("Invalid shipment ID");
     }
+
     return Shipment.findById(shipmentId);
 };
+
 export const getShipmentByOrderId = async (orderId) => {
     return Shipment.findOne({ orderId });
 };
+
+/* -------------------- GENERATE SHIPPING LABEL -------------------- */
+
 export const generateShippingLabel = async (order, pickup) => {
     if (!order.selectedShippingRate) {
-        throw new Error("Select a shipping service before generating a label");
+        throw new Error(
+            "Select a shipping service before generating a label"
+        );
     }
+
     if (order.status === "CANCELLED") {
-        throw new Error("Cannot generate a label for a cancelled order");
+        throw new Error(
+            "Cannot generate a label for a cancelled order"
+        );
     }
-    let shipment = await Shipment.findOne({ orderId: order.id });
+
+    let shipment = await Shipment.findOne({
+        orderId: order.id
+    });
+
+    // Avoid generating another label for an existing shipment.
     if (
         shipment &&
         shipment.status !== "LABEL_FAILED" &&
@@ -69,6 +119,7 @@ export const generateShippingLabel = async (order, pickup) => {
     ) {
         return shipment;
     }
+
     if (!shipment) {
         shipment = await Shipment.create({
             orderId: order.id,
@@ -79,10 +130,12 @@ export const generateShippingLabel = async (order, pickup) => {
             currency: order.selectedShippingRate.currency,
             estimatedDeliveryDays:
                 order.selectedShippingRate.estimatedDeliveryDays,
+
             pickupAddress: {
                 city: pickup.city,
                 postalCode: pickup.pickupPincode
             },
+
             deliveryAddress: {
                 street: order.shippingAddress.street,
                 city: order.shippingAddress.city,
@@ -90,25 +143,33 @@ export const generateShippingLabel = async (order, pickup) => {
                 postalCode: order.shippingAddress.postalCode,
                 country: order.shippingAddress.country
             },
+
             packageDetails: order.packageDetails,
             status: "PENDING",
-            statusHistory: [{
-                status: "PENDING",
-                note: "Shipment created",
-                changedAt: new Date()
-            }]
+
+            statusHistory: [
+                {
+                    status: "PENDING",
+                    note: "Shipment created",
+                    changedAt: new Date()
+                }
+            ]
         });
     } else {
         if (
-            shipment.carrierCode !== order.selectedShippingRate.carrierCode ||
-            shipment.serviceType !== order.selectedShippingRate.serviceType
+            shipment.carrierCode !==
+                order.selectedShippingRate.carrierCode ||
+            shipment.serviceType !==
+                order.selectedShippingRate.serviceType
         ) {
             throw new Error(
                 "The selected carrier cannot be changed after shipment creation"
             );
         }
     }
+
     try {
+        // Ask the carrier service to generate the label.
         const label = await generateCarrierLabel({
             shipmentId: String(shipment._id),
             orderId: order.id,
@@ -119,16 +180,31 @@ export const generateShippingLabel = async (order, pickup) => {
             delivery: shipment.deliveryAddress,
             packageDetails: shipment.packageDetails
         });
+
+        // Upload the actual PDF to the private S3 bucket.
+        const labelS3Key = `labels/${shipment._id}.pdf`;
+
+        await uploadPdf({
+            key: labelS3Key,
+            base64Data: label.labelPdfBase64
+        });
+
+        // Store the S3 key, not a permanent signed URL.
+        shipment.labelS3Key = labelS3Key;
         shipment.trackingNumber = label.trackingNumber;
         shipment.labelReference = label.labelReference;
         shipment.labelUrl = label.labelUrl;
         shipment.labelError = null;
+
         addHistory(
             shipment,
             "LABEL_CREATED",
             "Shipping label generated successfully"
         );
+
         await shipment.save();
+
+        // Update the corresponding order.
         await Order.findOneAndUpdate(
             { id: order.id },
             {
@@ -139,27 +215,40 @@ export const generateShippingLabel = async (order, pickup) => {
                 }
             }
         );
+
         return shipment;
     } catch (error) {
         shipment.labelError = error.message;
+
         addHistory(
             shipment,
             "LABEL_FAILED",
             error.message
         );
+
         await shipment.save();
 
-        await updateOrderStatus(order.id, "LABEL_FAILED");
+        await updateOrderStatus(
+            order.id,
+            "LABEL_FAILED"
+        );
 
         throw error;
     }
 };
 
-export const updateShipmentStatus = async (shipmentId, nextStatus) => {
+/* -------------------- UPDATE SHIPMENT STATUS -------------------- */
+
+export const updateShipmentStatus = async (
+    shipmentId,
+    nextStatus
+) => {
     if (!mongoose.isValidObjectId(shipmentId)) {
         throw new Error("Invalid shipment ID");
     }
+
     const shipment = await Shipment.findById(shipmentId);
+
     if (!shipment) {
         throw new Error("Shipment not found");
     }
@@ -175,15 +264,27 @@ export const updateShipmentStatus = async (shipmentId, nextStatus) => {
         nextStatus,
         `Shipment status changed to ${nextStatus}`
     );
+
     await shipment.save();
-    await updateOrderStatus(shipment.orderId, nextStatus);
+
+    await updateOrderStatus(
+        shipment.orderId,
+        nextStatus
+    );
+
     return shipment;
 };
+
+/* -------------------- CREATE SHIPMENT MANIFEST -------------------- */
+
 export const createShipmentManifest = async (shipmentIds) => {
     if (!Array.isArray(shipmentIds) || shipmentIds.length === 0) {
         throw new Error("At least one shipment is required");
     }
-    const uniqueIds = [...new Set(shipmentIds.map(String))];
+
+    const uniqueIds = [
+        ...new Set(shipmentIds.map(String))
+    ];
 
     if (uniqueIds.length !== shipmentIds.length) {
         throw new Error("Duplicate shipment IDs are not allowed");
@@ -192,13 +293,19 @@ export const createShipmentManifest = async (shipmentIds) => {
     if (!uniqueIds.every(mongoose.isValidObjectId)) {
         throw new Error("One or more shipment IDs are invalid");
     }
+
     const shipments = await Shipment.find({
-        _id: { $in: uniqueIds }
+        _id: {
+            $in: uniqueIds
+        }
     });
+
     if (shipments.length !== uniqueIds.length) {
         throw new Error("One or more shipments were not found");
     }
+
     const first = shipments[0];
+
     if (shipments.some(s => s.status !== "LABEL_CREATED")) {
         throw new Error(
             "Only shipments with LABEL_CREATED status can be manifested"
@@ -208,28 +315,45 @@ export const createShipmentManifest = async (shipmentIds) => {
     if (
         shipments.some(s => s.carrierCode !== first.carrierCode)
     ) {
-        throw new Error("All shipments must use the same carrier");
+        throw new Error(
+            "All shipments must use the same carrier"
+        );
     }
 
     if (shipments.some(s => s.manifestId)) {
-        throw new Error("A shipment is already assigned to a manifest");
+        throw new Error(
+            "A shipment is already assigned to a manifest"
+        );
     }
 
+    // Request manifest generation from the carrier.
     const carrierManifest = await createCarrierManifest({
         carrierCode: first.carrierCode,
         shipmentIds: shipments.map(s => String(s._id)),
         trackingNumbers: shipments.map(s => s.trackingNumber)
     });
 
+    // Upload the actual manifest PDF to S3.
+    const manifestS3Key =
+        `manifests/${carrierManifest.manifestReference}.pdf`;
+
+    await uploadPdf({
+        key: manifestS3Key,
+        base64Data: carrierManifest.manifestPdfBase64
+    });
+
+    // Save manifest information and its S3 object key.
     const manifest = await Manifest.create({
         manifestReference: carrierManifest.manifestReference,
         carrierCode: first.carrierCode,
         carrierName: first.carrierName,
         shipmentIds: shipments.map(s => s._id),
         trackingNumbers: shipments.map(s => s.trackingNumber),
-        shipmentCount: shipments.length
+        shipmentCount: shipments.length,
+        manifestS3Key
     });
 
+    // Attach the manifest to every shipment.
     for (const shipment of shipments) {
         shipment.manifestId = manifest._id;
 
@@ -241,11 +365,16 @@ export const createShipmentManifest = async (shipmentIds) => {
 
         await shipment.save();
 
-        await updateOrderStatus(shipment.orderId, "MANIFESTED");
+        await updateOrderStatus(
+            shipment.orderId,
+            "MANIFESTED"
+        );
     }
 
     return manifest;
 };
+
+/* -------------------- GET MANIFEST -------------------- */
 
 export const getManifestById = async (id) => {
     if (!mongoose.isValidObjectId(id)) {
@@ -254,6 +383,9 @@ export const getManifestById = async (id) => {
 
     return Manifest.findById(id);
 };
+
+/* -------------------- APPLY CARRIER TRACKING EVENT -------------------- */
+
 export const applyCarrierTrackingEvent = async ({
     shipmentId,
     carrierCode,
@@ -306,7 +438,9 @@ export const applyCarrierTrackingEvent = async ({
             carrierCode,
             trackingNumber,
             status: previousStatus,
-            "statusHistory.eventId": { $ne: eventId }
+            "statusHistory.eventId": {
+                $ne: eventId
+            }
         },
         {
             $set: {
@@ -328,7 +462,10 @@ export const applyCarrierTrackingEvent = async ({
     );
 
     if (updatedShipment) {
-        await updateOrderStatus(updatedShipment.orderId, nextStatus);
+        await updateOrderStatus(
+            updatedShipment.orderId,
+            nextStatus
+        );
 
         return {
             outcome: "APPLIED",
@@ -336,7 +473,7 @@ export const applyCarrierTrackingEvent = async ({
         };
     }
 
-    // Another worker may have applied the same event first.
+    // Another worker may have applied this event first.
     const latestShipment = await Shipment.findById(shipmentId);
 
     if (

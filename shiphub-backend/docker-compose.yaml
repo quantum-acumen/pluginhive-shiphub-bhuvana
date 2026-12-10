@@ -106,6 +106,24 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  tracking-service:
+    build:
+      context: ../shiphub-tracking
+      dockerfile: Dockerfile
+    container_name: shiphub-tracking-service
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      MONGO_URI: ${TRACKING_MONGO_URI:-mongodb://mongodb:27017/shiphub_tracking}
+      AWS_REGION: ${AWS_REGION:-ap-south-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
+    ports:
+      - "${TRACKING_PORT:-3001}:3001"
+    depends_on:
+      - mongodb
+
 volumes:
   mongo_data:
     name: shiphub-capstone_shiphub-mongo-data

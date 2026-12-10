@@ -40,7 +40,12 @@ import postgresPool from "../config/postgres.js";
 
 import mongoose from "mongoose";
 import TrackingEvent from "../models/trackingEvent.js";
-
+import {
+    publishOrderReadyForShipment
+} from "../services/orderTrackingEventPublisher.js";
+import {
+    createSignedPdfUrl
+} from "../services/s3StorageService.js";
 /* -------------------- VALIDATION HELPERS -------------------- */
 
 const validOrderId = (id) =>
@@ -422,6 +427,51 @@ export const resolvers = {
                 processedAt: event.processedAt?.toISOString()
             }));
         },
+        labelDownloadUrl: async (_, { shipmentId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!mongoose.isValidObjectId(shipmentId)) {
+                throw new GraphQLError("Invalid shipment ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const shipment = await requireOwnedShipment(
+                shipmentId,
+                seller.id
+            );
+
+            if (!shipment.labelS3Key) {
+                throw new GraphQLError("Shipping label not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return await createSignedPdfUrl(shipment.labelS3Key);
+        },
+
+        manifestDownloadUrl: async (_, { manifestId }, context) => {
+            const seller = requireSeller(context);
+
+            if (!mongoose.isValidObjectId(manifestId)) {
+                throw new GraphQLError("Invalid manifest ID", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+
+            const manifest = await requireOwnedManifest(
+                manifestId,
+                seller.id
+            );
+
+            if (!manifest.manifestS3Key) {
+                throw new GraphQLError("Manifest PDF not found", {
+                    extensions: { code: "NOT_FOUND" }
+                });
+            }
+
+            return await createSignedPdfUrl(manifest.manifestS3Key);
+        },
     },
 
     /* -------------------- ORDER FIELD RESOLVERS -------------------- */
@@ -541,30 +591,28 @@ export const resolvers = {
             return result.order;
         },
 
+
         generateShippingLabel: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
 
             try {
-                if (!validOrderId(orderId)) {
-                    throw new GraphQLError("Invalid order ID", {
-                        extensions: { code: "BAD_USER_INPUT" }
+                const order = await requireOwnedOrder(orderId, seller.id);
+                const pickup = await loadPickupForShipment(order);
+                const shipment = await generateShippingLabel(order, pickup);
+                try {
+                    await publishOrderReadyForShipment({
+                        order,
+                        pickup,
+                        correlationId: context.correlationId
+                    });
+                } catch (publishError) {
+                    console.error("Failed to publish OrderReadyForShipment event:", {
+                        orderId: order.id,
+                        correlationId: context.correlationId,
+                        error: publishError.message
                     });
                 }
-
-                const order = await requireOwnedOrder(orderId, seller.id);
-
-                if (!order.selectedShippingRate) {
-                    throw new GraphQLError(
-                        "Select a shipping service before generating a label",
-                        { extensions: { code: "BAD_USER_INPUT" } }
-                    );
-                }
-
-                validateShipment(order);
-
-                const pickup = await loadPickupForShipment(order);
-
-                return await generateShippingLabel(order, pickup);
+                return shipment;
             } catch (error) {
                 handleShipmentError(error);
             }
