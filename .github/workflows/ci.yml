@@ -75,10 +75,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
+            cache-dependency-path: |
             shiphub-backend/package-lock.json
             shiphub-frontend/package-lock.json
             shiphub-carrier-mock/package-lock.json
+            shiphub-tracking/package-lock.json
 
       - name: Install backend dependencies
         run: npm ci
@@ -92,6 +93,11 @@ jobs:
         run: npm ci
         working-directory: shiphub-carrier-mock
 
+      - name: Install tracking service dependencies
+        run: npm ci
+        working-directory: shiphub-tracking
+
+  
       - name: Initialize test database schema
         run: |
           PGPASSWORD="$PG_PASSWORD" psql \
