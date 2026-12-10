@@ -596,36 +596,23 @@ export const resolvers = {
             const seller = requireSeller(context);
 
             try {
-                if (!validOrderId(orderId)) {
-                    throw new GraphQLError("Invalid order ID", {
-                        extensions: { code: "BAD_USER_INPUT" }
+                const order = await requireOwnedOrder(orderId, seller.id);
+                const pickup = await loadPickupForShipment(order);
+                const shipment = await generateShippingLabel(order, pickup);
+                try {
+                    await publishOrderReadyForShipment({
+                        order,
+                        pickup,
+                        correlationId: context.correlationId
+                    });
+                } catch (publishError) {
+                    console.error("Failed to publish OrderReadyForShipment event:", {
+                        orderId: order.id,
+                        correlationId: context.correlationId,
+                        error: publishError.message
                     });
                 }
-
-                const order = await requireOwnedOrder(orderId, seller.id);
-
-                if (!order.selectedShippingRate) {
-                    throw new GraphQLError(
-                        "Select a shipping service before generating a label",
-                        { extensions: { code: "BAD_USER_INPUT" } }
-                    );
-                }
-
-                validateShipment(order);
-
-                const pickup = await loadPickupForShipment(order);
-
-                // Publish the order event to the separate Tracking queue.
-                await publishOrderReadyForShipment({
-                    order,
-                    pickup,
-                    correlationId: context.correlationId
-                });
-
-                // Temporary transition: existing label generation remains here.
-                // Tracking currently stores the event; it does not generate labels yet.
-                return await generateShippingLabel(order, pickup);
-
+                return shipment;
             } catch (error) {
                 handleShipmentError(error);
             }

@@ -1,6 +1,3 @@
-
-import { randomUUID } from "node:crypto";
-
 export const ORDER_EVENTS = {
     READY_FOR_SHIPMENT: "OrderReadyForShipment"
 };
@@ -16,7 +13,7 @@ export const createOrderReadyForShipmentEvent = ({
     selectedShippingRate,
     pickupAddress
 }) => ({
-    eventId: randomUUID(),
+    eventId: `${ORDER_EVENTS.READY_FOR_SHIPMENT}:${orderId}`,
     eventName: ORDER_EVENTS.READY_FOR_SHIPMENT,
     version: ORDER_EVENT_VERSION,
     correlationId,
