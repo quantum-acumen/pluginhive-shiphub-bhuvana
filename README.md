@@ -23,7 +23,7 @@ The application provides order management, seller and carrier management, shippi
 15. [Request Validation and Error Handling](#15-request-validation-and-error-handling)
 16. [Database Schema](#16-database-schema)
 17. [Database Verification](#17-database-verification)
-18. [Testing](#18-testing)
+18. [Testing](#18-testing).
 19. [Frontend Production Build](#19-frontend-production-build)
 20. [Day 20 – End-to-End Testing](#20-day-20--end-to-end-testing)
 21. [Day 22 – CI Pipeline and Migration/Rollback Concepts](#21-day-22--ci-pipeline-and-migrationrollback-concepts)
