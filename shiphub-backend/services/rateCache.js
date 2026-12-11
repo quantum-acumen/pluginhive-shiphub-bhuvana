@@ -106,22 +106,14 @@ export const setCachedRates = async (shipment, result) => {
 export const invalidateRateCache = async () => {
     try {
         const client = await getRedis();
-        let keys = [];
 
-        for await (const key of client.scanIterator({
+        for await (const batch of client.scanIterator({
             MATCH: `${PREFIX}*`,
             COUNT: 100
         })) {
-            keys.push(key);
-
-            if (keys.length >= 100) {
-                await client.del(...keys);
-                keys = [];
+            if (batch.length) {
+                await client.del(batch);
             }
-        }
-
-        if (keys.length) {
-            await client.del(...keys);
         }
 
         console.info("[Rate Cache] Invalidated");
@@ -131,4 +123,11 @@ export const invalidateRateCache = async () => {
             error.message
         );
     }
+};
+export const closeRateCacheConnection = async () => {
+    if (redis?.isOpen) {
+        await redis.quit();
+    }
+
+    connectionPromise = null;
 };

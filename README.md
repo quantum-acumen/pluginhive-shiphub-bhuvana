@@ -2905,21 +2905,26 @@ Redis is used to cache carrier rate-shopping results, reducing repeated carrier 
 Cached results are invalidated when:
 - Carrier rates are updated.
 - A carrier is disabled for a seller.
-
 ### Metrics and Tracing
+
 Prometheus metrics track cache performance:
 
 - `shiphub_rate_cache_hits_total`
 - `shiphub_rate_cache_misses_total`
 
-OpenTelemetry traces represent cache HIT and MISS as separate paths.
+OpenTelemetry traces represent three cache outcomes:
+
+- `shiphub.rate_cache.hit` – Cached rates are returned.
+- `shiphub.rate_cache.miss` – Rates are fetched from carriers.
+- `shiphub.rate_cache.unavailable` – Redis errors are recorded and carrier API fallback is used.
 
 ### Verification
+
 - Repeated rate requests use cached results.
 - Redis keys are verified using `redis-cli`.
 - Cache hit and miss metrics are verified.
 - Rate changes trigger cache invalidation.
 - Rate shopping works when Redis is unavailable.
-
-### AWS Mapping
-Local Redis runs through Docker Compose. In production, AWS ElastiCache can provide managed Redis using an environment-configured connection endpoint.
+- Redis reconnection and recovery are manually verified.
+- Automated Redis cache tests pass (3/3).
+- Carrier rate service tests pass (13/13).

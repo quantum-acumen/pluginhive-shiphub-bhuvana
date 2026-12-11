@@ -50,12 +50,6 @@ const openBreaker = (carrierCode, breaker) => {
 
 const canRequestCarrier = (carrierCode) => {
     const breaker = getBreaker(carrierCode);
-        console.log("BREAKER DEBUG:", {
-        state: breaker.state,
-        openedAt: breaker.openedAt,
-        currentTime: Date.now(),
-        elapsed: Date.now() - breaker.openedAt
-    });
     if (breaker.state === "CLOSED") {
         return true;
     }
@@ -213,7 +207,10 @@ export const getShippingRates = async (shipment) => {
             let cachedResult = null;
 
             try {
-                if (process.env.NODE_ENV !== "test") {
+                if (
+                    process.env.NODE_ENV !== "test" ||
+                    process.env.RATE_CACHE_TESTS === "true"
+                ) {
                     cachedResult = await getCachedRates(shipment);
                 }
 
@@ -323,7 +320,10 @@ export const getShippingRates = async (shipment) => {
             // Never cache partial results.
             if (
                 unavailableCarriers.length === 0 &&
-                process.env.NODE_ENV !== "test"
+                (
+                    process.env.NODE_ENV !== "test" ||
+                    process.env.RATE_CACHE_TESTS === "true"
+                )
             ) {
                 try {
                     await setCachedRates(shipment, result);
