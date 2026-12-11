@@ -25,6 +25,7 @@ import { createServer } from "node:http";
 import { initializeRealtime } from "./services/realtimeService.js";
 import realtimeRoutes from "./routes/realtimeRoutes.js";
 import correlationIdMiddleware from "./middleware/correlationId.js";
+import log from "./utils/logger.js";
 const app = express();
 
 app.disable("x-powered-by");
@@ -211,7 +212,11 @@ const startServer = async () => {
         }
 
         // Log the error type, not request data or secret-bearing details.
-        console.error("Request failed:", err.name || "Error");
+        log("error", "Request failed", {
+            correlationId: req.correlationId,
+            errorName: err.name || "Error",
+            outcome: "FAILED"
+        });
 
         if (err.type === "entity.parse.failed") {
             return res.status(400).json({
@@ -273,13 +278,17 @@ const startServer = async () => {
     initializeRealtime(httpServer);
 
     httpServer.listen(PORT, () => {
-        console.log(`Server running on port ${PORT}`);
-        console.log(`GraphQL endpoint: http://localhost:${PORT}/graphql`);
-        console.log("Carrier webhook endpoint is configured");
+        log("info", "Order service started", {
+            port: PORT,
+            outcome: "STARTED"
+        });
     });
 };
 
 startServer().catch((error) => {
-    console.error("Server startup failed:", error.name || "Error");
+    log("error", "Order service startup failed", {
+        errorName: error.name || "Error",
+        outcome: "STARTUP_FAILED"
+    });
     process.exit(1);
 });

@@ -1,17 +1,20 @@
-
 import {
     ReceiveMessageCommand,
     DeleteMessageCommand
 } from "@aws-sdk/client-sqs";
 
+import { performance } from "node:perf_hooks";
 import sqsClient from "../config/sqs.js";
 import ReceivedEvent from "../models/receivedEvent.js";
+import log from "../utils/logger.js";
 
 const QUEUE_URL = process.env.ORDER_TO_TRACKING_QUEUE_URL;
 
 const processEvent = async (event) => {
+    const startedAt = performance.now();
+
     if (
-        !event.eventId ||
+        !event?.eventId ||
         event.eventName !== "OrderReadyForShipment" ||
         event.version !== 1 ||
         !event.correlationId ||
@@ -19,6 +22,13 @@ const processEvent = async (event) => {
     ) {
         throw new Error("Invalid event contract");
     }
+
+    const eventInfo = {
+        correlationId: event.correlationId,
+        eventId: event.eventId,
+        eventName: event.eventName,
+        orderId: event.data.orderId
+    };
 
     try {
         await ReceivedEvent.create({
@@ -29,40 +39,45 @@ const processEvent = async (event) => {
             occurredAt: event.occurredAt,
             data: event.data
         });
+
+        log("info", "Order event processed", {
+            ...eventInfo,
+            durationMs: Number(
+                (performance.now() - startedAt).toFixed(2)
+            ),
+            outcome: "PROCESSED"
+        });
     } catch (error) {
         if (error.code === 11000) {
-            console.log("Duplicate event ignored:", event.eventId);
+            log("info", "Duplicate order event ignored", {
+                ...eventInfo,
+                durationMs: Number(
+                    (performance.now() - startedAt).toFixed(2)
+                ),
+                outcome: "DUPLICATE"
+            });
             return;
         }
 
         throw error;
     }
-
-    console.log(JSON.stringify({
-        service: "tracking-service",
-        message: "Order event received",
-        eventId: event.eventId,
-        correlationId: event.correlationId
-    }));
 };
 
 export const startOrderEventWorker = async () => {
     if (!QUEUE_URL) {
-        console.error("ORDER_TO_TRACKING_QUEUE_URL is missing");
+        log("error", "Order event queue URL is missing", {
+            outcome: "FAILED"
+        });
         return;
     }
 
-    console.log("Order event consumer started");
-        console.log(JSON.stringify({
-        service: "tracking-service",
-        message: "SQS worker configuration",
-        queueUrl: QUEUE_URL,
-        endpoint: process.env.SQS_ENDPOINT,
-        region: process.env.AWS_REGION || "ap-south-2"
-    }));
+    log("info", "Order event consumer started", {
+        region: process.env.AWS_REGION || "ap-south-2",
+        outcome: "STARTED"
+    });
+
     while (true) {
         try {
-            console.log("Tracking worker: polling SQS...");
             const response = await sqsClient.send(
                 new ReceiveMessageCommand({
                     QueueUrl: QUEUE_URL,
@@ -73,14 +88,22 @@ export const startOrderEventWorker = async () => {
                     )
                 })
             );
-            console.log(
-                "Tracking worker: SQS poll completed. Messages:",
-                response.Messages?.length || 0
-            );
 
-            for (const message of response.Messages || []) {
+            const messages = response.Messages || [];
+
+            if (messages.length > 0) {
+                log("info", "SQS messages received", {
+                    messageCount: messages.length,
+                    outcome: "RECEIVED"
+                });
+            }
+
+            for (const message of messages) {
+                let event;
+
                 try {
-                    const event = JSON.parse(message.Body);
+                    event = JSON.parse(message.Body);
+
                     await processEvent(event);
 
                     await sqsClient.send(
@@ -90,14 +113,25 @@ export const startOrderEventWorker = async () => {
                         })
                     );
                 } catch (error) {
-                    console.error(
-                        "Event processing failed:",
-                        error.message
-                    );
+                    log("error", "Order event processing failed", {
+                        correlationId: event?.correlationId,
+                        eventId: event?.eventId,
+                        eventName: event?.eventName,
+                        orderId: event?.data?.orderId,
+                        error: error.message,
+                        outcome: "RETRY"
+                    });
+
+                    // Do not delete failed messages.
+                    // SQS can retry them after the visibility timeout.
                 }
             }
         } catch (error) {
-            console.error("SQS polling failed:", error.message);
+            log("error", "SQS polling failed", {
+                error: error.message,
+                outcome: "RETRY"
+            });
+
             await new Promise(resolve => setTimeout(resolve, 5000));
         }
     }

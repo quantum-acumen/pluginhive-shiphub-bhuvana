@@ -4,27 +4,29 @@ import {
     ReceiveMessageCommand,
     DeleteMessageCommand
 } from "@aws-sdk/client-sqs";
+import { performance } from "node:perf_hooks";
 
 import sqsClient from "../config/sqs.js";
 import connectDB from "../config/db.js";
 import {
     processCarrierTrackingEvent
 } from "../services/webhookService.js";
+import log from "../utils/logger.js";
 
 const QUEUE_URL = process.env.SQS_QUEUE_URL;
 const WAIT_TIME_SECONDS = 20;
 const VISIBILITY_TIMEOUT_SECONDS = 60;
 
 const receiveMessages = async () => {
-    const command = new ReceiveMessageCommand({
-        QueueUrl: QUEUE_URL,
-        MaxNumberOfMessages: 1,
-        WaitTimeSeconds: WAIT_TIME_SECONDS,
-        VisibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
-        AttributeNames: ["ApproximateReceiveCount"]
-    });
-
-    const response = await sqsClient.send(command);
+    const response = await sqsClient.send(
+        new ReceiveMessageCommand({
+            QueueUrl: QUEUE_URL,
+            MaxNumberOfMessages: 1,
+            WaitTimeSeconds: WAIT_TIME_SECONDS,
+            VisibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
+            AttributeNames: ["ApproximateReceiveCount"]
+        })
+    );
 
     return response.Messages || [];
 };
@@ -37,6 +39,7 @@ const deleteMessage = async (message) => {
         })
     );
 };
+
 const notifyRealtimeBackend = async (eventId, shipmentId) => {
     const backendUrl = process.env.REALTIME_BACKEND_URL;
     const secret = process.env.REALTIME_INTERNAL_SECRET;
@@ -64,46 +67,45 @@ const notifyRealtimeBackend = async (eventId, shipmentId) => {
         );
     }
 };
-const logEvent = (details) => {
-    console.log(JSON.stringify({
-        service: "carrier-tracking-worker",
-        timestamp: new Date().toISOString(),
-        ...details
-    }));
-};
 
 // Exported so Jest can test message processing independently.
 export const processMessage = async (message) => {
+    const startedAt = performance.now();
+
     const attempt = Number(
         message.Attributes?.ApproximateReceiveCount || 1
     );
 
     let event;
 
-    // Invalid JSON is a permanent failure.
     try {
         event = JSON.parse(message.Body);
     } catch {
         await deleteMessage(message);
 
-        logEvent({
+        log("warn", "Invalid SQS message rejected", {
             messageId: message.MessageId,
             attempt,
             outcome: "REJECTED",
-            error: "Invalid JSON message body"
+            error: {
+                message: "Invalid JSON message body"
+            }
         });
 
         return;
     }
 
     const eventInfo = {
-        eventId: event?.eventId || null,
-        shipmentId: event?.shipmentId || null,
+        correlationId: event?.correlationId,
+        eventId: event?.eventId,
+        eventName: event?.eventType,
+        orderId: event?.orderId,
+        shipmentId: event?.shipmentId,
         messageId: message.MessageId,
         attempt
     };
 
-    logEvent({
+    log("info", "Carrier tracking message received", {
         ...eventInfo,
         outcome: "RECEIVED"
     });
@@ -111,7 +113,6 @@ export const processMessage = async (message) => {
     try {
         const result = await processCarrierTrackingEvent(event);
 
-        // Success, duplicate, or ignored event.
         if (result.httpStatus === 200) {
             if (result.body.applied === true) {
                 try {
@@ -120,15 +121,16 @@ export const processMessage = async (message) => {
                         result.body.shipmentId
                     );
                 } catch (error) {
-                    logEvent({
+                    log("error", "Realtime notification failed", {
                         ...eventInfo,
-                        outcome: "REALTIME_NOTIFICATION_FAILED",
-                        error: error.message
+                        error: {
+                            name: error.name,
+                            message: error.message
+                        }
                     });
                 }
             }
 
-            // Delete the SQS message even if realtime notification fails.
             await deleteMessage(message);
 
             const outcome = result.body.ignored
@@ -137,20 +139,25 @@ export const processMessage = async (message) => {
                     ? "DUPLICATE"
                     : "PROCESSED";
 
-            logEvent({
+            log("info", "Carrier tracking message handled", {
                 ...eventInfo,
+                durationMs: Number(
+                    (performance.now() - startedAt).toFixed(2)
+                ),
                 outcome
             });
 
             return;
         }
 
-        // Permanent failure: acknowledge and remove the message.
         if (result.httpStatus === 400) {
             await deleteMessage(message);
 
-            logEvent({
+            log("warn", "Carrier tracking message rejected", {
                 ...eventInfo,
+                durationMs: Number(
+                    (performance.now() - startedAt).toFixed(2)
+                ),
                 outcome: "REJECTED",
                 reason: result.body.message
             });
@@ -158,20 +165,20 @@ export const processMessage = async (message) => {
             return;
         }
 
-        // Temporary failure: do not delete.
-        // SQS will make the message visible again.
         if (result.httpStatus >= 500) {
             throw new Error(
                 `Temporary processing error: ${result.body.message}`
             );
         }
 
-        // Other 4xx responses are treated as permanent failures.
         if (result.httpStatus >= 400) {
             await deleteMessage(message);
 
-            logEvent({
+            log("warn", "Carrier tracking message permanently rejected", {
                 ...eventInfo,
+                durationMs: Number(
+                    (performance.now() - startedAt).toFixed(2)
+                ),
                 outcome: "REJECTED",
                 reason: result.body.message
             });
@@ -184,12 +191,17 @@ export const processMessage = async (message) => {
         );
 
     } catch (error) {
-        // No DeleteMessageCommand here.
-        // SQS will retry this message.
-        logEvent({
+        // Do not delete the message. SQS must retry it.
+        log("error", "Carrier tracking message processing failed", {
             ...eventInfo,
+            durationMs: Number(
+                (performance.now() - startedAt).toFixed(2)
+            ),
             outcome: "RETRY",
-            error: error.message
+            error: {
+                name: error.name,
+                message: error.message
+            }
         });
     }
 };
@@ -201,7 +213,7 @@ const startWorker = async () => {
 
     await connectDB();
 
-    logEvent({
+    log("info", "Carrier tracking worker started", {
         outcome: "WORKER_STARTED"
     });
 
@@ -213,9 +225,12 @@ const startWorker = async () => {
                 await processMessage(message);
             }
         } catch (error) {
-            logEvent({
+            log("error", "Carrier tracking worker polling failed", {
                 outcome: "POLLING_ERROR",
-                error: error.message
+                error: {
+                    name: error.name,
+                    message: error.message
+                }
             });
 
             await new Promise(resolve =>
@@ -225,13 +240,15 @@ const startWorker = async () => {
     }
 };
 
-// Do not start the infinite polling loop during Jest tests.
 if (process.env.NODE_ENV !== "test") {
     startWorker().catch(error => {
-        console.error(
-            "Worker startup failed:",
-            error.message
-        );
+        log("error", "Carrier tracking worker startup failed", {
+            outcome: "STARTUP_FAILED",
+            error: {
+                name: error.name,
+                message: error.message
+            }
+        });
 
         process.exit(1);
     });

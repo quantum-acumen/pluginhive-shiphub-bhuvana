@@ -2,14 +2,18 @@ import "dotenv/config";
 
 import express from "express";
 import mongoose from "mongoose";
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+
 import { startOrderEventWorker } from "./workers/orderEventWorker.js";
 import connectDB from "./config/db.js";
-import { randomUUID } from "node:crypto";
-const app = express();
+import log from "./utils/logger.js";
 
+const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
 app.use(express.json());
+
 app.use((req, res, next) => {
     const incomingId = req.get("x-correlation-id");
 
@@ -17,21 +21,34 @@ app.use((req, res, next) => {
         typeof incomingId === "string" &&
         /^[a-zA-Z0-9._-]{1,128}$/.test(incomingId);
 
-    req.correlationId = isValid
-        ? incomingId
-        : randomUUID();
+    req.correlationId = isValid ? incomingId : randomUUID();
+    req.startedAt = performance.now();
 
     res.setHeader("x-correlation-id", req.correlationId);
 
-    console.log(JSON.stringify({
-        service: "tracking-service",
+    log("info", "HTTP request received", {
+        correlationId: req.correlationId,
         method: req.method,
         path: req.path,
-        correlationId: req.correlationId
-    }));
+        outcome: "STARTED"
+    });
+
+    res.on("finish", () => {
+        log("info", "HTTP request completed", {
+            correlationId: req.correlationId,
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Number(
+                (performance.now() - req.startedAt).toFixed(2)
+            ),
+            outcome: res.statusCode >= 500 ? "FAILED" : "COMPLETED"
+        });
+    });
 
     next();
 });
+
 // Health endpoint
 app.get("/health", (req, res) => {
     const databaseConnected =
@@ -58,17 +75,20 @@ app.get("/health", (req, res) => {
 const startServer = async () => {
     try {
         await connectDB();
+
         startOrderEventWorker();
+
         app.listen(PORT, "0.0.0.0", () => {
-            console.log(
-                `Tracking Service running on port ${PORT}`
-            );
+            log("info", "Tracking service started", {
+                port: PORT,
+                outcome: "STARTED"
+            });
         });
     } catch (error) {
-        console.error(
-            "Tracking Service startup failed:",
-            error.message
-        );
+        log("error", "Tracking service startup failed", {
+            error: error.message,
+            outcome: "FAILED"
+        });
 
         process.exit(1);
     }
