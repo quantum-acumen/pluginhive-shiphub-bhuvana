@@ -2251,7 +2251,7 @@ If ShipHub later needs to notify multiple independent services about the same tr
 
 ### 22.9 Verification and Testing
 
-The following scenarios were tested:
+The following scenarios were tested:.
 
 **1. Successful tracking event**
 
