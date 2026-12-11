@@ -60,7 +60,10 @@ router.post("/carrier", webhookLimiter, async (req, res, next) => {
             });
         }
 
-        const result = await sendCarrierTrackingEvent(req.body);
+        const result = await sendCarrierTrackingEvent(
+            req.body,
+            req.correlationId
+        );
 
         return res.status(202).json({
             success: true,

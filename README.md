@@ -2251,7 +2251,7 @@ If ShipHub later needs to notify multiple independent services about the same tr
 
 ### 22.9 Verification and Testing
 
-The following scenarios were tested:
+The following scenarios were tested:.
 
 **1. Successful tracking event**
 
@@ -2707,3 +2707,224 @@ The project covers:
 - The CI pipeline automates code validation and helps identify issues before application changes are merged or deployed. Migration validation and a backward-compatible rollback strategy help protect database changes during application updates.
 
 The application provides a foundation for managing orders, sellers, carriers, shipping fulfilment, authentication, and reliable shipment tracking workflows.
+## Day 33 – Structured Logging Across Services
+
+ShipHub uses structured JSON logging to make application behavior easier to monitor and debug.
+
+Both the Order service and Tracking service produce logs with common fields such as timestamp, level, service, and message. Additional fields include correlation IDs, event IDs, order IDs, shipment IDs, outcomes, durations, and error details where relevant.
+
+Correlation IDs are propagated through HTTP requests and SQS events. This makes it possible to follow a request across service boundaries and identify where processing succeeded or failed.
+
+The application uses:
+- `info` for normal operations and successful processing.
+- `warn` for duplicate events and permanent rejections.
+- `error` for failures and retryable errors.
+
+See `docs/CONFIGURATION.md` for the complete log-field reference, correlation flow, log-search examples, and security rules.
+
+## Day 34 – Application Metrics
+
+### Objective
+Measure ShipHub's application health and behaviour using Prometheus metrics.
+
+### Tools Used
+- **Prometheus:** Collects and stores application metrics.
+- **Grafana:** Provides dashboards for visualizing metrics (optional).
+- **@prometheus-io/client:** Registers and exposes metrics in Prometheus format.
+
+### Metrics Implemented
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `shiphub_orders_created_total` | Counter | None | Counts successfully created orders. |
+| `shiphub_webhook_processing_duration_seconds` | Histogram | None | Measures the time taken to process carrier webhook messages. |
+| `shiphub_errors_total` | Counter | None | Counts errors handled by the backend Express error middleware. |
+| `shiphub_webhook_processing_errors_total` | Counter | None | Counts failed carrier webhook processing attempts. |
+| `shiphub_sqs_queue_depth` | Gauge | None | Tracks the approximate number of visible messages waiting in the carrier tracking SQS queue. |
+
+### Metrics Endpoints
+
+- Backend: `http://localhost:3000/metrics`
+- Carrier Tracking Worker: `http://localhost:9101/metrics`
+
+Both endpoints expose metrics in Prometheus format.
+
+### Metric Types
+
+- **Counter:** A cumulative value that increases over time, such as the number of created orders or errors.
+- **Gauge:** A value that can increase or decrease, such as SQS queue depth.
+- **Histogram:** Measures observations such as webhook processing duration and groups them into configurable buckets.
+
+### Error Rate and Order Creation Rate
+
+Prometheus `rate()` can calculate the per-second rate of counter increases over a selected time window.
+
+Example:
+
+```promql
+rate(shiphub_orders_created_total[5m])
+```
+
+### Low-Cardinality Labels
+
+No order IDs, user IDs or correlation IDs are used as metric labels. This prevents unnecessary metric-series growth.
+
+### Outcome
+
+Implemented application metrics for order creation, webhook processing latency, application errors and SQS queue depth. Backend and worker expose separate Prometheus metrics endpoints.
+
+
+## Day 35 – Distributed Tracing with OpenTelemetry
+
+### Objective
+
+Trace a single request across the Order Service and Tracking Service using OpenTelemetry and Jaeger.
+
+### What I implemented
+
+1. Added OpenTelemetry tracing to both Order Service and Tracking Service.
+2. Configured automatic Node.js instrumentation to capture application operations.
+3. Configured the OTLP HTTP exporter to send traces to Jaeger.
+4. Added Jaeger to Docker Compose for collecting and viewing distributed traces.
+5. Added trace context propagation through Amazon SQS using message attributes.
+6. Updated the Tracking Service consumer to extract the trace context and continue the same trace.
+7. Included trace IDs in service logs to connect logs with Jaeger traces.
+
+### Traces, Spans and Context Propagation
+
+- **Trace:** Represents the complete journey of a request across services.
+- **Span:** Represents an individual operation within a trace.
+- **Trace ID:** A unique identifier shared by all spans belonging to the same trace.
+- **Context propagation:** Transfers trace information between services.
+- **Correlation ID:** Identifies a business request across services. It complements the trace ID, which is used for distributed tracing.
+
+### Request Flow
+
+1. The Order Service receives a request.
+2. OpenTelemetry creates trace information.
+3. The Order Service publishes an order fulfilment event to SQS.
+4. The trace context is added to SQS message attributes.
+5. The Tracking Service receives the message and extracts the trace context.
+6. The Tracking Service creates its processing span under the same trace.
+7. Both services export their spans to Jaeger.
+
+### Running Jaeger
+
+Start the services from the `shiphub-backend` directory:
+
+```bash
+docker compose up -d --build
+```
+
+Jaeger UI:
+
+http://localhost:16686
+
+OTLP HTTP endpoint:
+
+```text
+http://jaeger:4318/v1/traces
+```
+
+### Finding a Trace in Jaeger
+
+1. Open `http://localhost:16686`.
+2. Select the Order Service or Tracking Service.
+3. Search using the Trace ID found in the application logs.
+4. Open the trace to view its timeline and spans.
+5. Check the spans belonging to both services to understand where the request spends its time.
+
+### Verification
+
+Successfully tested an order fulfilment event across both services.
+
+The Order Service published the event, and the Tracking Service processed it using the same trace context.
+
+Example verification from application logs:
+
+```text
+Correlation ID:
+461071e5-1bb7-4eea-b923-4132811b81fb
+
+Trace ID:
+d8e3a885f43158d507dad5a1d1b75886
+
+Order ID:
+ORD-763aa2e4-7afa-488e-a22f-c6ca73a6f418
+```
+
+The logs showed:
+
+- Order Service: `PUBLISHED`
+- Tracking Service: `PROCESSED`
+- Tracking event processing duration: `15.74 ms`
+
+The same trace was visible in Jaeger with both `shiphub-order-service` and `shiphub-tracking-service`.
+
+### Expected Outcome
+
+Successfully implemented distributed tracing across the Order Service and Tracking Service. Trace IDs are available in application logs, and Jaeger provides a visual timeline of the request across both services.
+
+## Day 36 – Health Checks, CloudWatch Alarms and SLOs
+
+### 1. Health Checks
+- Backend `/health` checks MongoDB, PostgreSQL, carrier tracking queue and order tracking queue.
+- Tracking service `/health` checks MongoDB and order tracking queue.
+- Both services return HTTP 200 when dependencies are connected and service status is ready.
+
+### 2. CloudWatch Alarms
+- `ShipHub-Carrier-Queue-Depth`: monitors visible messages in the carrier tracking SQS queue. Alarm threshold: more than 5 messages.
+- `ShipHub-DLQ-Has-Messages`: monitors the dead-letter queue. Alarm threshold: 1 or more messages.
+- DLQ alarm transition from ALARM to OK was verified.
+- Main queue alarm is configured and currently OK. Its manual test was blocked by missing IAM permission for `cloudwatch:SetAlarmState`.
+
+### 3. Tracking SLO
+- SLI: Percentage of successfully processed order events received within 30 seconds of their `occurredAt` timestamp.
+- Target: 99%.
+- Measurement window: 7 days.
+- Prometheus metrics:
+  - `shiphub_tracking_events_processed_total`
+  - `shiphub_tracking_events_within_slo_total`
+  - `shiphub_tracking_event_processing_duration_seconds`
+
+### 4. Monitoring
+Prometheus scrapes the backend, carrier worker and tracking service metrics endpoints. CloudWatch alarms monitor SQS queue depth and DLQ messages.
+
+## Day 37 – Cache Rate Lookups with Redis
+
+### Overview
+Redis is used to cache carrier rate-shopping results, reducing repeated carrier API calls and improving response time.
+
+### Cache Configuration
+- **Cache key:** `shiphub:rates:v1:<hash>` — generated using rate-shopping request inputs.
+- **TTL:** 5 minutes (300 seconds) to balance performance and rate freshness.
+- Failed and partial results are not cached.
+- If Redis is unavailable, the application fetches rates directly from carriers.
+
+### Cache Invalidation
+Cached results are invalidated when:
+- Carrier rates are updated.
+- A carrier is disabled for a seller.
+### Metrics and Tracing
+
+Prometheus metrics track cache performance:
+
+- `shiphub_rate_cache_hits_total`
+- `shiphub_rate_cache_misses_total`
+
+OpenTelemetry traces represent three cache outcomes:
+
+- `shiphub.rate_cache.hit` – Cached rates are returned.
+- `shiphub.rate_cache.miss` – Rates are fetched from carriers.
+- `shiphub.rate_cache.unavailable` – Redis errors are recorded and carrier API fallback is used.
+
+### Verification
+
+- Repeated rate requests use cached results.
+- Redis keys are verified using `redis-cli`.
+- Cache hit and miss metrics are verified.
+- Rate changes trigger cache invalidation.
+- Rate shopping works when Redis is unavailable.
+- Redis reconnection and recovery are manually verified.
+- Automated Redis cache tests pass (3/3).
+- Carrier rate service tests pass (13/13).

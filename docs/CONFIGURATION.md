@@ -82,3 +82,49 @@ ShipHub uses environment variables to configure its services.
 - Secrets must be supplied at runtime.
 - Production must use separate credentials and databases.
 - Docker images must not contain actual environment files.
+
+## Structured Logging and Observability
+
+ShipHub uses structured JSON logs in the Order service and Tracking service.
+
+### Common log fields
+
+| Field | Meaning |
+|---|---|
+| timestamp | Time the log was created in ISO 8601 format |
+| level | Log severity: info, warn, or error |
+| service | Service that generated the log |
+| message | Description of what happened |
+| correlationId | Identifier used to follow a request across services |
+| eventId | Unique event identifier |
+| eventName | Event type |
+| orderId | Related order identifier |
+| shipmentId | Related shipment identifier |
+| outcome | Processing result, such as PUBLISHED, PROCESSED, DUPLICATE, or RETRY |
+| durationMs | Processing time in milliseconds |
+| error | Error details, when applicable |
+
+Fields that do not apply to a particular log entry are omitted.
+
+### Log levels
+
+- info: normal requests, worker startup, and successful processing.
+- warn: warnings and permanent rejections, where implemented.
+- error: processing failures, polling failures, and startup failures.
+
+### Correlation ID flow
+
+1. The Order service accepts an incoming X-Correlation-ID header or generates an ID.
+2. The ID is returned in the HTTP response header.
+3. The ID is included in order fulfilment events sent through SQS.
+4. Workers include the same ID in their structured logs.
+5. The Tracking service records the order fulfilment event with its correlation ID.
+
+### Searching logs
+
+Search Docker logs for a specific correlation ID:
+
+```bash
+docker compose logs --no-color | grep '"correlationId":"YOUR_CORRELATION_ID"'
+```
+```

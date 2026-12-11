@@ -35,7 +35,23 @@ jest.unstable_mockModule("../config/db.js", () => ({
 jest.unstable_mockModule("../services/webhookService.js", () => ({
     processCarrierTrackingEvent: processCarrierTrackingEventMock
 }));
-
+jest.unstable_mockModule("@aws-sdk/client-sqs", () => ({
+    ReceiveMessageCommand: class {
+        constructor(input) {
+            this.input = input;
+        }
+    },
+    DeleteMessageCommand: class {
+        constructor(input) {
+            this.input = input;
+        }
+    },
+    GetQueueAttributesCommand: class {
+        constructor(input) {
+            this.input = input;
+        }
+    }
+}));
 const { processMessage } = await import(
     "../workers/carrierTrackingWorker.js"
 );
