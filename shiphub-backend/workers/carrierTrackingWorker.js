@@ -1,22 +1,36 @@
+
 import "dotenv/config";
 
 import {
     ReceiveMessageCommand,
-    DeleteMessageCommand
+    DeleteMessageCommand,
+    GetQueueAttributesCommand
 } from "@aws-sdk/client-sqs";
+
+import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
 
 import sqsClient from "../config/sqs.js";
 import connectDB from "../config/db.js";
+
 import {
     processCarrierTrackingEvent
 } from "../services/webhookService.js";
+
 import log from "../utils/logger.js";
+
+import {
+    webhookProcessingDuration,
+    webhookProcessingErrors,
+    sqsQueueDepth,
+    workerMetricsHandler
+} from "../utils/workerMetrics.js";
 
 const QUEUE_URL = process.env.SQS_QUEUE_URL;
 const WAIT_TIME_SECONDS = 20;
 const VISIBILITY_TIMEOUT_SECONDS = 60;
 
+// Receive messages from SQS.
 const receiveMessages = async () => {
     const response = await sqsClient.send(
         new ReceiveMessageCommand({
@@ -31,6 +45,7 @@ const receiveMessages = async () => {
     return response.Messages || [];
 };
 
+// Delete successfully handled messages.
 const deleteMessage = async (message) => {
     await sqsClient.send(
         new DeleteMessageCommand({
@@ -40,6 +55,7 @@ const deleteMessage = async (message) => {
     );
 };
 
+// Notify the backend about shipment status changes.
 const notifyRealtimeBackend = async (eventId, shipmentId) => {
     const backendUrl = process.env.REALTIME_BACKEND_URL;
     const secret = process.env.REALTIME_INTERNAL_SECRET;
@@ -68,7 +84,7 @@ const notifyRealtimeBackend = async (eventId, shipmentId) => {
     }
 };
 
-// Exported so Jest can test message processing independently.
+// Process one SQS message and record its processing duration.
 export const processMessage = async (message) => {
     const startedAt = performance.now();
 
@@ -79,38 +95,39 @@ export const processMessage = async (message) => {
     let event;
 
     try {
-        event = JSON.parse(message.Body);
-    } catch {
-        await deleteMessage(message);
+        // Parse the incoming message.
+        try {
+            event = JSON.parse(message.Body);
+        } catch {
+            await deleteMessage(message);
 
-        log("warn", "Invalid SQS message rejected", {
+            log("warn", "Invalid SQS message rejected", {
+                messageId: message.MessageId,
+                attempt,
+                outcome: "REJECTED",
+                error: {
+                    message: "Invalid JSON message body"
+                }
+            });
+
+            return;
+        }
+
+        const eventInfo = {
+            correlationId: event?.correlationId,
+            eventId: event?.eventId,
+            eventName: event?.eventType,
+            orderId: event?.orderId,
+            shipmentId: event?.shipmentId,
             messageId: message.MessageId,
-            attempt,
-            outcome: "REJECTED",
-            error: {
-                message: "Invalid JSON message body"
-            }
+            attempt
+        };
+
+        log("info", "Carrier tracking message received", {
+            ...eventInfo,
+            outcome: "RECEIVED"
         });
 
-        return;
-    }
-
-    const eventInfo = {
-        correlationId: event?.correlationId,
-        eventId: event?.eventId,
-        eventName: event?.eventType,
-        orderId: event?.orderId,
-        shipmentId: event?.shipmentId,
-        messageId: message.MessageId,
-        attempt
-    };
-
-    log("info", "Carrier tracking message received", {
-        ...eventInfo,
-        outcome: "RECEIVED"
-    });
-
-    try {
         const result = await processCarrierTrackingEvent(event);
 
         if (result.httpStatus === 200) {
@@ -191,9 +208,12 @@ export const processMessage = async (message) => {
         );
 
     } catch (error) {
-        // Do not delete the message. SQS must retry it.
+        // Keep the message in SQS so it can be retried.
+        webhookProcessingErrors.inc();
+
         log("error", "Carrier tracking message processing failed", {
-            ...eventInfo,
+            messageId: message.MessageId,
+            attempt,
             durationMs: Number(
                 (performance.now() - startedAt).toFixed(2)
             ),
@@ -203,15 +223,76 @@ export const processMessage = async (message) => {
                 message: error.message
             }
         });
+
+    } finally {
+        // Record duration for every processing attempt.
+        webhookProcessingDuration.observe(
+            (performance.now() - startedAt) / 1000
+        );
     }
 };
 
+// Collect the approximate number of messages waiting in SQS.
+const updateQueueDepth = async () => {
+    try {
+        const response = await sqsClient.send(
+            new GetQueueAttributesCommand({
+                QueueUrl: QUEUE_URL,
+                AttributeNames: [
+                    "ApproximateNumberOfMessages"
+                ]
+            })
+        );
+
+        sqsQueueDepth.set(
+            Number(
+                response.Attributes?.ApproximateNumberOfMessages || 0
+            )
+        );
+
+    } catch (error) {
+        log("error", "Unable to collect SQS queue depth", {
+            outcome: "METRICS_ERROR",
+            errorName: error.name
+        });
+    }
+};
+
+// Expose worker metrics to Prometheus.
+const startMetricsServer = () => {
+    const metricsServer = createServer((req, res) => {
+        if (req.url === "/metrics" && req.method === "GET") {
+            return workerMetricsHandler(req, res);
+        }
+
+        res.writeHead(404);
+        res.end("Not found");
+    });
+
+    const metricsPort = process.env.WORKER_METRICS_PORT || 9101;
+
+    metricsServer.listen(metricsPort, "0.0.0.0", () => {
+        log("info", "Worker metrics server started", {
+            port: metricsPort,
+            outcome: "METRICS_STARTED"
+        });
+    });
+};
+
+// Start the carrier tracking worker.
 const startWorker = async () => {
     if (!QUEUE_URL) {
         throw new Error("SQS_QUEUE_URL is not configured");
     }
 
     await connectDB();
+
+    startMetricsServer();
+
+    await updateQueueDepth();
+
+    // Refresh queue depth every 15 seconds.
+    setInterval(updateQueueDepth, 15000);
 
     log("info", "Carrier tracking worker started", {
         outcome: "WORKER_STARTED"
@@ -224,6 +305,7 @@ const startWorker = async () => {
             for (const message of messages) {
                 await processMessage(message);
             }
+
         } catch (error) {
             log("error", "Carrier tracking worker polling failed", {
                 outcome: "POLLING_ERROR",

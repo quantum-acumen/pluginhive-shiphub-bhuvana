@@ -1,5 +1,4 @@
 import "dotenv/config";
-
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -10,15 +9,12 @@ import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
-
 import connectDB from "./config/db.js";
 import { connectPostgres } from "./config/postgres.js";
 import postgresPool from "./config/postgres.js";
-
 import { ApolloServer } from "@apollo/server";
 import { expressMiddleware } from "@as-integrations/express5";
 import { GraphQLError } from "graphql";
-
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
 import { createServer } from "node:http";
@@ -26,10 +22,17 @@ import { initializeRealtime } from "./services/realtimeService.js";
 import realtimeRoutes from "./routes/realtimeRoutes.js";
 import correlationIdMiddleware from "./middleware/correlationId.js";
 import log from "./utils/logger.js";
+import {
+    metricsHandler,
+    errorsTotal
+} from "./utils/metrics.js";
+import {
+    GetQueueAttributesCommand
+} from "@aws-sdk/client-sqs";
+import sqsClient from "./config/sqs.js";
 const app = express();
 
 app.disable("x-powered-by");
-
 app.use(helmet({
     contentSecurityPolicy: false
 }));
@@ -47,26 +50,83 @@ app.use(cors({
 
 app.use(express.json({ limit: "1mb" }));
 app.use(correlationIdMiddleware);
-app.get("/health", (req, res) => {
-    const mongoConnected =
-        mongoose.connection.readyState === 1;
-
-    if (!mongoConnected) {
-        return res.status(503).json({
-            success: false,
-            service: "order-service",
-            status: "unhealthy",
-            mongo: "disconnected"
-        });
-    }
-
+app.get("/metrics", metricsHandler);
+// Liveness: confirms the Order Service process is running.
+app.get("/health/live", (req, res) => {
     return res.status(200).json({
         success: true,
         service: "order-service",
-        status: "healthy",
-        mongo: "connected"
+        status: "alive"
     });
 });
+
+// Readiness: checks all required dependencies.
+const checkQueue = async (queueUrl) => {
+    if (!queueUrl) {
+        throw new Error("Queue URL is not configured");
+    }
+
+    await sqsClient.send(
+        new GetQueueAttributesCommand({
+            QueueUrl: queueUrl,
+            AttributeNames: ["QueueArn"]
+        })
+    );
+
+    return "connected";
+};
+
+const readinessHandler = async (req, res) => {
+    const checks = {
+        mongo: mongoose.connection.readyState === 1
+            ? "connected"
+            : "disconnected",
+        postgres: "disconnected",
+        carrierTrackingQueue: "disconnected",
+        orderTrackingQueue: "disconnected"
+    };
+
+    try {
+        await postgresPool.query("SELECT 1");
+        checks.postgres = "connected";
+    } catch (error) {
+        log("error", "PostgreSQL readiness check failed", {
+            error: error.message
+        });
+    }
+
+    try {
+        await checkQueue(process.env.SQS_QUEUE_URL);
+        checks.carrierTrackingQueue = "connected";
+    } catch (error) {
+        log("error", "Carrier tracking SQS readiness check failed", {
+            error: error.message
+        });
+    }
+
+    try {
+        await checkQueue(process.env.ORDER_TO_TRACKING_QUEUE_URL);
+        checks.orderTrackingQueue = "connected";
+    } catch (error) {
+        log("error", "Order tracking SQS readiness check failed", {
+            error: error.message
+        });
+    }
+
+    const ready = Object.values(checks).every(
+        status => status === "connected"
+    );
+
+    return res.status(ready ? 200 : 503).json({
+        success: ready,
+        service: "order-service",
+        status: ready ? "ready" : "not-ready",
+        checks
+    });
+};
+
+app.get("/health/ready", readinessHandler);
+app.get("/health", readinessHandler);
 // REST routes
 app.use("/webhooks", webhookRoutes);
 app.use("/auth", authRoutes);
@@ -211,7 +271,8 @@ const startServer = async () => {
             return next(err);
         }
 
-        // Log the error type, not request data or secret-bearing details.
+        errorsTotal.inc();
+
         log("error", "Request failed", {
             correlationId: req.correlationId,
             errorName: err.name || "Error",

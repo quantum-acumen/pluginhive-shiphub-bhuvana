@@ -8,9 +8,7 @@ const writeLog = (level, message, fields = {}) => {
             Object.entries(fields).filter(([, value]) => value !== undefined)
         )
     };
-
     const output = JSON.stringify(entry);
-
     if (level === "error") {
         console.error(output);
     } else if (level === "warn") {
@@ -19,5 +17,4 @@ const writeLog = (level, message, fields = {}) => {
         console.log(output);
     }
 };
-
 export default writeLog;

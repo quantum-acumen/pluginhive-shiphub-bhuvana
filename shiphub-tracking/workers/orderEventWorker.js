@@ -1,26 +1,49 @@
+
 import {
     ReceiveMessageCommand,
     DeleteMessageCommand
 } from "@aws-sdk/client-sqs";
 
 import { performance } from "node:perf_hooks";
+import {
+    context,
+    propagation,
+    trace,
+    SpanStatusCode
+} from "@opentelemetry/api";
 import sqsClient from "../config/sqs.js";
 import ReceivedEvent from "../models/receivedEvent.js";
 import log from "../utils/logger.js";
-
+import {
+    trackingEventProcessingDuration,
+    trackingEventProcessingErrors,
+    trackingEventsProcessedTotal,
+    trackingEventsWithinSloTotal
+} from "../utils/metrics.js";
 const QUEUE_URL = process.env.ORDER_TO_TRACKING_QUEUE_URL;
-
+const tracer = trace.getTracer("shiphub-tracking-service");
 const processEvent = async (event) => {
     const startedAt = performance.now();
+    const invalidFields = [];
 
-    if (
-        !event?.eventId ||
-        event.eventName !== "OrderReadyForShipment" ||
-        event.version !== 1 ||
-        !event.correlationId ||
-        !event.data
-    ) {
-        throw new Error("Invalid event contract");
+    if (!event?.eventId) invalidFields.push("eventId");
+    if (event?.eventName !== "OrderReadyForShipment") {
+        invalidFields.push("eventName");
+    }
+    if (event?.version !== 1) invalidFields.push("version");
+    if (!event?.correlationId) invalidFields.push("correlationId");
+    if (!event?.data) invalidFields.push("data");
+
+    const occurredAtMs = Date.parse(event?.occurredAt);
+
+    if (!Number.isFinite(occurredAtMs) || occurredAtMs > Date.now()) {
+        invalidFields.push("occurredAt");
+    }
+
+    if (invalidFields.length > 0) {
+        throw new Error(
+            `Invalid event contract: ${invalidFields.join(", ")}`
+        );
     }
 
     const eventInfo = {
@@ -40,17 +63,28 @@ const processEvent = async (event) => {
             data: event.data
         });
 
+        const eventAgeSeconds = (Date.now() - occurredAtMs) / 1000;
+
+        trackingEventProcessingDuration.observe(eventAgeSeconds);
+        trackingEventsProcessedTotal.inc();
+        if (eventAgeSeconds <= 30) {
+            trackingEventsWithinSloTotal.inc();
+        }
         log("info", "Order event processed", {
             ...eventInfo,
+            traceId: trace.getActiveSpan()?.spanContext().traceId,
             durationMs: Number(
                 (performance.now() - startedAt).toFixed(2)
             ),
+            eventAgeSeconds: Number(eventAgeSeconds.toFixed(2)),
+            withinSlo: eventAgeSeconds <= 30,
             outcome: "PROCESSED"
         });
     } catch (error) {
         if (error.code === 11000) {
             log("info", "Duplicate order event ignored", {
                 ...eventInfo,
+                traceId: trace.getActiveSpan()?.spanContext().traceId,
                 durationMs: Number(
                     (performance.now() - startedAt).toFixed(2)
                 ),
@@ -62,7 +96,6 @@ const processEvent = async (event) => {
         throw error;
     }
 };
-
 export const startOrderEventWorker = async () => {
     if (!QUEUE_URL) {
         log("error", "Order event queue URL is missing", {
@@ -85,7 +118,8 @@ export const startOrderEventWorker = async () => {
                     WaitTimeSeconds: 20,
                     VisibilityTimeout: Number(
                         process.env.SQS_VISIBILITY_TIMEOUT_SECONDS || 60
-                    )
+                    ),
+                    MessageAttributeNames: ["All"]
                 })
             );
 
@@ -104,7 +138,41 @@ export const startOrderEventWorker = async () => {
                 try {
                     event = JSON.parse(message.Body);
 
-                    await processEvent(event);
+                    // Rebuild the trace context from SQS message attributes.
+                    const carrier = {};
+
+                    for (const [key, value] of Object.entries(
+                        message.MessageAttributes || {}
+                    )) {
+                        if (value.StringValue) {
+                            carrier[key] = value.StringValue;
+                        }
+                    }
+
+                    const extractedContext = propagation.extract(
+                        context.active(),
+                        carrier
+                    );
+
+                    await context.with(extractedContext, async () => {
+                        await tracer.startActiveSpan(
+                            "process-order-tracking-event",
+                            async (span) => {
+                                try {
+                                    await processEvent(event);
+                                } catch (error) {
+                                    span.recordException(error);
+                                    span.setStatus({
+                                        code: SpanStatusCode.ERROR,
+                                        message: error.message
+                                    });
+                                    throw error;
+                                } finally {
+                                    span.end();
+                                }
+                            }
+                        );
+                    });
 
                     await sqsClient.send(
                         new DeleteMessageCommand({
@@ -113,6 +181,7 @@ export const startOrderEventWorker = async () => {
                         })
                     );
                 } catch (error) {
+                    trackingEventProcessingErrors.inc();
                     log("error", "Order event processing failed", {
                         correlationId: event?.correlationId,
                         eventId: event?.eventId,

@@ -4,8 +4,8 @@
   "description": "shiphub-backend-api",
   "main": "index.js",
   "scripts": {
-    "dev": "node --watch server.js",
-    "start": "node server.js",
+    "dev": "node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --import ./instrumentation.js --watch server.js",
+    "start": "node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --import ./instrumentation.js server.js",
     "lint": "eslint .",
     "migrate:seller-password": "node migrations/add-seller-password.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
@@ -22,6 +22,12 @@
     "@aws-sdk/client-s3": "^3.1187.0",
     "@aws-sdk/client-sqs": "^3.1186.0",
     "@aws-sdk/s3-request-presigner": "^3.1187.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "^0.84.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "@prometheus-io/client": "^0.16.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
@@ -32,6 +38,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.2",
     "pg": "^8.23.1",
+    "redis": "^6.4.0",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {

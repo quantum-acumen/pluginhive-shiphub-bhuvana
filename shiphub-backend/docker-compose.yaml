@@ -1,5 +1,16 @@
-
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: shiphub-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   mongodb:
     image: mongo:7.0
     volumes:
@@ -71,12 +82,14 @@ services:
       PG_USER: shiphub
       PG_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD in .env}
       CARRIER_API_URL: http://carrier-api:4000
+      REDIS_URL: redis://redis:6379
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
       CARRIER_API_TIMEOUT_MS: 2500
       AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
     depends_on:
       mongodb:
         condition: service_healthy
@@ -119,13 +132,49 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
     ports:
       - "${TRACKING_PORT:-3001}:3001"
     depends_on:
       - mongodb
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    container_name: shiphub-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    depends_on:
+      - backend
+      - carrier-tracking-worker
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3002:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
 
 volumes:
   mongo_data:
     name: shiphub-capstone_shiphub-mongo-data
   postgres_data:
     name: shiphub-capstone_shiphub-postgres-data
+  prometheus_data:
+  grafana_data:

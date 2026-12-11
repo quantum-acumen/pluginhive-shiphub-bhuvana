@@ -1,8 +1,7 @@
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState} from "react";
 import { graphqlRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
-
+import type { FormEvent } from "react";
 interface Carrier {
     id: string;
     carrierCode: string;
@@ -39,8 +38,8 @@ function Carriers() {
     const [message, setMessage] = useState("");
 
     const [editingId, setEditingId] = useState<string | null>(null);
+    const [showCreateForm, setShowCreateForm] = useState(false);
     const [form, setForm] = useState<CarrierForm>(emptyForm);
-
 
     const fetchCarriers = useCallback(async () => {
         return await graphqlRequest<CarriersResponse>(`
@@ -105,7 +104,81 @@ function Carriers() {
         };
     }, [fetchCarriers]);
 
+    const openCreateForm = () => {
+        setEditingId(null);
+        setForm(emptyForm);
+        setShowCreateForm(true);
+        setError("");
+        setMessage("");
+    };
+
+    const cancelCreate = () => {
+        setShowCreateForm(false);
+        setForm(emptyForm);
+        setError("");
+    };
+
+    const handleCreate = async (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+
+        if (
+            !form.carrierCode.trim() ||
+            !form.name.trim() ||
+            !form.trackingUrlTemplate.trim()
+        ) {
+            setError("Please fill in all carrier fields.");
+            return;
+        }
+
+        setSaving(true);
+        setError("");
+        setMessage("");
+
+        try {
+            const data = await graphqlRequest<{
+                createCarrier: Carrier;
+            }>(
+                `
+                mutation CreateCarrier($input: CreateCarrierInput!) {
+                    createCarrier(input: $input) {
+                        id
+                        carrierCode
+                        name
+                        trackingUrlTemplate
+                        isActive
+                    }
+                }
+                `,
+                {
+                    input: {
+                        carrierCode: form.carrierCode.trim(),
+                        name: form.name.trim(),
+                        trackingUrlTemplate: form.trackingUrlTemplate.trim(),
+                        isActive: form.isActive
+                    }
+                },
+                adminToken ?? ""
+            );
+
+            setCarriers((previous) => [
+                ...previous,
+                data.createCarrier
+            ]);
+
+            setShowCreateForm(false);
+            setForm(emptyForm);
+            setMessage("Carrier created successfully.");
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Unable to create carrier"
+            );
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const startEditing = (carrier: Carrier) => {
+        setShowCreateForm(false);
         setEditingId(carrier.id);
 
         setForm({
@@ -194,10 +267,104 @@ function Carriers() {
                     <h1>Carriers</h1>
                     <p>View and manage shipping carrier information.</p>
                 </div>
+
+                <button
+                    type="button"
+                    onClick={openCreateForm}
+                    disabled={saving}
+                >
+                    + Create Carrier
+                </button>
             </div>
 
             {error && <p className="error-message">{error}</p>}
             {message && <p className="success-message">{message}</p>}
+
+            {showCreateForm && (
+                <div className="orders-card">
+                    <div className="orders-toolbar">
+                        <h2>Create New Carrier</h2>
+                    </div>
+
+                    <form onSubmit={(e) => void handleCreate(e)}>
+                        <div>
+                            <label>Carrier Code</label>
+                            <input
+                                type="text"
+                                value={form.carrierCode}
+                                placeholder="Example: DHL"
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        carrierCode: e.target.value
+                                    })
+                                }
+                                required
+                            />
+                        </div>
+
+                        <div>
+                            <label>Carrier Name</label>
+                            <input
+                                type="text"
+                                value={form.name}
+                                placeholder="Example: DHL Express"
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        name: e.target.value
+                                    })
+                                }
+                                required
+                            />
+                        </div>
+
+                        <div>
+                            <label>Tracking URL Template</label>
+                            <input
+                                type="text"
+                                value={form.trackingUrlTemplate}
+                                placeholder="Enter the carrier tracking URL template"
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        trackingUrlTemplate: e.target.value
+                                    })
+                                }
+                                required
+                            />
+                        </div>
+
+                        <div>
+                            <label>Status</label>
+                            <select
+                                value={form.isActive ? "true" : "false"}
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        isActive: e.target.value === "true"
+                                    })
+                                }
+                            >
+                                <option value="true">Active</option>
+                                <option value="false">Inactive</option>
+                            </select>
+                        </div>
+
+                        <button type="submit" disabled={saving}>
+                            {saving ? "Creating..." : "Create Carrier"}
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={saving}
+                            onClick={cancelCreate}
+                        >
+                            Cancel
+                        </button>
+                    </form>
+                </div>
+            )}
 
             <div className="stats-card">
                 <div>
@@ -210,7 +377,10 @@ function Carriers() {
             <div className="orders-card">
                 <div className="orders-toolbar">
                     <h2>Available Carriers</h2>
-                    <button type="button" onClick={() => void loadCarriers()}>
+                    <button
+                        type="button"
+                        onClick={() => void loadCarriers()}
+                    >
                         Refresh
                     </button>
                 </div>
