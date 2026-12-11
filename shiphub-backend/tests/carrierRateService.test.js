@@ -366,13 +366,15 @@ describe("Carrier rate integration tests", () => {
                 })
         );
 
-        const recoveryRequest = getShippingRates(shipment);
+       const recoveryRequest = getShippingRates(shipment);
+
+        // Allow the asynchronous request to start.
+        await new Promise(resolve => setImmediate(resolve));
 
         // The request has started and the breaker should be HALF_OPEN.
         expect(
             getCarrierCircuitBreakerState("MOCK_EXPRESS").state
         ).toBe("HALF_OPEN");
-
         // Allow the carrier to respond successfully.
         resolveCarrierResponse({
             ok: true,

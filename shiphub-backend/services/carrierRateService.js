@@ -50,6 +50,12 @@ const openBreaker = (carrierCode, breaker) => {
 
 const canRequestCarrier = (carrierCode) => {
     const breaker = getBreaker(carrierCode);
+        console.log("BREAKER DEBUG:", {
+        state: breaker.state,
+        openedAt: breaker.openedAt,
+        currentTime: Date.now(),
+        elapsed: Date.now() - breaker.openedAt
+    });
     if (breaker.state === "CLOSED") {
         return true;
     }
