@@ -1,3 +1,4 @@
+
 import { createClient } from "redis";
 import { createHash } from "node:crypto";
 
@@ -30,10 +31,8 @@ const createRedisClient = () => {
     return client;
 };
 
-redis = createRedisClient();
-
 const getRedis = async () => {
-    if (!redis.isOpen) {
+    if (!redis || !redis.isOpen) {
         redis = createRedisClient();
 
         const client = redis;
@@ -41,6 +40,7 @@ const getRedis = async () => {
         connectionPromise = client.connect().catch(error => {
             if (redis === client) {
                 connectionPromise = null;
+                redis = null;
             }
             throw error;
         });
@@ -50,7 +50,7 @@ const getRedis = async () => {
         await connectionPromise;
     }
 
-    if (!redis.isReady) {
+    if (!redis?.isReady) {
         throw new Error("Redis is not ready");
     }
 
@@ -124,10 +124,14 @@ export const invalidateRateCache = async () => {
         );
     }
 };
-export const closeRateCacheConnection = async () => {
-    if (redis?.isOpen) {
-        await redis.quit();
-    }
 
+export const closeRateCacheConnection = async () => {
+    const client = redis;
+
+    redis = null;
     connectionPromise = null;
+
+    if (client?.isOpen) {
+        await client.quit();
+    }
 };

@@ -1,3 +1,4 @@
+
 import {
     jest,
     describe,
@@ -8,20 +9,16 @@ import {
     afterEach
 } from "@jest/globals";
 
-import { createClient } from "redis";
-
 import {
     getShippingRates,
     resetCarrierCircuitBreakers
 } from "../services/carrierRateService.js";
 
-const redis = createClient({
-    url: process.env.REDIS_URL || "redis://localhost:6379"
-});
 import {
     invalidateRateCache,
     closeRateCacheConnection
 } from "../services/rateCache.js";
+
 const shipment = {
     pickup: { city: "Bengaluru", pincode: "560001" },
     delivery: { city: "Kochi", pincode: "682001" },
@@ -52,7 +49,6 @@ const carrierResponse = {
 describe("Redis rate cache tests", () => {
     beforeAll(async () => {
         process.env.RATE_CACHE_TESTS = "true";
-        await redis.connect();
         await invalidateRateCache();
     });
 
@@ -62,15 +58,10 @@ describe("Redis rate cache tests", () => {
     });
 
     afterAll(async () => {
-        try {
-            if (redis.isOpen) {
-                await redis.quit();
-            }
-        } finally {
-            await closeRateCacheConnection();
-            delete process.env.RATE_CACHE_TESTS;
-        }
+        await closeRateCacheConnection();
+        delete process.env.RATE_CACHE_TESTS;
     });
+
     test("repeated request uses cached rates", async () => {
         const fetchMock = jest
             .spyOn(global, "fetch")
@@ -96,19 +87,35 @@ describe("Redis rate cache tests", () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
+
     test("Redis unavailable falls back to carrier API", async () => {
-        await redis.quit();
+        const originalRedisUrl = process.env.REDIS_URL;
 
-        const fetchMock = jest
-            .spyOn(global, "fetch")
-            .mockResolvedValue(carrierResponse);
+        try {
+            process.env.REDIS_URL = "redis://127.0.0.1:6399";
 
-        const result = await getShippingRates({
-            ...shipment,
-            delivery: { city: "Chennai", pincode: "600001" }
-        });
+            // Close the application's existing Redis connection.
+            await closeRateCacheConnection();
 
-        expect(result.rates).toHaveLength(1);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+            const fetchMock = jest
+                .spyOn(global, "fetch")
+                .mockResolvedValue(carrierResponse);
+
+            const result = await getShippingRates({
+                ...shipment,
+                delivery: { city: "Chennai", pincode: "600001" }
+            });
+
+            expect(result.rates).toHaveLength(1);
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        } finally {
+            if (originalRedisUrl === undefined) {
+                delete process.env.REDIS_URL;
+            } else {
+                process.env.REDIS_URL = originalRedisUrl;
+            }
+
+            await closeRateCacheConnection();
+        }
     });
 });
