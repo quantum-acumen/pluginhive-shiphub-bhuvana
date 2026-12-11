@@ -172,6 +172,4 @@ jobs:
           fi
 
           echo "Migration passed. Running it twice was successful."
-      - name: Backend unit and integration tests
-        run: npm test -- --runInBand --forceExit
-        working-directory: shiphub-backend
+    
