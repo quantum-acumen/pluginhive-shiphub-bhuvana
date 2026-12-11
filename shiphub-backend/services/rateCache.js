@@ -36,12 +36,18 @@ const getRedis = async () => {
         redis = createRedisClient();
 
         const client = redis;
-
         connectionPromise = client.connect().catch(error => {
             if (redis === client) {
                 connectionPromise = null;
                 redis = null;
             }
+
+            try {
+                client.destroy();
+            } catch {
+                // Client may already be closed.
+            }
+
             throw error;
         });
     }
@@ -131,7 +137,22 @@ export const closeRateCacheConnection = async () => {
     redis = null;
     connectionPromise = null;
 
-    if (client?.isOpen) {
-        await client.quit();
+    if (!client) return;
+
+    try {
+        if (client.isOpen) {
+            await client.quit();
+        } else {
+            client.destroy();
+        }
+    } catch (error) {
+        console.warn(
+            "[Rate Cache] Connection cleanup failed:",
+            error.message
+        );
+
+        if (client.isOpen) {
+            client.destroy();
+        }
     }
 };

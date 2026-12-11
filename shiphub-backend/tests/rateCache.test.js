@@ -1,4 +1,3 @@
-
 import {
     jest,
     describe,
@@ -57,11 +56,6 @@ describe("Redis rate cache tests", () => {
         resetCarrierCircuitBreakers();
     });
 
-    afterAll(async () => {
-        await closeRateCacheConnection();
-        delete process.env.RATE_CACHE_TESTS;
-    });
-
     test("repeated request uses cached rates", async () => {
         const fetchMock = jest
             .spyOn(global, "fetch")
@@ -94,7 +88,6 @@ describe("Redis rate cache tests", () => {
         try {
             process.env.REDIS_URL = "redis://127.0.0.1:6399";
 
-            // Close the application's existing Redis connection.
             await closeRateCacheConnection();
 
             const fetchMock = jest
@@ -117,5 +110,10 @@ describe("Redis rate cache tests", () => {
 
             await closeRateCacheConnection();
         }
+    });
+
+    afterAll(async () => {
+        await closeRateCacheConnection();
+        delete process.env.RATE_CACHE_TESTS;
     });
 });
