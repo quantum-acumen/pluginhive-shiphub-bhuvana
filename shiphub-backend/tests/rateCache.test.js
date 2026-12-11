@@ -62,14 +62,14 @@ describe("Redis rate cache tests", () => {
     });
 
     afterAll(async () => {
-        await invalidateRateCache();
-        await closeRateCacheConnection();
-
-        if (redis.isOpen) {
-            await redis.quit();
+        try {
+            if (redis.isOpen) {
+                await redis.quit();
+            }
+        } finally {
+            await closeRateCacheConnection();
+            delete process.env.RATE_CACHE_TESTS;
         }
-
-        delete process.env.RATE_CACHE_TESTS;
     });
     test("repeated request uses cached rates", async () => {
         const fetchMock = jest
