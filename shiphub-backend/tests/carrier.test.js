@@ -16,7 +16,7 @@ import {
     updateCarrierController,
     deleteCarrierController
 } from "../controllers/carrierController.js";
-
+import { closeRateCacheConnection } from "../services/rateCache.js";
 const mockResponse = () => {
     const res = {};
     res.status = jest.fn().mockReturnValue(res);
@@ -57,6 +57,7 @@ describe("ShipHub Carrier API Tests", () => {
         }
 
         await postgresPool.end();
+        await closeRateCacheConnection();
     });
 
     test("Should create a carrier successfully", async () => {
