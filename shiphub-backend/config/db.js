@@ -1,12 +1,15 @@
 import mongoose from "mongoose";
 import dotenv from "dotenv";
+import writeLog from "../utils/logger.js";
 dotenv.config();
 const connectDB = async () => {
     try {
         await mongoose.connect(process.env.MONGO_URI);
-        console.log("MongoDB connected successfully");
+        writeLog("info", "MongoDB connected successfully");
     } catch (error) {
-        console.error("MongoDB connection failed:", error.message);
+        writeLog("error", "MongoDB connection failed", {
+            error: error.message
+        });
         process.exit(1);
     }
 };

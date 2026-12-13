@@ -68,13 +68,20 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-    clients.forEach((client) => client.disconnect());
+    clients.forEach(client => {
+        client.disconnect();
+    });
 
-    await new Promise((resolve) => {
-        socketServer.close(resolve);
+    await new Promise(resolve => {
+        socketServer.close(() => {
+            if (httpServer.listening) {
+                httpServer.close(resolve);
+            } else {
+                resolve();
+            }
+        });
     });
 });
-
 test("Should reject Socket.IO connections with an invalid token", async () => {
     const client = createClient(serverUrl, {
         auth: {

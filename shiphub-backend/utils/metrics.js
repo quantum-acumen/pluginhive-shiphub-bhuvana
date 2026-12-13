@@ -1,0 +1,38 @@
+
+import {
+    Counter,
+    register
+} from "@prometheus-io/client";
+
+// Counts only newly created orders.
+export const ordersCreatedTotal = new Counter({
+    name: "shiphub_orders_created_total",
+    help: "Total number of successfully created orders"
+});
+
+// Counts errors handled by the backend Express error middleware.
+export const errorsTotal = new Counter({
+    name: "shiphub_errors_total",
+    help: "Total number of application errors"
+});
+
+// Prometheus scrapes this endpoint to collect metrics.
+export const metricsHandler = async (req, res) => {
+    try {
+        res.setHeader("Content-Type", register.contentType);
+        res.end(await register.metrics());
+    } catch (error) {
+        res.status(500).end("Unable to collect metrics");
+    }
+};
+
+// Redis rate-shopping cache metrics
+export const rateCacheHitsTotal = new Counter({
+    name: "shiphub_rate_cache_hits_total",
+    help: "Total rate-shopping Redis cache hits"
+});
+
+export const rateCacheMissesTotal = new Counter({
+    name: "shiphub_rate_cache_misses_total",
+    help: "Total rate-shopping Redis cache misses"
+});

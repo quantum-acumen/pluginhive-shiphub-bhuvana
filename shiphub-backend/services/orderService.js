@@ -1,5 +1,6 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
+import { ordersCreatedTotal } from "../utils/metrics.js";
 export const createOrder = async (
     customer,
     product,
@@ -34,6 +35,7 @@ export const createOrder = async (
 
     try {
         const savedOrder = await newOrder.save();
+        ordersCreatedTotal.inc();
         return { order: savedOrder, duplicate: false };
     } catch (error) {
         if (error.code !== 11000) {

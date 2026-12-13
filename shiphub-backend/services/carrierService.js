@@ -1,3 +1,4 @@
+import { invalidateRateCache } from "./rateCache.js";
 import postgresPool from "../config/postgres.js";
 export const createCarrier = async (carrier) => {
     const {
@@ -13,6 +14,7 @@ export const createCarrier = async (carrier) => {
          RETURNING *`,
         [carrier_code, name, tracking_url_template, is_active]
     );
+    await invalidateRateCache();
     return result.rows[0];
 };
 export const getAllCarriers = async () => {
@@ -48,6 +50,7 @@ export const updateCarrier = async (carrierId, carrier) => {
          RETURNING *`,
         [carrier_code, name, tracking_url_template, is_active, carrierId]
     );
+    await invalidateRateCache();
     return result.rows[0];
 };
 export const deleteCarrier = async (id) => {
@@ -56,6 +59,7 @@ export const deleteCarrier = async (id) => {
         [id]
     );
 
+    await invalidateRateCache();
     return result.rows[0];
 };
 
@@ -83,4 +87,60 @@ export const getAvailableCarrierCodesForSeller = async (sellerId) => {
     );
 
     return result.rows.map((row) => row.carrier_code);
+};
+
+
+// Return carrier assignments for one seller. This data is intended for admin management.
+export const getSellerCarrierAssignments = async (sellerId) => {
+    const result = await postgresPool.query(
+        `SELECT
+            sc.seller_id,
+            sc.carrier_id,
+            sc.account_reference,
+            sc.account_number,
+            sc.is_enabled,
+            c.carrier_code,
+            c.name AS carrier_name,
+            c.is_active AS carrier_is_active
+         FROM seller_carriers sc
+         JOIN carriers c ON c.id = sc.carrier_id
+         WHERE sc.seller_id = $1
+         ORDER BY c.name`,
+        [sellerId]
+    );
+    return result.rows;
+};
+
+export const assignCarrierToSeller = async ({
+    seller_id,
+    carrier_id,
+    account_reference,
+    account_number
+}) => {
+    const result = await postgresPool.query(
+        `INSERT INTO seller_carriers
+            (seller_id, carrier_id, account_reference, account_number, is_enabled)
+         VALUES ($1, $2, $3, $4, TRUE)
+         ON CONFLICT (seller_id, carrier_id)
+         DO UPDATE SET
+            account_reference = EXCLUDED.account_reference,
+            account_number = EXCLUDED.account_number,
+            is_enabled = TRUE
+         RETURNING *`,
+        [seller_id, carrier_id, account_reference, account_number]
+    );
+    await invalidateRateCache();
+    return result.rows[0];
+};
+
+export const updateSellerCarrierStatus = async (sellerId, carrierId, isEnabled) => {
+    const result = await postgresPool.query(
+        `UPDATE seller_carriers
+         SET is_enabled = $3
+         WHERE seller_id = $1 AND carrier_id = $2
+         RETURNING *`,
+        [sellerId, carrierId, isEnabled]
+    );
+    await invalidateRateCache();
+    return result.rows[0];
 };

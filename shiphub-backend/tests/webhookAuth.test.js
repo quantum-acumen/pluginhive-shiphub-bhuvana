@@ -25,6 +25,12 @@ const webhookRoutes = (await import("../routes/webhookRoutes.js")).default;
 
 const app = express();
 app.use(express.json());
+
+app.use((req, res, next) => {
+    req.correlationId = req.get("x-correlation-id") || "test-correlation-123";
+    next();
+});
+
 app.use("/webhooks", webhookRoutes);
 
 describe("Webhook HTTP authentication", () => {
@@ -132,7 +138,8 @@ describe("Webhook HTTP authentication", () => {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                "x-webhook-secret": validSecret
+                "x-webhook-secret": validSecret,
+                "x-correlation-id": "test-correlation-123"
             },
             body: JSON.stringify(payload)
         });
@@ -145,6 +152,9 @@ describe("Webhook HTTP authentication", () => {
         });
 
         expect(validateCarrierTrackingEventMock).toHaveBeenCalledWith(payload);
-        expect(sendCarrierTrackingEventMock).toHaveBeenCalledWith(payload);
+        expect(sendCarrierTrackingEventMock).toHaveBeenCalledWith(
+            payload,
+            "test-correlation-123"
+        );
     });
 });

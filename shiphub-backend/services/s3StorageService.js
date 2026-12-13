@@ -6,7 +6,7 @@ import {
 } from "@aws-sdk/client-s3";
 
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-
+import writeLog from "../utils/logger.js";
 const bucketName = process.env.S3_BUCKET_NAME;
 const endpoint = process.env.S3_ENDPOINT;
 
@@ -58,7 +58,9 @@ export const uploadPdf = async ({ key, base64Data }) => {
         })
     );
 
-    console.log("PDF uploaded to S3:", key);
+    writeLog("info", "PDF uploaded to S3", {
+        key
+    });
 
     return key;
 };

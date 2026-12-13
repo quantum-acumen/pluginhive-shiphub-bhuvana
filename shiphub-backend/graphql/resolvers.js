@@ -1,84 +1,38 @@
-
 import { GraphQLError } from "graphql";
-
-import {
-    createOrder,
-    getAllOrders,
-    getOrderById,
-    updateOrder,
-    saveSelectedShippingRate
-} from "../services/orderService.js";
-
-import {
-    getAllSellers,
-    getSellerById,
-    updateSeller,
-    deleteSeller
-} from "../services/sellerService.js";
-
-import {
-    getAllCarriers,
-    getCarrierById,
-    getAvailableCarrierCodesForSeller,
-    createCarrier,
-    updateCarrier,
-    deleteCarrier
-} from "../services/carrierService.js";
-
+import { createOrder, getAllOrders, getOrderById, updateOrder, saveSelectedShippingRate} from "../services/orderService.js";
+import { getAllSellers, getSellerById, updateSeller, deleteSeller} from "../services/sellerService.js";
+import { getAllCarriers, getCarrierById, getAvailableCarrierCodesForSeller, createCarrier, updateCarrier, deleteCarrier} from "../services/carrierService.js";
 import { getShippingRates } from "../services/carrierRateService.js";
-
-import {
-    generateShippingLabel,
-    updateShipmentStatus,
-    createShipmentManifest,
-    getShipmentByOrderId,
-    getShipmentById,
-    getManifestById
-} from "../services/shipmentService.js";
-
+import { generateShippingLabel, updateShipmentStatus, createShipmentManifest, getShipmentByOrderId, getShipmentById, getManifestById} from "../services/shipmentService.js";
 import postgresPool from "../config/postgres.js";
-
 import mongoose from "mongoose";
 import TrackingEvent from "../models/trackingEvent.js";
-import {
-    publishOrderReadyForShipment
-} from "../services/orderTrackingEventPublisher.js";
-import {
-    createSignedPdfUrl
-} from "../services/s3StorageService.js";
-/* -------------------- VALIDATION HELPERS -------------------- */
-
+import { publishOrderReadyForShipment } from "../services/orderTrackingEventPublisher.js";
+import { createSignedPdfUrl } from "../services/s3StorageService.js";
+import log from "../utils/logger.js";
 const validOrderId = (id) =>
     /^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id);
-
 const parseSellerId = (id) => {
     const sellerId = Number(id);
-
     if (!Number.isSafeInteger(sellerId) || sellerId <= 0) {
         throw new GraphQLError("Invalid seller ID", {
             extensions: { code: "BAD_USER_INPUT" }
         });
     }
-
     return sellerId;
 };
-
 const parseCarrierId = (id) => {
     const carrierId = Number(id);
-
     if (!Number.isSafeInteger(carrierId) || carrierId <= 0) {
         throw new GraphQLError("Invalid carrier ID", {
             extensions: { code: "BAD_USER_INPUT" }
         });
     }
-
     return carrierId;
 };
-
 const validateShipment = (order) => {
     const address = order.shippingAddress;
     const pkg = order.packageDetails;
-
     if (
         !address?.city ||
         !address?.postalCode ||
@@ -89,7 +43,6 @@ const validateShipment = (order) => {
             { extensions: { code: "BAD_USER_INPUT" } }
         );
     }
-
     if (
         !pkg ||
         !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
@@ -102,19 +55,14 @@ const validateShipment = (order) => {
         );
     }
 };
-
-/* -------------------- AUTHORIZATION HELPERS -------------------- */
-
 const requireSeller = (context) => {
     if (!context?.seller) {
         throw new GraphQLError("Please log in to continue", {
             extensions: { code: "UNAUTHENTICATED" }
         });
     }
-
     return context.seller;
 };
-
 const requireAdmin = (context) => {
     if (!context?.admin) {
         throw new GraphQLError(
@@ -122,77 +70,57 @@ const requireAdmin = (context) => {
             { extensions: { code: "FORBIDDEN" } }
         );
     }
-
     return context.admin;
 };
-
 const requireOwnedOrder = async (orderId, sellerId) => {
     const order = await getOrderById(orderId, sellerId);
-
     if (!order) {
         throw new GraphQLError("Order not found", {
             extensions: { code: "NOT_FOUND" }
         });
     }
-
     return order;
 };
-
 const requireOwnedShipment = async (shipmentId, sellerId) => {
     const shipment = await getShipmentById(shipmentId);
-
     if (!shipment) {
         throw new GraphQLError("Shipment not found", {
             extensions: { code: "NOT_FOUND" }
         });
     }
-
     await requireOwnedOrder(shipment.orderId, sellerId);
-
     return shipment;
 };
-
 const requireOwnedManifest = async (manifestId, sellerId) => {
     const manifest = await getManifestById(manifestId);
-
     if (!manifest) {
         throw new GraphQLError("Manifest not found", {
             extensions: { code: "NOT_FOUND" }
         });
     }
-
     for (const shipmentId of manifest.shipmentIds || []) {
         await requireOwnedShipment(String(shipmentId), sellerId);
     }
-
     return manifest;
 };
-
-/* -------------------- SHIPPING RATE HELPERS -------------------- */
-
 const loadRatesForOrder = async (order) => {
     if (!order) {
         throw new GraphQLError("Order not found", {
             extensions: { code: "NOT_FOUND" }
         });
     }
-
     if (!order.sellerId) {
         throw new GraphQLError("Order has no seller assigned", {
             extensions: { code: "BAD_USER_INPUT" }
         });
     }
-
     validateShipment(order);
-
     const seller = await getSellerById(Number(order.sellerId));
-
     if (!seller || !seller.is_active) {
         throw new GraphQLError("Seller not found or inactive", {
             extensions: { code: "BAD_USER_INPUT" }
         });
     }
-
     if (
         !seller.city ||
         !/^\d{6}$/.test(String(seller.pickup_pincode || ""))
@@ -202,7 +130,6 @@ const loadRatesForOrder = async (order) => {
             { extensions: { code: "BAD_USER_INPUT" } }
         );
     }
-
     const allowedCarrierCodes =
         await getAvailableCarrierCodesForSeller(Number(order.sellerId));
         try {
@@ -238,32 +165,25 @@ const loadRatesForOrder = async (order) => {
         });
     }
 };
-
-/* -------------------- SHIPMENT HELPERS -------------------- */
-
 const loadPickupForShipment = async (order) => {
     if (!order.sellerId) {
         throw new GraphQLError("Order has no seller assigned", {
             extensions: { code: "BAD_USER_INPUT" }
         });
     }
-
     const result = await postgresPool.query(
         `SELECT city, pickup_pincode
          FROM sellers
          WHERE id = $1 AND is_active = TRUE`,
         [Number(order.sellerId)]
     );
-
     if (result.rows.length === 0) {
         throw new GraphQLError(
             "Active seller or pickup address not found",
             { extensions: { code: "BAD_USER_INPUT" } }
         );
     }
-
     const seller = result.rows[0];
-
     if (
         !seller.city ||
         !/^\d{6}$/.test(String(seller.pickup_pincode || ""))
@@ -273,18 +193,15 @@ const loadPickupForShipment = async (order) => {
             { extensions: { code: "BAD_USER_INPUT" } }
         );
     }
-
     return {
         city: seller.city,
         pickupPincode: String(seller.pickup_pincode)
     };
 };
-
 const handleShipmentError = (error) => {
     if (error instanceof GraphQLError) {
         throw error;
     }
-
     const code =
         error.code === "CARRIER_UNAVAILABLE" ||
         error.code === "CARRIER_REQUEST_FAILED" ||
@@ -303,9 +220,6 @@ const handleShipmentError = (error) => {
         { extensions: { code } }
     );
 };
-
-/* -------------------- GRAPHQL RESOLVERS -------------------- */
-
 export const resolvers = {
 
     Query: {
@@ -606,10 +520,11 @@ export const resolvers = {
                         correlationId: context.correlationId
                     });
                 } catch (publishError) {
-                    console.error("Failed to publish OrderReadyForShipment event:", {
+                    log("error", "Failed to publish OrderReadyForShipment event", {
                         orderId: order.id,
                         correlationId: context.correlationId,
-                        error: publishError.message
+                        error: publishError.message,
+                        outcome: "FAILED"
                     });
                 }
                 return shipment;

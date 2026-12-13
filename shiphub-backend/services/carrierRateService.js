@@ -1,3 +1,15 @@
+import { trace, SpanStatusCode } from "@opentelemetry/api";
+import {
+    getCachedRates,
+    setCachedRates
+} from "./rateCache.js";
+import {
+    rateCacheHitsTotal,
+    rateCacheMissesTotal
+} from "../utils/metrics.js";
+import writeLog from "../utils/logger.js";
+const tracer = trace.getTracer("shiphub-carrier-rates");
+
 const CARRIER_API_URL =
     process.env.CARRIER_API_URL || "http://localhost:4000";
 
@@ -31,9 +43,10 @@ const openBreaker = (carrierCode, breaker) => {
     breaker.openedAt = Date.now();
     breaker.probeInProgress = false;
 
-    console.warn(
-        `[Carrier Circuit Breaker] ${carrierCode}: CLOSED/HALF_OPEN -> OPEN`
-    );
+    writeLog("warn", "Carrier circuit breaker opened", {
+        carrierCode,
+        state: "OPEN"
+    });
 };
 
 const canRequestCarrier = (carrierCode) => {
@@ -50,9 +63,10 @@ const canRequestCarrier = (carrierCode) => {
         breaker.state = "HALF_OPEN";
         breaker.probeInProgress = false;
 
-        console.info(
-            `[Carrier Circuit Breaker] ${carrierCode}: OPEN -> HALF_OPEN`
-        );
+        writeLog("info", "Carrier circuit breaker half-open", {
+            carrierCode,
+            state: "HALF_OPEN"
+        });
     }
 
     if (breaker.probeInProgress) {
@@ -73,9 +87,11 @@ const recordSuccess = (carrierCode) => {
     breaker.probeInProgress = false;
 
     if (previousState !== "CLOSED") {
-        console.info(
-            `[Carrier Circuit Breaker] ${carrierCode}: ${previousState} -> CLOSED`
-        );
+        writeLog("info", "Carrier circuit breaker closed", {
+            carrierCode,
+            previousState,
+            state: "CLOSED"
+        });
     }
 };
 
@@ -190,77 +206,155 @@ export const getShippingRates = async (shipment) => {
         );
     }
 
-    const results = await Promise.all(
-        carrierCodes.map(async carrierCode => {
-            if (!canRequestCarrier(carrierCode)) {
-                return {
-                    rates: [],
-                    unavailable: {
-                        carrierCode,
-                        message: "Temporarily unavailable. Please try again shortly."
-                    }
-                };
-            }
+    return tracer.startActiveSpan("shiphub.rate_shopping", async span => {
+        try {
+            let cachedResult = null;
 
             try {
-                const rates = await requestCarrierRates(
-                    shipment,
-                    carrierCode
-                );
-
-                recordSuccess(carrierCode);
-
-                return { rates, unavailable: null };
-                        } catch (error) {
-                if (error.code === "CARRIER_REQUEST_FAILED") {
-                    // 4xx means the carrier is reachable.
-                    // Do not count it as a circuit-breaker failure.
-                    recordSuccess(carrierCode);
-                } else {
-                    // Count timeout, 5xx, network and invalid-response errors.
-                    recordFailure(carrierCode);
+                if (
+                    process.env.NODE_ENV !== "test" ||
+                    process.env.RATE_CACHE_TESTS === "true"
+                ) {
+                    cachedResult = await getCachedRates(shipment);
                 }
 
-                console.error(
-                    `[Carrier Rates] ${carrierCode} failed: ${error.message}`
-                );
+                if (cachedResult) {
+                    rateCacheHitsTotal.inc();
+                    span.setAttribute("cache.result", "hit");
+                    span.addEvent("rate_cache_hit");
 
-                return {
-                    rates: [],
-                    unavailable: {
-                        carrierCode,
-                        message: error.message
+                    await tracer.startActiveSpan("shiphub.rate_cache.hit", cacheSpan => {
+                        cacheSpan.setAttribute("cache.result", "hit");
+                        cacheSpan.end();
+                    });
+
+                    return cachedResult;
+                }
+
+                rateCacheMissesTotal.inc();
+                span.setAttribute("cache.result", "miss");
+                span.addEvent("rate_cache_miss");
+
+                await tracer.startActiveSpan("shiphub.rate_cache.miss", cacheSpan => {
+                    cacheSpan.setAttribute("cache.result", "miss");
+                    cacheSpan.end();
+                });
+                } catch (error) {
+                rateCacheMissesTotal.inc();
+                span.setAttribute("cache.result", "unavailable");
+                span.addEvent("rate_cache_unavailable");
+                await tracer.startActiveSpan(
+                    "shiphub.rate_cache.unavailable",
+                    cacheSpan => {
+                        cacheSpan.setAttribute("cache.result", "unavailable");
+                        cacheSpan.recordException(error);
+                        cacheSpan.end();
                     }
-                };
+                );
+                writeLog("warn", "Rate cache read failed; calling carriers", {
+                    error: error.message
+                });
             }
-        })
-    );
 
-    const rates = results.flatMap(result => result.rates);
-    const unavailableCarriers = results
-        .map(result => result.unavailable)
-        .filter(Boolean);
+            const results = await Promise.all(
+                carrierCodes.map(async carrierCode => {
+                    if (!canRequestCarrier(carrierCode)) {
+                        return {
+                            rates: [],
+                            unavailable: {
+                                carrierCode,
+                                message: "Temporarily unavailable. Please try again shortly."
+                            }
+                        };
+                    }
 
-    console.info(
-        `[Carrier Rates] returned ${rates.length} rates; ${unavailableCarriers.length} carriers unavailable`
-    );
+                    try {
+                        const rates = await requestCarrierRates(
+                            shipment,
+                            carrierCode
+                        );
 
-    if (rates.length === 0 && unavailableCarriers.length > 0) {
-        throw Object.assign(
-            new Error(
-                "All shipping carriers are currently unavailable. Please try again later."
-            ),
-            {
-                code: "CARRIER_ALL_UNAVAILABLE",
-                unavailableCarriers
+                        recordSuccess(carrierCode);
+                        return { rates, unavailable: null };
+                    } catch (error) {
+                        if (error.code === "CARRIER_REQUEST_FAILED") {
+                            recordSuccess(carrierCode);
+                        } else {
+                            recordFailure(carrierCode);
+                        }
+
+                        writeLog("error", "Carrier rate request failed", {
+                            carrierCode,
+                            error: error.message
+                        });
+
+                        return {
+                            rates: [],
+                            unavailable: {
+                                carrierCode,
+                                message: error.message
+                            }
+                        };
+                    }
+                })
+            );
+
+            const rates = results.flatMap(result => result.rates);
+            const unavailableCarriers = results
+                .map(result => result.unavailable)
+                .filter(Boolean);
+
+            writeLog("info", "Carrier rates returned", {
+                rateCount: rates.length,
+                unavailableCarrierCount: unavailableCarriers.length
+            });
+
+            if (rates.length === 0 && unavailableCarriers.length > 0) {
+                throw Object.assign(
+                    new Error(
+                        "All shipping carriers are currently unavailable. Please try again later."
+                    ),
+                    {
+                        code: "CARRIER_ALL_UNAVAILABLE",
+                        unavailableCarriers
+                    }
+                );
             }
-        );
-    }
 
-    return {
-        rates,
-        unavailableCarriers
-    };
+            const result = { rates, unavailableCarriers };
+
+            // Never cache partial results.
+            if (
+                unavailableCarriers.length === 0 &&
+                (
+                    process.env.NODE_ENV !== "test" ||
+                    process.env.RATE_CACHE_TESTS === "true"
+                )
+            ) {
+                try {
+                    await setCachedRates(shipment, result);
+                    span.addEvent("rate_cache_write");
+                } catch (error) {
+                    writeLog("warn", "Rate cache write failed", {
+                        error: error.message
+                    });
+                }
+            } else {
+                span.addEvent("rate_cache_partial_result_not_stored");
+            }
+
+            return result;
+        } catch (error) {
+            span.recordException(error);
+            span.setStatus({
+                code: SpanStatusCode.ERROR,
+                message: error.message
+            });
+            throw error;
+        } finally {
+            span.end();
+        }
+    });
 };
 
 // Exported only to support isolated automated tests.
