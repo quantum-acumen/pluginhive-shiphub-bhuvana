@@ -1,5 +1,6 @@
 
 import { NodeSDK } from "@opentelemetry/sdk-node";
+import writeLog from "./utils/logger.js";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -21,6 +22,8 @@ sdk.start();
 
 process.on("SIGTERM", () => {
     sdk.shutdown().catch(error => {
-        console.error("OpenTelemetry shutdown failed:", error);
+        writeLog("error", "OpenTelemetry shutdown failed", {
+            error: error.message
+        });
     });
 });

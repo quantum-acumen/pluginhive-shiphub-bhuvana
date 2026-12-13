@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import writeLog from "../utils/logger.js";
 
 const MONGO_URI =
     process.env.MONGO_URI ||
@@ -13,16 +14,14 @@ const connectDB = async () => {
                 serverSelectionTimeoutMS: 5000
             });
 
-            console.log(
-                "Tracking Service connected to MongoDB"
-            );
+            writeLog("info", "Tracking Service connected to MongoDB");
 
             return;
         } catch (error) {
-            console.error(
-                `MongoDB connection attempt ${attempt} failed:`,
-                error.message
-            );
+            writeLog("error", "MongoDB connection attempt failed", {
+                attempt,
+                error: error.message
+            });
 
             if (attempt === maxAttempts) {
                 throw error;

@@ -1,7 +1,7 @@
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
-
+import writeLog from "./utils/logger.js";
 const sdk = new NodeSDK({
     serviceName: "shiphub-order-service",
     traceExporter: new OTLPTraceExporter({
@@ -17,6 +17,8 @@ sdk.start();
 
 process.on("SIGTERM", () => {
     sdk.shutdown().catch(error => {
-        console.error("OpenTelemetry shutdown failed:", error);
+        writeLog("error", "OpenTelemetry shutdown failed", {
+            error: error.message
+        });
     });
 });

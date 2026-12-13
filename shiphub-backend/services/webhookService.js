@@ -7,7 +7,7 @@ import TrackingEvent from "../models/trackingEvent.js";
 import {
     applyCarrierTrackingEvent
 } from "./shipmentService.js";
-
+import writeLog from "../utils/logger.js";
 const allowedEventTypes = [
     "PICKED_UP",
     "IN_TRANSIT",
@@ -305,10 +305,9 @@ export const processCarrierTrackingEvent = async (payload) => {
                 lastError: error.message
             });
         } catch (saveError) {
-            console.error(
-                "Unable to record temporary tracking failure:",
-                saveError.message
-            );
+            writeLog("error", "Unable to record temporary tracking failure", {
+                error: saveError.message
+            });
         }
 
         throw error;

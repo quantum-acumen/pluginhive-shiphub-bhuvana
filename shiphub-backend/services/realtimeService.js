@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
-
+import writeLog from "../utils/logger.js";
 let io;
 
 export const initializeRealtime = (httpServer) => {
@@ -43,10 +43,14 @@ export const initializeRealtime = (httpServer) => {
 
         socket.join(`seller:${sellerId}`);
 
-        console.log(`Seller ${sellerId} connected to live updates`);
+        writeLog("info", "Seller connected to live updates", {
+            sellerId
+        });
 
         socket.on("disconnect", () => {
-            console.log(`Seller ${sellerId} disconnected from live updates`);
+            writeLog("info", "Seller disconnected from live updates", {
+                sellerId
+            });
         });
     });
 

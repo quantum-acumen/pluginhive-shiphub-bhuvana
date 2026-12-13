@@ -7,7 +7,7 @@ import {
     rateCacheHitsTotal,
     rateCacheMissesTotal
 } from "../utils/metrics.js";
-
+import writeLog from "../utils/logger.js";
 const tracer = trace.getTracer("shiphub-carrier-rates");
 
 const CARRIER_API_URL =
@@ -43,9 +43,10 @@ const openBreaker = (carrierCode, breaker) => {
     breaker.openedAt = Date.now();
     breaker.probeInProgress = false;
 
-    console.warn(
-        `[Carrier Circuit Breaker] ${carrierCode}: CLOSED/HALF_OPEN -> OPEN`
-    );
+    writeLog("warn", "Carrier circuit breaker opened", {
+        carrierCode,
+        state: "OPEN"
+    });
 };
 
 const canRequestCarrier = (carrierCode) => {
@@ -62,9 +63,10 @@ const canRequestCarrier = (carrierCode) => {
         breaker.state = "HALF_OPEN";
         breaker.probeInProgress = false;
 
-        console.info(
-            `[Carrier Circuit Breaker] ${carrierCode}: OPEN -> HALF_OPEN`
-        );
+        writeLog("info", "Carrier circuit breaker half-open", {
+            carrierCode,
+            state: "HALF_OPEN"
+        });
     }
 
     if (breaker.probeInProgress) {
@@ -85,9 +87,11 @@ const recordSuccess = (carrierCode) => {
     breaker.probeInProgress = false;
 
     if (previousState !== "CLOSED") {
-        console.info(
-            `[Carrier Circuit Breaker] ${carrierCode}: ${previousState} -> CLOSED`
-        );
+        writeLog("info", "Carrier circuit breaker closed", {
+            carrierCode,
+            previousState,
+            state: "CLOSED"
+        });
     }
 };
 
@@ -247,9 +251,9 @@ export const getShippingRates = async (shipment) => {
                         cacheSpan.end();
                     }
                 );
-                console.warn(
-                    `[Rate Cache] Read failed; calling carriers: ${error.message}`
-                );
+                writeLog("warn", "Rate cache read failed; calling carriers", {
+                    error: error.message
+                });
             }
 
             const results = await Promise.all(
@@ -279,9 +283,10 @@ export const getShippingRates = async (shipment) => {
                             recordFailure(carrierCode);
                         }
 
-                        console.error(
-                            `[Carrier Rates] ${carrierCode} failed: ${error.message}`
-                        );
+                        writeLog("error", "Carrier rate request failed", {
+                            carrierCode,
+                            error: error.message
+                        });
 
                         return {
                             rates: [],
@@ -299,9 +304,10 @@ export const getShippingRates = async (shipment) => {
                 .map(result => result.unavailable)
                 .filter(Boolean);
 
-            console.info(
-                `[Carrier Rates] returned ${rates.length} rates; ${unavailableCarriers.length} carriers unavailable`
-            );
+            writeLog("info", "Carrier rates returned", {
+                rateCount: rates.length,
+                unavailableCarrierCount: unavailableCarriers.length
+            });
 
             if (rates.length === 0 && unavailableCarriers.length > 0) {
                 throw Object.assign(
@@ -329,9 +335,9 @@ export const getShippingRates = async (shipment) => {
                     await setCachedRates(shipment, result);
                     span.addEvent("rate_cache_write");
                 } catch (error) {
-                    console.warn(
-                        `[Rate Cache] Write failed: ${error.message}`
-                    );
+                    writeLog("warn", "Rate cache write failed", {
+                        error: error.message
+                    });
                 }
             } else {
                 span.addEvent("rate_cache_partial_result_not_stored");

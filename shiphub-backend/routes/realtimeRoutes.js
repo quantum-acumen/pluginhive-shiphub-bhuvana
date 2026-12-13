@@ -5,7 +5,7 @@ import Order from "../models/order.js";
 import Shipment from "../models/shipment.js";
 import TrackingEvent from "../models/trackingEvent.js";
 import { emitSellerStatusUpdate } from "../services/realtimeService.js";
-
+import writeLog from "../utils/logger.js";
 const router = express.Router();
 
 const isValidSecret = (provided, expected) => {
@@ -90,7 +90,9 @@ router.post("/shipment-status", async (req, res) => {
 
         return res.json({ success: true });
     } catch (error) {
-        console.error("Realtime notification failed:", error.message);
+        writeLog("error", "Realtime notification failed", {
+            error: error.message
+        });
 
         return res.status(500).json({
             success: false,

@@ -1,7 +1,7 @@
 
 import { createClient } from "redis";
 import { createHash } from "node:crypto";
-
+import writeLog from "../utils/logger.js";
 const PREFIX = "shiphub:rates:v1:";
 const TTL_SECONDS = 300;
 
@@ -19,7 +19,9 @@ const createRedisClient = () => {
     });
 
     client.on("error", error => {
-        console.warn("[Rate Cache] Redis unavailable:", error.message);
+        writeLog("warn", "Redis unavailable", {
+            error: error.message
+        });
     });
 
     client.on("end", () => {
@@ -122,12 +124,11 @@ export const invalidateRateCache = async () => {
             }
         }
 
-        console.info("[Rate Cache] Invalidated");
+        writeLog("info", "Rate cache invalidated");
     } catch (error) {
-        console.warn(
-            "[Rate Cache] Invalidation unavailable:",
-            error.message
-        );
+        writeLog("warn", "Rate cache invalidation unavailable", {
+            error: error.message
+        });
     }
 };
 
@@ -146,10 +147,9 @@ export const closeRateCacheConnection = async () => {
             client.destroy();
         }
     } catch (error) {
-        console.warn(
-            "[Rate Cache] Connection cleanup failed:",
-            error.message
-        );
+        writeLog("warn", "Rate cache connection cleanup failed", {
+            error: error.message
+        });
 
         if (client.isOpen) {
             client.destroy();

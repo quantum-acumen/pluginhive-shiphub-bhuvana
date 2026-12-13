@@ -1,6 +1,7 @@
 import pg from "pg";
 import dotenv from "dotenv";
 import { readFileSync } from "node:fs";
+import writeLog from "../utils/logger.js";
 dotenv.config();
 const { Pool } = pg;
 const password = process.env.PG_PASSWORD ||
@@ -17,10 +18,12 @@ const postgresPool = new Pool({
 export const connectPostgres = async () => {
     try {
         const client = await postgresPool.connect();
-        console.log("PostgreSQL connected successfully");
+        writeLog("info", "PostgreSQL connected successfully");
         client.release();
     } catch (error) {
-        console.error("PostgreSQL connection failed:", error.message);
+        writeLog("error", "PostgreSQL connection failed", {
+            error: error.message
+        });
         throw error;
     }
 };
