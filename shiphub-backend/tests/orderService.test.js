@@ -21,7 +21,12 @@ OrderMock.countDocuments = jest.fn();
 jest.unstable_mockModule("../models/order.js", () => ({
     default: OrderMock
 }));
-
+jest.unstable_mockModule(
+    "../services/orderTrackingEventPublisher.js",
+    () => ({
+        publishOrderCreated: jest.fn().mockResolvedValue(undefined)
+    })
+);
 const {
     createOrder,
     getAllOrders,

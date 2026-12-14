@@ -1,55 +1,47 @@
-import "dotenv/config";
-import express from "express";
-import cors from "cors";
-import helmet from "helmet";
-import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
+//import dependencies and modules
+import "dotenv/config";   // .env to process.env
+import express from "express"; //creates be http app
+import cors from "cors";  //controls which browser origin can access be
+import jwt from "jsonwebtoken"; // verifies token
+import mongoose from "mongoose"; // connect to db
+import connectDB from "./config/db.js"; // connect to db
+import { connectPostgres } from "./config/postgres.js"; //checks the connection
+import postgresPool from "./config/postgres.js"; //provides pool for queries
+import { ApolloServer } from "@apollo/server"; // creates graphql server
+import { expressMiddleware } from "@as-integrations/express5";//connect graphql to express
+import { GraphQLError } from "graphql";
+//routes
 import orderRoutes from "./routes/orderRoutes.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
-import connectDB from "./config/db.js";
-import { connectPostgres } from "./config/postgres.js";
-import postgresPool from "./config/postgres.js";
-import { ApolloServer } from "@apollo/server";
-import { expressMiddleware } from "@as-integrations/express5";
-import { GraphQLError } from "graphql";
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
 import { createServer } from "node:http";
 import { initializeRealtime } from "./services/realtimeService.js";
 import realtimeRoutes from "./routes/realtimeRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 import correlationIdMiddleware from "./middleware/correlationId.js";
 import log from "./utils/logger.js";
-import {
-    metricsHandler,
-    errorsTotal
-} from "./utils/metrics.js";
-import {
-    GetQueueAttributesCommand
-} from "@aws-sdk/client-sqs";
+import {metricsHandler, errorsTotal} from "./utils/metrics.js";
+import {GetQueueAttributesCommand } from "@aws-sdk/client-sqs";    // checks queue avaliability
 import sqsClient from "./config/sqs.js";
-const app = express();
 
-app.disable("x-powered-by");
-app.use(helmet({
-    contentSecurityPolicy: false
-}));
-
-app.use(cors({
+const app = express(); // create express application
+app.use(cors({     // this allows the be to tell the browser which origins are permitted to
     origin: process.env.FRONTEND_URL || "http://localhost:5173",
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: [
         "Content-Type",
-        "Authorization",
-        "x-webhook-secret",
-        "x-correlation-id"
+        "Authorization", //token
+        "x-webhook-secret", //authenticate incoming req
+        "x-correlation-id" //allows a req id to be passed through system
     ]
 }));
-
-app.use(express.json({ limit: "1mb" }));
-app.use(correlationIdMiddleware);
+app.use(express.json({ limit: "1mb" })); //  reads the body and makes the resulting available to  req.body
+app.use(correlationIdMiddleware);  //this id is same throughout the req
+app.use("/dashboard", dashboardRoutes);
 app.get("/metrics", metricsHandler);
 // Liveness: confirms the Order Service process is running.
 app.get("/health/live", (req, res) => {
@@ -59,7 +51,6 @@ app.get("/health/live", (req, res) => {
         status: "alive"
     });
 });
-
 // Readiness: checks all required dependencies.
 const checkQueue = async (queueUrl) => {
     if (!queueUrl) {

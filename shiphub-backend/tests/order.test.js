@@ -15,13 +15,6 @@ import { randomUUID } from "node:crypto";
 import Order from "../models/order.js";
 
 
-import {
-    createOrderController,
-    getAllOrdersController,
-    getOrderByIdController,
-    updateOrderController
-} from "../controllers/orderController.js";
-
 const mockResponse = () => {
     const res = {};
     res.status = jest.fn().mockReturnValue(res);
@@ -47,7 +40,19 @@ const seedOrders = async () => {
 
     await Order.create(orders);
 };
+jest.unstable_mockModule(
+    "../services/orderTrackingEventPublisher.js",
+    () => ({
+        publishOrderCreated: jest.fn().mockResolvedValue(undefined)
+    })
+);
 
+const {
+    createOrderController,
+    getAllOrdersController,
+    getOrderByIdController,
+    updateOrderController
+} = await import("../controllers/orderController.js");
 describe("ShipHub Order API Tests", () => {
 
     beforeAll(async () => {

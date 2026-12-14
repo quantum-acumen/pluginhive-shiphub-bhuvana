@@ -492,7 +492,8 @@ export const resolvers = {
                 product,
                 idempotencyKey,
                 Number(seller.id),
-                { shippingAddress, packageDetails }
+                { shippingAddress, packageDetails },
+                context.correlationId
             );
 
             if (result.conflict) {

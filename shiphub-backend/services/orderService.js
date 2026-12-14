@@ -1,12 +1,31 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
 import { ordersCreatedTotal } from "../utils/metrics.js";
+import { publishOrderCreated } from "./orderTrackingEventPublisher.js";
+import log from "../utils/logger.js";
+const publishCreatedEvent = async (order, correlationId) => {
+    try {
+        await publishOrderCreated({
+            order,
+            correlationId
+        });
+    } catch (error) {
+        log("error", "Failed to publish OrderCreated event", {
+            orderId: order.id,
+            correlationId,
+            error: error.message,
+            outcome: "FAILED"
+        });
+        throw error;
+    }
+};
 export const createOrder = async (
     customer,
     product,
     idempotencyKey,
     sellerId = null,
-    shipmentDetails = {}
+    shipmentDetails = {},
+    correlationId = undefined
 ) => {
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
@@ -20,6 +39,7 @@ export const createOrder = async (
         ) {
             return { conflict: true };
         }
+        await publishCreatedEvent(existingOrder, correlationId);
         return { order: existingOrder, duplicate: true };
     }
     const newOrder = new Order({
@@ -36,6 +56,7 @@ export const createOrder = async (
     try {
         const savedOrder = await newOrder.save();
         ordersCreatedTotal.inc();
+        await publishCreatedEvent(savedOrder, correlationId);   
         return { order: savedOrder, duplicate: false };
     } catch (error) {
         if (error.code !== 11000) {
@@ -54,6 +75,7 @@ export const createOrder = async (
             return { conflict: true };
         }
 
+        await publishCreatedEvent(duplicateOrder, correlationId);
         return { order: duplicateOrder, duplicate: true };
     }
 };

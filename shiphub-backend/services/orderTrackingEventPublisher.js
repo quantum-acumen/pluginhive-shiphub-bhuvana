@@ -1,21 +1,27 @@
 
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { performance } from "node:perf_hooks";
-import { context, propagation, trace } from "@opentelemetry/api";
+import { randomUUID } from "node:crypto";
+import {
+    context,
+    propagation,
+    trace,
+    SpanStatusCode
+} from "@opentelemetry/api";
 
 import sqsClient from "../config/sqs.js";
-import { createOrderReadyForShipmentEvent } from "../events/orderEvents.js";
+import {
+    createOrderCreatedEvent,
+    createOrderReadyForShipmentEvent,
+    createShipmentStatusChangedEvent
+} from "../events/orderEvents.js";
 import log from "../utils/logger.js";
 
 const tracer = trace.getTracer("shiphub-order-service");
 
-export const publishOrderReadyForShipment = async ({
-    order,
-    pickup,
-    correlationId
-}) => {
+const publishEvent = async (event) => {
     return tracer.startActiveSpan(
-        "publish-order-tracking-event",
+        `publish-${event.eventName}`,
         async (span) => {
             const startedAt = performance.now();
 
@@ -28,17 +34,6 @@ export const publishOrderReadyForShipment = async ({
                     );
                 }
 
-                const event = createOrderReadyForShipmentEvent({
-                    orderId: order.id,
-                    sellerId: order.sellerId,
-                    correlationId,
-                    shippingAddress: order.shippingAddress,
-                    packageDetails: order.packageDetails,
-                    selectedShippingRate: order.selectedShippingRate,
-                    pickupAddress: pickup
-                });
-
-                // Inject the active trace context into a carrier.
                 const traceContext = {};
                 propagation.inject(context.active(), traceContext);
 
@@ -59,12 +54,12 @@ export const publishOrderReadyForShipment = async ({
                     })
                 );
 
-                log("info", "Order fulfilment event published", {
-                    correlationId,
+                log("info", "Order event published", {
+                    correlationId: event.correlationId,
                     traceId: span.spanContext().traceId,
                     eventId: event.eventId,
                     eventName: event.eventName,
-                    orderId: order.id,
+                    orderId: event.data.orderId,
                     messageId: response.MessageId,
                     durationMs: Number(
                         (performance.now() - startedAt).toFixed(2)
@@ -75,11 +70,80 @@ export const publishOrderReadyForShipment = async ({
                 return event;
             } catch (error) {
                 span.recordException(error);
-                span.setStatus({ code: 2, message: error.message });
+                span.setStatus({
+                    code: SpanStatusCode.ERROR,
+                    message: error.message
+                });
+
+                log("error", "Order event publishing failed", {
+                    correlationId: event.correlationId,
+                    eventId: event.eventId,
+                    eventName: event.eventName,
+                    orderId: event.data.orderId,
+                    error: error.message,
+                    outcome: "FAILED"
+                });
+
                 throw error;
             } finally {
                 span.end();
             }
         }
     );
+};
+
+export const publishOrderCreated = async ({
+    order,
+    correlationId = randomUUID()
+}) => {
+    const event = createOrderCreatedEvent({
+        order,
+        correlationId
+    });
+
+    return publishEvent(event);
+};
+
+export const publishOrderReadyForShipment = async ({
+    order,
+    pickup,
+    correlationId
+}) => {
+    const event = createOrderReadyForShipmentEvent({
+        orderId: order.id,
+        sellerId: order.sellerId,
+        correlationId,
+        shippingAddress: order.shippingAddress,
+        packageDetails: order.packageDetails,
+        selectedShippingRate: order.selectedShippingRate,
+        pickupAddress: pickup
+    });
+
+    return publishEvent(event);
+};
+
+export const publishShipmentStatusChanged = async ({
+    orderId,
+    sellerId,
+    shipmentId,
+    shipmentStatus,
+    orderStatus,
+    carrier,
+    trackingNumber,
+    statusVersion,
+    correlationId = randomUUID()
+}) => {
+    const event = createShipmentStatusChangedEvent({
+        orderId,
+        sellerId,
+        shipmentId,
+        shipmentStatus,
+        orderStatus,
+        carrier,
+        trackingNumber,
+        statusVersion,
+        correlationId
+    });
+
+    return publishEvent(event);
 };

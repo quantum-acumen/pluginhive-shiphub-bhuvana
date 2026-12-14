@@ -1,16 +1,13 @@
-services:
+services:  
   redis:
     image: redis:7-alpine
     container_name: shiphub-redis
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
     restart: unless-stopped
-
   mongodb:
     image: mongo:7.0
     volumes:
@@ -21,7 +18,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
   postgres:
     image: postgres:16-alpine
     environment:
@@ -37,7 +33,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
   carrier-api:
     build:
       context: ../shiphub-carrier-mock
@@ -50,8 +45,6 @@ services:
       SWIFT_POST_FAILURE_MODE: ${SWIFT_POST_FAILURE_MODE:-off}
       SHIPHUB_WEBHOOK_URL: http://backend:3000/webhooks/carrier
       CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
-    ports:
-      - "4000:4000"
     expose:
       - "4000"
     healthcheck:
@@ -66,11 +59,8 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
   backend:
     build: .
-    ports:
-      - "${PORT:-3000}:${PORT:-3000}"
     env_file:
       - .env
     environment:
@@ -90,6 +80,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+      ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -133,8 +124,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
-    ports:
-      - "${TRACKING_PORT:-3001}:3001"
+      ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub
+      PROJECTION_DELAY_MS: ${PROJECTION_DELAY_MS:-0}
     depends_on:
       - mongodb
   jaeger:
@@ -142,14 +133,9 @@ services:
     container_name: shiphub-jaeger
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
-    ports:
-      - "16686:16686"
-      - "4318:4318"
     restart: unless-stopped
   prometheus:
     image: prom/prometheus:latest
-    ports:
-      - "9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -163,8 +149,6 @@ services:
 
   grafana:
     image: grafana/grafana:latest
-    ports:
-      - "3002:3000"
     volumes:
       - grafana_data:/var/lib/grafana
     depends_on:

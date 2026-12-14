@@ -1,4 +1,7 @@
 services:
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
   mongodb:
     ports:
       - "127.0.0.1:27017:27017"
@@ -6,7 +9,30 @@ services:
   postgres:
     ports:
       - "127.0.0.1:5433:5432"
-
+  carrier-api:
+    ports:
+      - "4000:4000"
+  backend:
+    ports:
+      - "127.0.0.1:3000:3000"
+  carrier-tracking-worker:
+    ports:
+      - "9101:9101"
+    environment:
+      WORKER_METRICS_PORT: 9101
+  jaeger:
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+  prometheus:
+    ports:
+        - "9090:9090"
+  grafana:
+      ports:
+      - "3002:3000"
+  tracking-service:
+    ports:
+      - "3001:3001"
   localstack:
     image: localstack/localstack:3
     environment:
@@ -23,9 +49,3 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  carrier-tracking-worker:
-    ports:
-      - "9101:9101"
-    environment:
-      WORKER_METRICS_PORT: 9101
