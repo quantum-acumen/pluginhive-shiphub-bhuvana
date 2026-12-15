@@ -5,7 +5,9 @@ services:
   mongodb:
     ports:
       - "127.0.0.1:27017:27017"
-
+  backend:
+    ports:
+      - "127.0.0.1:3000:3000"
   postgres:
     ports:
       - "127.0.0.1:5433:5432"

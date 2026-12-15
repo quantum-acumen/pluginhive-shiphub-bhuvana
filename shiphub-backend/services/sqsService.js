@@ -13,12 +13,10 @@ export const sendCarrierTrackingEvent = async (
     if (!process.env.SQS_QUEUE_URL) {
         throw new Error("SQS_QUEUE_URL is not configured");
     }
-
     const eventWithCorrelationId = {
         ...event,
         correlationId
     };
-
     const command = new SendMessageCommand({
         QueueUrl: process.env.SQS_QUEUE_URL,
         MessageBody: JSON.stringify(eventWithCorrelationId)

@@ -60,6 +60,8 @@ services:
       retries: 5
     restart: unless-stopped
   backend:
+    ports:
+      - "127.0.0.1:3000:3000"
     build: .
     env_file:
       - .env
@@ -129,6 +131,9 @@ services:
     depends_on:
       - mongodb
   jaeger:
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
     image: jaegertracing/all-in-one:1.76.0
     container_name: shiphub-jaeger
     environment:

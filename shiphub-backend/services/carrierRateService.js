@@ -1,65 +1,49 @@
 import { trace, SpanStatusCode } from "@opentelemetry/api";
-import {
-    getCachedRates,
-    setCachedRates
-} from "./rateCache.js";
-import {
-    rateCacheHitsTotal,
-    rateCacheMissesTotal
-} from "../utils/metrics.js";
+import {getCachedRates,setCachedRates} from "./rateCache.js";
+import { rateCacheHitsTotal,rateCacheMissesTotal} from "../utils/metrics.js";
 import writeLog from "../utils/logger.js";
 const tracer = trace.getTracer("shiphub-carrier-rates");
 
 const CARRIER_API_URL =
     process.env.CARRIER_API_URL || "http://localhost:4000";
-
 const configuredTimeout = Number(process.env.CARRIER_API_TIMEOUT_MS);
-const TIMEOUT_MS =
+const TIMEOUT_MS =  
     Number.isInteger(configuredTimeout) && configuredTimeout > 0
         ? configuredTimeout
         : 2500;
-
-const FAILURE_THRESHOLD = 3;
+const FAILURE_THRESHOLD = 3;   
 const OPEN_DURATION_MS = 15000;
 const MAX_RATE_ATTEMPTS = 2;
-
-const circuitBreakers = new Map();
-
+const circuitBreakers = new Map(); // each carrier we are giving breaeker seperately
 const getBreaker = (carrierCode) => {
-    if (!circuitBreakers.has(carrierCode)) {
-        circuitBreakers.set(carrierCode, {
+    if (!circuitBreakers.has(carrierCode)) { 
+        circuitBreakers.set(carrierCode, { //if not create new breaker
             state: "CLOSED",
             failureCount: 0,
             openedAt: null,
             probeInProgress: false
         });
     }
-
     return circuitBreakers.get(carrierCode);
 };
-
 const openBreaker = (carrierCode, breaker) => {
-    breaker.state = "OPEN";
+    breaker.state = "OPEN"; //stop sending req
     breaker.openedAt = Date.now();
-    breaker.probeInProgress = false;
-
+    breaker.probeInProgress = false; 
     writeLog("warn", "Carrier circuit breaker opened", {
         carrierCode,
         state: "OPEN"
     });
 };
-
 const canRequestCarrier = (carrierCode) => {
     const breaker = getBreaker(carrierCode);
     if (breaker.state === "CLOSED") {
         return true;
     }
-
     if (breaker.state === "OPEN") {
-        if (Date.now() - breaker.openedAt < OPEN_DURATION_MS) {
+        if (Date.now() - breaker.openedAt < OPEN_DURATION_MS) { //< 15sec 
             return false;
         }
-
         breaker.state = "HALF_OPEN";
         breaker.probeInProgress = false;
 
@@ -68,15 +52,12 @@ const canRequestCarrier = (carrierCode) => {
             state: "HALF_OPEN"
         });
     }
-
-    if (breaker.probeInProgress) {
+    if (breaker.probeInProgress) {   
         return false;
     }
-
-    breaker.probeInProgress = true;
+    breaker.probeInProgress = true; // it allows one req
     return true;
 };
-
 const recordSuccess = (carrierCode) => {
     const breaker = getBreaker(carrierCode);
     const previousState = breaker.state;

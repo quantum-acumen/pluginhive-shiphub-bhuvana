@@ -30,7 +30,7 @@ const publishCreatedEvent = async (order, correlationId) => {
 const publishUpdatedEvent = async (order) => {
     const correlationId = randomUUID();
 
-    try {
+    try { 
         await publishOrderUpdated({
             order,
             orderStatusVersion: order.orderStatusVersion,

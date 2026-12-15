@@ -151,23 +151,17 @@ const projectOrderCreated = async (event) => {
             orderId: data.orderId
         },
         {
-            // Fill order information even if a shipment event
-            // created the projection document first.
-            $set: {
+            $setOnInsert: {
+                orderId: data.orderId,
                 sellerId: data.sellerId,
                 customer: data.customer,
                 product: data.product,
                 orderCreatedAt: createdAt,
-                projectedAt: new Date()
-            },
-
-            // Never overwrite a newer shipment projection.
-            $setOnInsert: {
-                orderId: data.orderId,
                 orderStatus: data.orderStatus || "PENDING",
                 shipmentStatus: "PENDING",
                 shipmentStatusVersion: 0,
-                lastEventAt: new Date(event.occurredAt)
+                lastEventAt: new Date(event.occurredAt),
+                projectedAt: new Date()
             }
         },
         {
@@ -348,6 +342,7 @@ const processEvent = async (event) => {
                 }
             }
         );
+        projectionLagSeconds.set(0);
     }
 
     const eventAgeSeconds =

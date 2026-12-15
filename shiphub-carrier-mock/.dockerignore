@@ -2,7 +2,5 @@ node_modules
 .git
 coverage
 npm-debug.log
-
-.env
-.env.
-env.example
+.env.*
+!.env.example

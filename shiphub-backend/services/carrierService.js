@@ -1,6 +1,5 @@
 import { invalidateRateCache } from "./rateCache.js";
 import postgresPool from "../config/postgres.js";
-
 export const createCarrier = async (carrier) => {
     const {
         carrier_code,
@@ -22,7 +21,6 @@ export const getAllCarriers = async () => {
     const result = await postgresPool.query(
         "SELECT * FROM carriers ORDER BY id"
     );
-
     return result.rows;
 };
 export const getCarrierById = async (id) => {
@@ -64,6 +62,7 @@ export const deleteCarrier = async (id) => {
     return result.rows[0];
 };
 
+// returning code for seller
 export const getAvailableCarrierCodesForSeller = async (sellerId) => {
     const result = await postgresPool.query(
         `SELECT c.carrier_code

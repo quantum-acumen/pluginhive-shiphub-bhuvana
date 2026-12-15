@@ -1,4 +1,3 @@
-
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";

@@ -20,7 +20,7 @@ export const createSeller = async (seller) => {
         [seller_code, name, contact_email, city, pickup_pincode, is_active]
     );
     return result.rows[0];
-};
+};  
 export const getAllSellers = async () => {
     const result = await postgresPool.query(
         `SELECT ${PUBLIC_SELLER_FIELDS}

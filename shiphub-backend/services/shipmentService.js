@@ -1,6 +1,5 @@
 
 import mongoose from "mongoose";
-
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
 import Order from "../models/order.js";
@@ -171,7 +170,6 @@ export const generateShippingLabel = async (order, pickup) => {
 
             packageDetails: order.packageDetails,
             status: "PENDING",
-
             statusHistory: [
                 {
                     status: "PENDING",
@@ -208,14 +206,13 @@ export const generateShippingLabel = async (order, pickup) => {
 
         // Upload the actual PDF to the private S3 bucket.
         const labelS3Key = `labels/${shipment._id}.pdf`;
-
         await uploadPdf({
             key: labelS3Key,
             base64Data: label.labelPdfBase64
         });
 
         // Store the S3 key, not a permanent signed URL.
-        shipment.labelS3Key = labelS3Key;
+        shipment.labelS3Key = labelS3Key; //where stord
         shipment.trackingNumber = label.trackingNumber;
         shipment.labelReference = label.labelReference;
         shipment.labelUrl = label.labelUrl;

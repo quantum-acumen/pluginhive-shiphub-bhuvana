@@ -66,7 +66,7 @@ const callCarrierAPI = async (endpoint, payload) => {
     return result;
 };
 
-export const generateCarrierLabel = async (shipment) => {
+export const generateCarrierLabel = async (shipment) => { //comm
     const result = await callCarrierAPI(
         "/api/labels",
         {
