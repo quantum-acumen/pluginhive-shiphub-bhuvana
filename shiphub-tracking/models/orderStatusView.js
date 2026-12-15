@@ -32,6 +32,10 @@ const orderStatusViewSchema = new mongoose.Schema(
             type: Number,
             default: 0
         },
+        orderStatusVersion: {
+            type: Number,
+            default: 0
+        },
         orderCreatedAt: Date,
         lastEventAt: Date,
         projectedAt: Date

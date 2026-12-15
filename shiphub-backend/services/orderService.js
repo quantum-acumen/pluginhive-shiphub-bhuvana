@@ -1,8 +1,15 @@
 import Order from "../models/order.js";
 import { randomUUID } from "node:crypto";
-import { ordersCreatedTotal } from "../utils/metrics.js";
-import { publishOrderCreated } from "./orderTrackingEventPublisher.js";
 import log from "../utils/logger.js";
+import {
+    ordersCreatedTotal,
+    orderCreatedPublishFailuresTotal,
+    orderUpdatedPublishFailuresTotal
+} from "../utils/metrics.js";
+import {
+    publishOrderCreated,
+    publishOrderUpdated
+} from "./orderTrackingEventPublisher.js";
 const publishCreatedEvent = async (order, correlationId) => {
     try {
         await publishOrderCreated({
@@ -10,13 +17,35 @@ const publishCreatedEvent = async (order, correlationId) => {
             correlationId
         });
     } catch (error) {
+        orderCreatedPublishFailuresTotal.inc();
+
         log("error", "Failed to publish OrderCreated event", {
             orderId: order.id,
             correlationId,
             error: error.message,
             outcome: "FAILED"
         });
-        throw error;
+    }
+};
+const publishUpdatedEvent = async (order) => {
+    const correlationId = randomUUID();
+
+    try {
+        await publishOrderUpdated({
+            order,
+            orderStatusVersion: order.orderStatusVersion,
+            correlationId
+        });
+    } catch (error) {
+        orderUpdatedPublishFailuresTotal.inc();
+
+        log("error", "Failed to publish OrderUpdated event", {
+            orderId: order.id,
+            orderStatusVersion: order.orderStatusVersion,
+            correlationId,
+            error: error.message,
+            outcome: "FAILED"
+        });
     }
 };
 export const createOrder = async (
@@ -30,14 +59,14 @@ export const createOrder = async (
     const normalizedCustomer = customer.trim();
     const normalizedProduct = product.trim();
     const existingOrder = await Order.findOne({ idempotencyKey });
-    if (existingOrder) {
+    if (existingOrder) {  
         if (
-            existingOrder.customer !== normalizedCustomer ||
+            existingOrder.customer !== normalizedCustomer ||  // ik same but diff order details
             existingOrder.product !== normalizedProduct ||
             (sellerId !== null &&
                 existingOrder.sellerId !== Number(sellerId))
         ) {
-            return { conflict: true };
+            return { conflict: true }; //409
         }
         await publishCreatedEvent(existingOrder, correlationId);
         return { order: existingOrder, duplicate: true };
@@ -59,7 +88,7 @@ export const createOrder = async (
         await publishCreatedEvent(savedOrder, correlationId);   
         return { order: savedOrder, duplicate: false };
     } catch (error) {
-        if (error.code !== 11000) {
+        if (error.code !== 11000) {   //not ik
             throw error;
         }
         const duplicateOrder = await Order.findOne({ idempotencyKey });
@@ -92,14 +121,14 @@ export const getAllOrders = async (
     if (sellerId !== null) {
         filter.sellerId = Number(sellerId);
     }
-    const skip = (page - 1) * limit;
-    const [paginatedOrders, totalRecords] = await Promise.all([
-        Order.find(filter)
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(limit),
+    const skip = (page - 1) * limit;  // skips the orders
+    const [paginatedOrders, totalRecords] = await Promise.all([  // performing 2 db operations
+        Order.find(filter) //retrieve based on filter
+            .sort({ createdAt: -1 })  //desc
+            .skip(skip)  //these pages
+            .limit(limit), // that page how many to retrieve
 
-        Order.countDocuments(filter)
+        Order.countDocuments(filter)  //count based on filter
     ]);
     return {
         data: paginatedOrders,
@@ -111,7 +140,6 @@ export const getAllOrders = async (
 };
 export const getOrderById = async (id, sellerId = null) => {
     const filter = { id };
-
     if (sellerId !== null) {
         filter.sellerId = Number(sellerId);
     }
@@ -141,20 +169,40 @@ export const updateOrder = async (id, updates, sellerId = null) => {
         "packageDetails"
     ];
 
+    const setFields = {};
+
     for (const field of allowedFields) {
         if (updates[field] !== undefined) {
-            order[field] = updates[field];
+            setFields[field] = updates[field];
         }
     }
 
     if (updates.shippingAddress !== undefined) {
-        order.shippingAddress = {
-            ...(order.shippingAddress?.toObject?.() || {}),
-            ...updates.shippingAddress
-        };
+        for (const [key, value] of Object.entries(updates.shippingAddress)) {
+            setFields[`shippingAddress.${key}`] = value;
+        }
     }
 
-    return await order.save();
+    const updatedOrder = await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            ...(sellerId !== null ? { sellerId: Number(sellerId) } : {})
+        },
+        {
+            $set: setFields,
+            $inc: { orderStatusVersion: 1 }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (updatedOrder) {
+        await publishUpdatedEvent(updatedOrder);
+    }
+
+    return updatedOrder;
 };
 
 export const saveSelectedShippingRate = async (

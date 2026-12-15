@@ -2,7 +2,8 @@
 export const ORDER_EVENTS = {
     CREATED: "OrderCreated",
     READY_FOR_SHIPMENT: "OrderReadyForShipment",
-    SHIPMENT_STATUS_CHANGED: "ShipmentStatusChanged"
+    SHIPMENT_STATUS_CHANGED: "ShipmentStatusChanged",
+    UPDATED: "OrderUpdated"
 };
 
 export const ORDER_EVENT_VERSION = 1;
@@ -75,5 +76,24 @@ export const createShipmentStatusChangedEvent = ({
         carrier,
         trackingNumber,
         statusVersion
+    }
+});
+export const createOrderUpdatedEvent = ({
+    order,
+    orderStatusVersion,
+    correlationId
+}) => ({
+    eventId: `${ORDER_EVENTS.UPDATED}:${order.id}:${orderStatusVersion}`,
+    eventName: ORDER_EVENTS.UPDATED,
+    version: ORDER_EVENT_VERSION,
+    correlationId,
+    occurredAt: new Date().toISOString(),
+    data: {
+        orderId: order.id,
+        sellerId: order.sellerId,
+        customer: order.customer,
+        product: order.product,
+        orderStatus: order.status,
+        orderStatusVersion
     }
 });

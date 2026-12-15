@@ -33,9 +33,9 @@ const tracer = trace.getTracer("shiphub-tracking-service");
 const SUPPORTED_EVENTS = [
     "OrderCreated",
     "OrderReadyForShipment",
-    "ShipmentStatusChanged"
+    "ShipmentStatusChanged",
+    "OrderUpdated"
 ];
-
 const delay = (ms) =>
     new Promise(resolve => setTimeout(resolve, ms));
 
@@ -116,7 +116,17 @@ const validateEvent = (event) => {
     ) {
         invalidFields.push("shipment status fields");
     }
-
+    if (
+        event?.eventName === "OrderUpdated" &&
+        (
+            !Number.isSafeInteger(event?.data?.sellerId) ||
+            !Number.isSafeInteger(event?.data?.orderStatusVersion) ||
+            event.data.orderStatusVersion < 1 ||
+            !event.data.orderStatus
+        )
+    ) {
+        invalidFields.push("order update fields");
+    }
     if (invalidFields.length > 0) {
         throw new Error(
             `Invalid event contract: ${invalidFields.join(", ")}`
@@ -214,7 +224,49 @@ const projectShipmentStatusChanged = async (event) => {
         throw error;
     }
 };
+// Order projection.
+// Only a strictly newer orderStatusVersion can update the read model.
+const projectOrderUpdated = async (event) => {
+    const data = event.data;
 
+    try {
+        const result = await OrderStatusView.findOneAndUpdate(
+            {
+                orderId: data.orderId,
+                orderStatusVersion: {
+                    $lt: data.orderStatusVersion
+                }
+            },
+            {
+                $set: {
+                    sellerId: data.sellerId,
+                    customer: data.customer,
+                    product: data.product,
+                    orderStatus: data.orderStatus,
+                    orderStatusVersion: data.orderStatusVersion,
+                    lastEventAt: new Date(event.occurredAt),
+                    projectedAt: new Date()
+                },
+                $setOnInsert: {
+                    orderId: data.orderId
+                }
+            },
+            {
+                upsert: true,
+                new: true,
+                setDefaultsOnInsert: true
+            }
+        );
+
+        return result ? "PROJECTED" : "STALE";
+    } catch (error) {
+        if (error.code === 11000) {
+            return "STALE";
+        }
+
+        throw error;
+    }
+};
 // Preserve the existing OrderReadyForShipment event handling.
 const processReadyForShipment = async (event) => {
     try {
@@ -266,6 +318,13 @@ const processEvent = async (event) => {
 
                     if (event.eventName === "OrderCreated") {
                         outcome = await projectOrderCreated(event);
+                    } else if (event.eventName === "OrderUpdated") {
+                        span.setAttribute(
+                            "order.status.version",
+                            event.data.orderStatusVersion
+                        );
+
+                        outcome = await projectOrderUpdated(event);
                     } else {
                         span.setAttribute(
                             "shipment.status.version",
@@ -275,7 +334,6 @@ const processEvent = async (event) => {
                         outcome =
                             await projectShipmentStatusChanged(event);
                     }
-
                     span.setAttribute("projection.outcome", outcome);
                 } catch (error) {
                     span.recordException(error);

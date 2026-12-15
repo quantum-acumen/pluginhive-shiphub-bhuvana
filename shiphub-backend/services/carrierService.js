@@ -1,5 +1,6 @@
 import { invalidateRateCache } from "./rateCache.js";
 import postgresPool from "../config/postgres.js";
+
 export const createCarrier = async (carrier) => {
     const {
         carrier_code,

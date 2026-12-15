@@ -93,7 +93,11 @@ const orderSchema = new mongoose.Schema(
         sellerId: {
             type: Number
         },
-
+        orderStatusVersion: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
         status: {
             type: String,
             enum: [

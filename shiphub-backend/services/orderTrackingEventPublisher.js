@@ -10,13 +10,13 @@ import {
 } from "@opentelemetry/api";
 
 import sqsClient from "../config/sqs.js";
+import log from "../utils/logger.js";
 import {
     createOrderCreatedEvent,
     createOrderReadyForShipmentEvent,
-    createShipmentStatusChangedEvent
+    createShipmentStatusChangedEvent,
+    createOrderUpdatedEvent
 } from "../events/orderEvents.js";
-import log from "../utils/logger.js";
-
 const tracer = trace.getTracer("shiphub-order-service");
 
 const publishEvent = async (event) => {
@@ -142,6 +142,19 @@ export const publishShipmentStatusChanged = async ({
         carrier,
         trackingNumber,
         statusVersion,
+        correlationId
+    });
+
+    return publishEvent(event);
+};
+export const publishOrderUpdated = async ({
+    order,
+    orderStatusVersion,
+    correlationId = randomUUID()
+}) => {
+    const event = createOrderUpdatedEvent({
+        order,
+        orderStatusVersion,
         correlationId
     });
 

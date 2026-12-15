@@ -16,6 +16,12 @@ export const errorsTotal = new Counter({
     help: "Total number of application errors"
 });
 
+// Counts failed OrderCreated event publishing attempts.
+export const orderCreatedPublishFailuresTotal = new Counter({
+    name: "shiphub_order_created_publish_failures_total",
+    help: "Total number of failed OrderCreated event publishing attempts"
+});
+
 // Prometheus scrapes this endpoint to collect metrics.
 export const metricsHandler = async (req, res) => {
     try {
@@ -35,4 +41,8 @@ export const rateCacheHitsTotal = new Counter({
 export const rateCacheMissesTotal = new Counter({
     name: "shiphub_rate_cache_misses_total",
     help: "Total rate-shopping Redis cache misses"
+});
+export const orderUpdatedPublishFailuresTotal = new Counter({
+    name: "shiphub_order_updated_publish_failures_total",
+    help: "Total number of failed OrderUpdated event publishing attempts"
 });

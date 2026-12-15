@@ -43,7 +43,8 @@ const seedOrders = async () => {
 jest.unstable_mockModule(
     "../services/orderTrackingEventPublisher.js",
     () => ({
-        publishOrderCreated: jest.fn().mockResolvedValue(undefined)
+        publishOrderCreated: jest.fn().mockResolvedValue(undefined),
+        publishOrderUpdated: jest.fn().mockResolvedValue(undefined)
     })
 );
 
