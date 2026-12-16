@@ -55,6 +55,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      opensearch:
+        image: opensearchproject/opensearch:2.19.0
+        env:
+          discovery.type: single-node
+          plugins.security.disabled: "true"
+          DISABLE_INSTALL_DEMO_CONFIG: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 30
 
     env:
       MONGO_URI: mongodb://127.0.0.1:27017/shiphub_test
@@ -75,6 +89,7 @@ jobs:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       REDIS_URL: redis://127.0.0.1:6379
+      OPENSEARCH_URL: http://127.0.0.1:9200
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
