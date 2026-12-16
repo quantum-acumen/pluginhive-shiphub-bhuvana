@@ -149,7 +149,7 @@ const projectOrderCreated = async (event) => {
         ? new Date(data.createdAt)
         : new Date(event.occurredAt);
 
-    await OrderStatusView.updateOne(
+    const result = await OrderStatusView.updateOne(
         {
             orderId: data.orderId  //searches
         },
@@ -173,7 +173,9 @@ const projectOrderCreated = async (event) => {
         }
     );
 
-    return "PROJECTED";
+    return result.upsertedCount > 0
+    ? "PROJECTED"
+    : "DUPLICATE";
 };
 // Shipment projection.
 // Only a strictly newer statusVersion can update the read model.
@@ -342,10 +344,23 @@ const processEvent = async (event) => {
                 }
             }
         );
-        projectionLagSeconds.set(0);
+       projectionLagSeconds.set(0);
 
-        // Index order events in OpenSearch.
-        await indexOrderEvent(event);
+        // Index only events that successfully updated the MongoDB projection.
+        // OpenSearch failures must not cause MongoDB events to be retried.
+        if (outcome === "PROJECTED") {
+            try {
+                await indexOrderEvent(event);
+            } catch (error) {
+                log("error", "OpenSearch indexing failed", {
+                    eventId: event.eventId,
+                    eventName: event.eventName,
+                    orderId: event.data.orderId,
+                    error: error.message,
+                    outcome: "INDEXING_FAILED"
+                });
+            }
+        }
     }
 
     const eventAgeSeconds =
@@ -381,7 +396,24 @@ export const startOrderEventWorker = async () => {
 
         return;
     }
-    await initializeSearchIndex();
+    if (process.env.OPENSEARCH_URL) {
+        try {
+            await initializeSearchIndex();
+
+            log("info", "OpenSearch index initialized", {
+                outcome: "READY"
+            });
+        } catch (error) {
+            log("error", "OpenSearch initialization failed; continuing without search indexing", {
+                error: error.message,
+                outcome: "UNAVAILABLE"
+            });
+        }
+    } else {
+        log("info", "OpenSearch is not configured; continuing without search indexing", {
+            outcome: "DISABLED"
+        });
+    }
     log("info", "Order event consumer started", {
         region: process.env.AWS_REGION || "ap-south-2",
         outcome: "STARTED"

@@ -122,17 +122,16 @@ services:
     environment:
       PORT: 3001
       MONGO_URI: ${TRACKING_MONGO_URI:-mongodb://mongodb:27017/shiphub_tracking}
-      AWS_REGION: ${AWS_REGION:-ap-south-2}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
-      ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
+      AWS_REGION: ap-south-2
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-tracking-day39-test
+      SQS_ENDPOINT: http://localstack:4566
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub
       PROJECTION_DELAY_MS: ${PROJECTION_DELAY_MS:-0}
-      OPENSEARCH_URL: http://opensearch:9200
     depends_on:
       - mongodb
-      - opensearch
   jaeger:
     ports:
       - "127.0.0.1:16686:16686"

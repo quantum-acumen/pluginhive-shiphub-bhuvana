@@ -1,13 +1,19 @@
 import { Client } from "@opensearch-project/opensearch";
 import { searchIndexLagSeconds } from "../utils/metrics.js";
 
-const client = new Client({
-    node: process.env.OPENSEARCH_URL || "http://localhost:9200"
-});
+const client = process.env.OPENSEARCH_URL
+    ? new Client({
+        node: process.env.OPENSEARCH_URL
+    })
+    : null;
 
 const INDEX = "orders";
 
 export const initializeSearchIndex = async () => {
+    if (!client) {
+        return false;
+    }
+
     const exists = await client.indices.exists({
         index: INDEX
     });
@@ -31,9 +37,15 @@ export const initializeSearchIndex = async () => {
             }
         });
     }
+
+    return true;
 };
 
 export const indexOrderEvent = async (event) => {
+    if (!client) {
+        return false;
+    }
+
     const data = event.data;
 
     const document = {
@@ -47,9 +59,7 @@ export const indexOrderEvent = async (event) => {
         createdAt: data.createdAt || event.occurredAt
     };
 
-    // Remove undefined fields so partial events don't erase
-    // fields already indexed from earlier events.
-    Object.keys(document).forEach(key => {
+    Object.keys(document).forEach((key) => {
         if (document[key] === undefined) {
             delete document[key];
         }
@@ -71,4 +81,6 @@ export const indexOrderEvent = async (event) => {
     );
 
     searchIndexLagSeconds.set(lagSeconds);
+
+    return true;
 };

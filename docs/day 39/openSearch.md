@@ -4,43 +4,96 @@
 Accepted
 
 ## Context
-ShipHub currently uses MongoDB for storing and retrieving orders.
 
-MongoDB indexes efficiently support structured queries such as:
+ShipHub uses MongoDB as its primary database for storing and retrieving orders.
+
+MongoDB indexes efficiently support structured order searches, including:
+
 - Order status
 - Carrier
 - Tracking number
 - Creation date
 - Seller-specific filtering
 
-However, free-text searching across customer and product names with typo tolerance is more difficult with normal database queries.
+However, advanced free-text search across customer and product names, especially typo-tolerant search and relevance ranking, is more difficult with traditional database queries.
+
+OpenSearch provides capabilities such as inverted indexes, text analysis, fuzzy matching, and relevance scoring.
 
 ## Decision
-We will use MongoDB as the primary database and OpenSearch as a separate search engine for free-text searches.
 
-OpenSearch provides:
-- Inverted indexes
-- Text analysis
-- Fuzzy searching
-- Relevance scoring
+**No. OpenSearch is not required in production today.**
 
-## Do We Need OpenSearch in Production Today?
+MongoDB will remain the primary database and search solution for ShipHub's current requirements.
 
-Not necessarily.
+OpenSearch will remain an optional component for local development, experimentation, and demonstrating advanced search capabilities.
 
-For ShipHub's current order volume, MongoDB indexes may be sufficient.
+The Tracking Service must operate independently of OpenSearch. MongoDB projections and event processing must continue even when OpenSearch is not configured or unavailable.
 
-Running OpenSearch introduces additional infrastructure, memory usage, operational complexity and eventual consistency.
+## Alternatives Considered
 
-## Trigger for Changing the Decision
+### Option 1: MongoDB Only
 
-We should consider OpenSearch for production when:
+- Supports structured order searches through indexes.
+- Keeps MongoDB as the single source of truth.
+- Reduces infrastructure and operational complexity.
+- Avoids maintaining a separate search index.
 
-- Order volume grows significantly.
-- Free-text search becomes a major application requirement.
-- MongoDB search performance becomes insufficient.
-- Advanced relevance ranking and typo tolerance become important.
+### Option 2: MongoDB with OpenSearch
+
+- Supports advanced full-text search.
+- Provides typo-tolerant fuzzy matching.
+- Supports relevance scoring and text analysis.
+- Introduces additional infrastructure and operational costs.
+- Requires synchronization between MongoDB and OpenSearch.
+- Introduces eventual consistency and indexing-lag considerations.
+
+For ShipHub's current requirements, MongoDB alone is the preferred production approach.
+
+## Why OpenSearch Is Useful
+
+OpenSearch uses an inverted index to map search terms to documents.
+
+Its standard analyzer tokenizes text and converts terms to lowercase. Explicit field mappings allow:
+
+- `text` fields for customer and product names.
+- `keyword` fields for exact values such as seller IDs, order status, and tracking numbers.
+
+Fuzzy matching helps retrieve relevant results when users make small spelling mistakes. Relevance scoring helps rank matching documents.
+
+These capabilities are useful for advanced order discovery but are not currently essential to ShipHub's production workflow.
+
+## Measurable Trigger for Reconsideration
+
+OpenSearch should be reconsidered for production when there is a clear business or performance requirement.
+
+The following measurable targets will be used during a future evaluation:
+
+1. A representative search evaluation demonstrates at least a 15-percentage-point improvement in top-five search success compared with MongoDB.
+2. p95 search latency remains below 250 ms under representative production load.
+3. p95 event-to-search visibility remains below 5 seconds.
+4. Sellers regularly require typo-tolerant, relevance-ranked customer and product discovery.
+
+Any production adoption decision must also consider infrastructure costs, indexing reliability, monitoring, and recovery requirements.
+
+## Consequences
+
+### Benefits
+
+- MongoDB remains the source of truth.
+- Lower production infrastructure costs.
+- Reduced operational complexity.
+- No mandatory dependency on OpenSearch.
+- Tracking Service remains independent of the search engine.
+
+### Trade-offs
+
+- Advanced fuzzy search is not a required production capability today.
+- Introducing OpenSearch in the future will require indexing synchronization, lag monitoring, and recovery strategies.
 
 ## Conclusion
 
-OpenSearch is useful for learning and demonstrating advanced search capabilities, but introducing it into production should depend on actual search requirements and performance measurements.
+OpenSearch is valuable for demonstrating advanced search capabilities and supporting future product requirements.
+
+However, it is not justified as a mandatory production dependency for ShipHub today.
+
+MongoDB remains the primary database and search solution. OpenSearch adoption will be reconsidered only when measurable business or performance requirements justify the additional complexity and operational cost.
