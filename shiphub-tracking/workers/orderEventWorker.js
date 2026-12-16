@@ -25,7 +25,10 @@ import {
     trackingEventsWithinSloTotal,
     projectionLagSeconds
 } from "../utils/metrics.js";
-
+import {
+    initializeSearchIndex,
+    indexOrderEvent
+} from "../services/searchIndexer.js";
 const QUEUE_URL = process.env.ORDER_TO_TRACKING_QUEUE_URL;
 
 const tracer = trace.getTracer("shiphub-tracking-service");
@@ -58,12 +61,12 @@ const applyProjectionDelay = async (occurredAtMs) => {
         return;
     }
 
-    const interval = setInterval(updateLag, 100);
+    const interval = setInterval(updateLag, 100); //every 100ms
 
     try {
         await delay(delayMs);
     } finally {
-        clearInterval(interval);
+        clearInterval(interval); //stops
         updateLag();
     }
 };
@@ -91,7 +94,7 @@ const validateEvent = (event) => {
         invalidFields.push("data.orderId");
     }
 
-    const occurredAtMs = Date.parse(event?.occurredAt);
+    const occurredAtMs = Date.parse(event?.occurredAt);  //ts to ms
 
     if (!Number.isFinite(occurredAtMs) || occurredAtMs > Date.now()) {
         invalidFields.push("occurredAt");
@@ -148,10 +151,10 @@ const projectOrderCreated = async (event) => {
 
     await OrderStatusView.updateOne(
         {
-            orderId: data.orderId
+            orderId: data.orderId  //searches
         },
         {
-            $setOnInsert: {
+            $setOnInsert: {  // set these values when created order
                 orderId: data.orderId,
                 sellerId: data.sellerId,
                 customer: data.customer,
@@ -165,8 +168,8 @@ const projectOrderCreated = async (event) => {
             }
         },
         {
-            upsert: true,
-            setDefaultsOnInsert: true
+            upsert: true,  //order exist - update
+            setDefaultsOnInsert: true // create new 
         }
     );
 
@@ -285,17 +288,14 @@ const processReadyForShipment = async (event) => {
 
 const processEvent = async (event) => {
     const startedAt = performance.now();
-    const occurredAtMs = validateEvent(event);
-
+    const occurredAtMs = validateEvent(event);  
     const eventInfo = {
         correlationId: event.correlationId,
         eventId: event.eventId,
         eventName: event.eventName,
         orderId: event.data.orderId
     };
-
     let outcome;
-
     if (event.eventName === "OrderReadyForShipment") {
         outcome = await processReadyForShipment(event);
     } else {
@@ -311,7 +311,7 @@ const processEvent = async (event) => {
                     span.setAttribute("order.id", event.data.orderId);
 
                     if (event.eventName === "OrderCreated") {
-                        outcome = await projectOrderCreated(event);
+                        outcome = await projectOrderCreated(event);  // checks weather ordr is projected
                     } else if (event.eventName === "OrderUpdated") {
                         span.setAttribute(
                             "order.status.version",
@@ -343,6 +343,9 @@ const processEvent = async (event) => {
             }
         );
         projectionLagSeconds.set(0);
+
+        // Index order events in OpenSearch.
+        await indexOrderEvent(event);
     }
 
     const eventAgeSeconds =
@@ -378,7 +381,7 @@ export const startOrderEventWorker = async () => {
 
         return;
     }
-
+    await initializeSearchIndex();
     log("info", "Order event consumer started", {
         region: process.env.AWS_REGION || "ap-south-2",
         outcome: "STARTED"
@@ -386,7 +389,7 @@ export const startOrderEventWorker = async () => {
 
     while (true) {
         try {
-            const response = await sqsClient.send(
+            const response = await sqsClient.send(  //from sqs
                 new ReceiveMessageCommand({
                     QueueUrl: QUEUE_URL,
                     MaxNumberOfMessages: 5,
@@ -411,27 +414,27 @@ export const startOrderEventWorker = async () => {
                 let event;
 
                 try {
-                    event = JSON.parse(message.Body);
+                    event = JSON.parse(message.Body); //string to js object
 
                     // Rebuild trace context from SQS attributes.
-                    const carrier = {};
+                    const carrier = {};   //to hold info 
 
                     for (const [key, value] of Object.entries(
                         message.MessageAttributes || {}
                     )) {
                         if (value.StringValue) {
-                            carrier[key] = value.StringValue;
+                            carrier[key] = value.StringValue;   //it recv tracing info from service
                         }
                     }
 
-                    const extractedContext = propagation.extract(
-                        context.active(),
-                        carrier
+                    const extractedContext = propagation.extract( 
+                        context.active(),  //prev trace info
+                        carrier  
                     );
 
                     await context.with(extractedContext, async () => {
                         await tracer.startActiveSpan(
-                            "process-order-tracking-event",
+                            "process-order-tracking-event",  //new span
                             async (span) => {
                                 try {
                                     await processEvent(event);

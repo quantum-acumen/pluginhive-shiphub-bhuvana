@@ -152,7 +152,6 @@ const startServer = async () => {
     await connectDB();
     await connectPostgres();
     await apolloServer.start();
-
     app.use(
         "/graphql",
         expressMiddleware(apolloServer, {

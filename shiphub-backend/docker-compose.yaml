@@ -83,6 +83,7 @@ services:
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
+      OPENSEARCH_URL: http://opensearch:9200
     depends_on:
       mongodb:
         condition: service_healthy
@@ -128,8 +129,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub
       PROJECTION_DELAY_MS: ${PROJECTION_DELAY_MS:-0}
+      OPENSEARCH_URL: http://opensearch:9200
     depends_on:
       - mongodb
+      - opensearch
   jaeger:
     ports:
       - "127.0.0.1:16686:16686"
@@ -159,7 +162,19 @@ services:
     depends_on:
       - prometheus
     restart: unless-stopped
-
+  opensearch:
+    image: opensearchproject/opensearch:2.19.0
+    container_name: shiphub-opensearch
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    restart: unless-stopped
 volumes:
   mongo_data:
     name: shiphub-capstone_shiphub-mongo-data
@@ -167,3 +182,4 @@ volumes:
     name: shiphub-capstone_shiphub-postgres-data
   prometheus_data:
   grafana_data:
+  opensearch_data:

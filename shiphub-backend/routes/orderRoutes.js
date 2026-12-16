@@ -3,13 +3,15 @@ import {
     createOrderController,
     getAllOrdersController,
     getOrderByIdController,
-    updateOrderController
+    updateOrderController,
+    searchOrdersController
 } from "../controllers/orderController.js";
 import { authenticateSeller } from "../middleware/authMiddleware.js";
 const router = express.Router();
 router.use(authenticateSeller);
 router.post("/", createOrderController);
 router.get("/", getAllOrdersController);
+router.get("/search", searchOrdersController);
 router.get("/:id", getOrderByIdController);
 router.patch("/:id", updateOrderController);
 export default router;

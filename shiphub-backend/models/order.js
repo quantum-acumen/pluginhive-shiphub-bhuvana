@@ -166,6 +166,30 @@ const orderSchema = new mongoose.Schema(
         timestamps: true
     }
 );
-orderSchema.index({ status: 1, createdAt: -1 });
+// Seller-specific order listing and status filtering
+orderSchema.index({
+    sellerId: 1,
+    status: 1,
+    createdAt: -1
+});
+
+// Seller-specific carrier filtering
+orderSchema.index({
+    sellerId: 1,
+    carrier: 1,
+    createdAt: -1
+});
+
+// Seller-specific tracking number lookup
+orderSchema.index({
+    sellerId: 1,
+    trackingNumber: 1
+});
+
+// Seller-specific date filtering
+orderSchema.index({
+    sellerId: 1,
+    createdAt: -1
+});
 const Order = mongoose.model("Order", orderSchema);
 export default Order;

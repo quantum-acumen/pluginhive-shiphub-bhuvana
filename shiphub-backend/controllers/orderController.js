@@ -2,8 +2,14 @@ import {
     createOrder,
     getAllOrders,
     getOrderById,
-    updateOrder
+    updateOrder,
+    searchOrdersByFilters,
+    explainOrderSearch
 } from "../services/orderService.js";
+
+import {
+    searchOrdersByText
+} from "../services/searchService.js";
 export const createOrderController = async (req, res, next) => {
     try {
         const { customer, product } = req.body || {};
@@ -68,10 +74,10 @@ export const getAllOrdersController = async (req, res, next) => {
         const { status } = req.query;
         const DEFAULT_PAGE_SIZE = 10;
         const MAX_PAGE_SIZE = 50;
-        const page = req.query.page === undefined
+        const page = req.query.page === undefined  //status contains page => str to num
             ? 1
             : Number(req.query.page);
-        const limit = req.query.limit === undefined
+        const limit = req.query.limit === undefined  // limit => str to no.
             ? DEFAULT_PAGE_SIZE
             : Number(req.query.limit);
         if (
@@ -223,6 +229,103 @@ export const updateOrderController = async (req, res, next) => {
             message: "Order updated successfully",
             data: updatedOrder
         });
+    } catch (error) {
+        next(error);
+    }
+};
+export const searchOrdersController = async (req, res, next) => {
+    try {
+        const {
+            q,
+            status,
+            carrier,
+            trackingNumber,
+            from,
+            to,
+            explain
+        } = req.query;
+
+        // Free-text search through OpenSearch
+        if (q) {
+            const results = await searchOrdersByText(
+                String(q),
+                req.seller.id
+            );
+
+            return res.status(200).json({
+                success: true,
+                searchType: "opensearch",
+                data: results
+            });
+        }
+
+        // Validate dates
+        if (
+            (from && !Number.isFinite(Date.parse(from))) ||
+            (to && !Number.isFinite(Date.parse(to)))
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid date format"
+            });
+        }
+
+        if (from && to && new Date(from) > new Date(to)) {
+            return res.status(400).json({
+                success: false,
+                message: "From date must be before to date"
+            });
+        }
+
+        const validStatuses = [
+            "PENDING",
+            "PROCESSING",
+            "SHIPPED",
+            "DELIVERED",
+            "CANCELLED"
+        ];
+
+        if (
+            status &&
+            !validStatuses.includes(String(status).toUpperCase())
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid status"
+            });
+        }
+
+        const filters = {
+            status,
+            carrier,
+            trackingNumber,
+            from,
+            to
+        };
+
+        if (explain === "true") {
+            const result = await explainOrderSearch(
+                filters,
+                req.seller.id
+            );
+
+            return res.status(200).json({
+                success: true,
+                explain: result
+            });
+        }
+
+        const orders = await searchOrdersByFilters(
+            filters,
+            req.seller.id
+        );
+
+        return res.status(200).json({
+            success: true,
+            count: orders.length,
+            data: orders
+        });
+
     } catch (error) {
         next(error);
     }
