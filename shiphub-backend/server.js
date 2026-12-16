@@ -1,41 +1,37 @@
+
 import "dotenv/config";
 import express from "express";
-import cors from "cors";
 import helmet from "helmet";
+import cors from "cors";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import orderRoutes from "./routes/orderRoutes.js";
-import sellerRoutes from "./routes/sellerRoutes.js";
-import carrierRoutes from "./routes/carrierRoutes.js";
-import webhookRoutes from "./routes/webhookRoutes.js";
-import authRoutes from "./routes/authRoutes.js";
 import connectDB from "./config/db.js";
 import { connectPostgres } from "./config/postgres.js";
 import postgresPool from "./config/postgres.js";
 import { ApolloServer } from "@apollo/server";
 import { expressMiddleware } from "@as-integrations/express5";
 import { GraphQLError } from "graphql";
+import orderRoutes from "./routes/orderRoutes.js";
+import sellerRoutes from "./routes/sellerRoutes.js";
+import carrierRoutes from "./routes/carrierRoutes.js";
+import webhookRoutes from "./routes/webhookRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
 import { createServer } from "node:http";
 import { initializeRealtime } from "./services/realtimeService.js";
 import realtimeRoutes from "./routes/realtimeRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 import correlationIdMiddleware from "./middleware/correlationId.js";
 import log from "./utils/logger.js";
-import {
-    metricsHandler,
-    errorsTotal
-} from "./utils/metrics.js";
-import {
-    GetQueueAttributesCommand
-} from "@aws-sdk/client-sqs";
+import { metricsHandler, errorsTotal } from "./utils/metrics.js";
+import { GetQueueAttributesCommand } from "@aws-sdk/client-sqs";
 import sqsClient from "./config/sqs.js";
+
 const app = express();
 
 app.disable("x-powered-by");
-app.use(helmet({
-    contentSecurityPolicy: false
-}));
+app.use(helmet());
 
 app.use(cors({
     origin: process.env.FRONTEND_URL || "http://localhost:5173",
@@ -50,8 +46,9 @@ app.use(cors({
 
 app.use(express.json({ limit: "1mb" }));
 app.use(correlationIdMiddleware);
+
 app.get("/metrics", metricsHandler);
-// Liveness: confirms the Order Service process is running.
+
 app.get("/health/live", (req, res) => {
     return res.status(200).json({
         success: true,
@@ -60,7 +57,6 @@ app.get("/health/live", (req, res) => {
     });
 });
 
-// Readiness: checks all required dependencies.
 const checkQueue = async (queueUrl) => {
     if (!queueUrl) {
         throw new Error("Queue URL is not configured");
@@ -127,13 +123,15 @@ const readinessHandler = async (req, res) => {
 
 app.get("/health/ready", readinessHandler);
 app.get("/health", readinessHandler);
-// REST routes
+
 app.use("/webhooks", webhookRoutes);
 app.use("/auth", authRoutes);
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);
 app.use("/carriers", carrierRoutes);
 app.use("/internal/realtime", realtimeRoutes);
+app.use("/dashboard", dashboardRoutes);
+
 const apolloServer = new ApolloServer({
     typeDefs,
     resolvers,
@@ -184,7 +182,6 @@ const startServer = async () => {
                         { algorithms: ["HS256"] }
                     );
 
-                    // Admin authentication
                     if (decoded.role === "admin") {
                         const configuredEmail =
                             process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -196,6 +193,7 @@ const startServer = async () => {
                         ) {
                             throw new Error("Invalid admin token");
                         }
+
                         return {
                             seller: null,
                             admin: {
@@ -206,7 +204,6 @@ const startServer = async () => {
                         };
                     }
 
-                    // Existing seller authentication
                     if (
                         decoded.role !== "seller" ||
                         !Number.isSafeInteger(decoded.sellerId) ||
@@ -218,8 +215,8 @@ const startServer = async () => {
                     const result = await postgresPool.query(
                         `SELECT id, seller_code, name, contact_email,
                                 city, pickup_pincode, is_active
-                        FROM sellers
-                        WHERE id = $1 AND is_active = TRUE`,
+                         FROM sellers
+                         WHERE id = $1 AND is_active = TRUE`,
                         [decoded.sellerId]
                     );
 
@@ -351,5 +348,6 @@ startServer().catch((error) => {
         errorName: error.name || "Error",
         outcome: "STARTUP_FAILED"
     });
+
     process.exit(1);
 });

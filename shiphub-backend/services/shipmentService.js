@@ -1,17 +1,16 @@
 
 import mongoose from "mongoose";
-
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
 import Order from "../models/order.js";
-
+import logger from "../utils/logger.js";
 import {
     generateCarrierLabel,
     createCarrierManifest
 } from "./carrierFulfilmentService.js";
 
 import { uploadPdf } from "./s3StorageService.js";
-
+import { publishShipmentStatusChanged } from "./orderTrackingEventPublisher.js";
 /* -------------------- SHIPMENT STATUS TRANSITIONS -------------------- */
 
 export const allowedTransitions = {
@@ -42,7 +41,32 @@ const orderStatusForShipment = {
     DELIVERED: "DELIVERED",
     CANCELLED: "CANCELLED"
 };
+const publishShipmentProjectionEvent = async (shipment) => {
+    try {
+        const order = await Order.findOne({ id: shipment.orderId });
 
+        if (!order) {
+            throw new Error(`Order not found: ${shipment.orderId}`);
+        }
+
+        await publishShipmentStatusChanged({
+            orderId: order.id,
+            sellerId: order.sellerId,
+            shipmentId: String(shipment._id),
+            shipmentStatus: shipment.status,
+            orderStatus: order.status,
+            carrier: shipment.carrierName,
+            trackingNumber: shipment.trackingNumber,
+            statusVersion: shipment.statusHistory.length
+        });
+    } catch (error) {
+        logger("error", "Failed to publish shipment projection event", {
+            orderId: shipment.orderId,
+            shipmentId: String(shipment._id),
+            error: error.message
+        });
+    }
+};
 const updateOrderStatus = async (orderId, shipmentStatus) => {
     const orderStatus = orderStatusForShipment[shipmentStatus];
 
@@ -146,7 +170,6 @@ export const generateShippingLabel = async (order, pickup) => {
 
             packageDetails: order.packageDetails,
             status: "PENDING",
-
             statusHistory: [
                 {
                     status: "PENDING",
@@ -183,14 +206,13 @@ export const generateShippingLabel = async (order, pickup) => {
 
         // Upload the actual PDF to the private S3 bucket.
         const labelS3Key = `labels/${shipment._id}.pdf`;
-
         await uploadPdf({
             key: labelS3Key,
             base64Data: label.labelPdfBase64
         });
 
         // Store the S3 key, not a permanent signed URL.
-        shipment.labelS3Key = labelS3Key;
+        shipment.labelS3Key = labelS3Key; //where stord
         shipment.trackingNumber = label.trackingNumber;
         shipment.labelReference = label.labelReference;
         shipment.labelUrl = label.labelUrl;
@@ -216,7 +238,10 @@ export const generateShippingLabel = async (order, pickup) => {
             }
         );
 
+        await publishShipmentProjectionEvent(shipment);
+
         return shipment;
+
     } catch (error) {
         shipment.labelError = error.message;
 
@@ -233,7 +258,11 @@ export const generateShippingLabel = async (order, pickup) => {
             "LABEL_FAILED"
         );
 
+        await publishShipmentProjectionEvent(shipment);
+
         throw error;
+
+    
     }
 };
 
@@ -272,7 +301,10 @@ export const updateShipmentStatus = async (
         nextStatus
     );
 
+    await publishShipmentProjectionEvent(shipment);
+
     return shipment;
+
 };
 
 /* -------------------- CREATE SHIPMENT MANIFEST -------------------- */
@@ -369,6 +401,7 @@ export const createShipmentManifest = async (shipmentIds) => {
             shipment.orderId,
             "MANIFESTED"
         );
+        await publishShipmentProjectionEvent(shipment);
     }
 
     return manifest;
@@ -466,6 +499,8 @@ export const applyCarrierTrackingEvent = async ({
             updatedShipment.orderId,
             nextStatus
         );
+
+        await publishShipmentProjectionEvent(updatedShipment);
 
         return {
             outcome: "APPLIED",

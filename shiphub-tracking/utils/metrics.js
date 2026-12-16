@@ -1,9 +1,4 @@
-import {
-    Counter,
-    Histogram,
-    register
-} from "prom-client";
-
+import { Counter, Histogram, Gauge, register } from "prom-client";
 export const trackingEventProcessingDuration = new Histogram({
     name: "shiphub_tracking_event_processing_duration_seconds",
     help: "Time from order event creation to successful tracking event processing",
@@ -32,4 +27,8 @@ export const trackingMetricsHandler = async (req, res) => {
 export const trackingEventsWithinSloTotal = new Counter({
     name: "shiphub_tracking_events_within_slo_total",
     help: "Total tracking events successfully processed within 30 seconds"
+});
+export const projectionLagSeconds = new Gauge({
+    name: "shiphub_projection_lag_seconds",
+    help: "Time between an order event occurring and its projection being processed"
 });

@@ -2928,3 +2928,9 @@ OpenTelemetry traces represent three cache outcomes:
 - Redis reconnection and recovery are manually verified.
 - Automated Redis cache tests pass (3/3).
 - Carrier rate service tests pass (13/13).
+
+
+## Day 38 
+1. CQRS: Separating write operations from read operations. ShipHub writes orders and shipments through its existing services, while the dashboard reads from order_status_view.
+2. Event sourcing vs tracking events: ShipHub's tracking events record carrier updates for shipment processing. They are not a complete event-sourced record of every business-state change. CQRS projections consume events to maintain a read-optimized view.
+3. When CQRS is useful: When read traffic is high, dashboard queries are complex, or read and write workloads need independent scaling. It adds projection lag and eventual consistency, so it is not necessary for every application.

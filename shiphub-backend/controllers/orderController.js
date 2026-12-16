@@ -36,7 +36,9 @@ export const createOrderController = async (req, res, next) => {
             customer,
             product,
             idempotencyKey.trim(),
-            req.seller.id
+            req.seller.id,
+            {},
+            req.correlationId
         );
         if (result.conflict) {
             return res.status(409).json({

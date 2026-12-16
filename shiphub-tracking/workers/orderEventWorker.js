@@ -5,34 +5,91 @@ import {
 } from "@aws-sdk/client-sqs";
 
 import { performance } from "node:perf_hooks";
+
 import {
     context,
     propagation,
     trace,
     SpanStatusCode
 } from "@opentelemetry/api";
+
 import sqsClient from "../config/sqs.js";
 import ReceivedEvent from "../models/receivedEvent.js";
+import { OrderStatusView } from "../config/orderDb.js";
 import log from "../utils/logger.js";
+
 import {
     trackingEventProcessingDuration,
     trackingEventProcessingErrors,
     trackingEventsProcessedTotal,
-    trackingEventsWithinSloTotal
+    trackingEventsWithinSloTotal,
+    projectionLagSeconds
 } from "../utils/metrics.js";
+
 const QUEUE_URL = process.env.ORDER_TO_TRACKING_QUEUE_URL;
+
 const tracer = trace.getTracer("shiphub-tracking-service");
-const processEvent = async (event) => {
-    const startedAt = performance.now();
+
+const SUPPORTED_EVENTS = [
+    "OrderCreated",
+    "OrderReadyForShipment",
+    "ShipmentStatusChanged",
+    "OrderUpdated"
+];
+const delay = (ms) =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+// Update the lag metric continuously while the projection is delayed.
+const applyProjectionDelay = async (occurredAtMs) => {
+    const delayMs = Math.max(
+        0,
+        Number(process.env.PROJECTION_DELAY_MS || 0)
+    );
+
+    const updateLag = () => {
+        projectionLagSeconds.set(
+            Math.max(0, (Date.now() - occurredAtMs) / 1000)
+        );
+    };
+
+    updateLag();
+
+    if (delayMs === 0) {
+        return;
+    }
+
+    const interval = setInterval(updateLag, 100);
+
+    try {
+        await delay(delayMs);
+    } finally {
+        clearInterval(interval);
+        updateLag();
+    }
+};
+
+const validateEvent = (event) => {
     const invalidFields = [];
 
     if (!event?.eventId) invalidFields.push("eventId");
-    if (event?.eventName !== "OrderReadyForShipment") {
+
+    if (!SUPPORTED_EVENTS.includes(event?.eventName)) {
         invalidFields.push("eventName");
     }
+
     if (event?.version !== 1) invalidFields.push("version");
-    if (!event?.correlationId) invalidFields.push("correlationId");
-    if (!event?.data) invalidFields.push("data");
+
+    if (!event?.correlationId) {
+        invalidFields.push("correlationId");
+    }
+
+    if (!event?.data || typeof event.data !== "object") {
+        invalidFields.push("data");
+    }
+
+    if (!event?.data?.orderId) {
+        invalidFields.push("data.orderId");
+    }
 
     const occurredAtMs = Date.parse(event?.occurredAt);
 
@@ -40,19 +97,172 @@ const processEvent = async (event) => {
         invalidFields.push("occurredAt");
     }
 
+    if (
+        event?.eventName === "OrderCreated" &&
+        !Number.isSafeInteger(event?.data?.sellerId)
+    ) {
+        invalidFields.push("data.sellerId");
+    }
+
+    if (
+        event?.eventName === "ShipmentStatusChanged" &&
+        (
+            !Number.isSafeInteger(event?.data?.sellerId) ||
+            !Number.isSafeInteger(event?.data?.statusVersion) ||
+            event.data.statusVersion < 1 ||
+            !event.data.shipmentStatus ||
+            !event.data.orderStatus
+        )
+    ) {
+        invalidFields.push("shipment status fields");
+    }
+    if (
+        event?.eventName === "OrderUpdated" &&
+        (
+            !Number.isSafeInteger(event?.data?.sellerId) ||
+            !Number.isSafeInteger(event?.data?.orderStatusVersion) ||
+            event.data.orderStatusVersion < 1 ||
+            !event.data.orderStatus
+        )
+    ) {
+        invalidFields.push("order update fields");
+    }
     if (invalidFields.length > 0) {
         throw new Error(
             `Invalid event contract: ${invalidFields.join(", ")}`
         );
     }
 
-    const eventInfo = {
-        correlationId: event.correlationId,
-        eventId: event.eventId,
-        eventName: event.eventName,
-        orderId: event.data.orderId
-    };
+    return occurredAtMs;
+};
 
+// Initial projection.
+// $setOnInsert prevents a late OrderCreated event from
+// overwriting a projection already created by a shipment event.
+const projectOrderCreated = async (event) => {
+    const data = event.data;
+
+    const createdAt = data.createdAt
+        ? new Date(data.createdAt)
+        : new Date(event.occurredAt);
+
+    await OrderStatusView.updateOne(
+        {
+            orderId: data.orderId
+        },
+        {
+            $setOnInsert: {
+                orderId: data.orderId,
+                sellerId: data.sellerId,
+                customer: data.customer,
+                product: data.product,
+                orderCreatedAt: createdAt,
+                orderStatus: data.orderStatus || "PENDING",
+                shipmentStatus: "PENDING",
+                shipmentStatusVersion: 0,
+                lastEventAt: new Date(event.occurredAt),
+                projectedAt: new Date()
+            }
+        },
+        {
+            upsert: true,
+            setDefaultsOnInsert: true
+        }
+    );
+
+    return "PROJECTED";
+};
+// Shipment projection.
+// Only a strictly newer statusVersion can update the read model.
+const projectShipmentStatusChanged = async (event) => {
+    const data = event.data;
+
+    try {
+        const result = await OrderStatusView.findOneAndUpdate(
+            {
+                orderId: data.orderId,
+                shipmentStatusVersion: {
+                    $lt: data.statusVersion
+                }
+            },
+            {
+                $set: {
+                    sellerId: data.sellerId,
+                    orderStatus: data.orderStatus,
+                    shipmentStatus: data.shipmentStatus,
+                    carrier: data.carrier,
+                    trackingNumber: data.trackingNumber,
+                    shipmentStatusVersion: data.statusVersion,
+                    lastEventAt: new Date(event.occurredAt),
+                    projectedAt: new Date()
+                },
+                $setOnInsert: {
+                    orderId: data.orderId
+                }
+            },
+            {
+                upsert: true,
+                new: true,
+                setDefaultsOnInsert: true
+            }
+        );
+
+        return result ? "PROJECTED" : "STALE";
+    } catch (error) {
+        // An existing document with an equal or newer version
+        // can cause a duplicate-key error during the upsert.
+        if (error.code === 11000) {
+            return "STALE";
+        }
+
+        throw error;
+    }
+};
+// Order projection.
+// Only a strictly newer orderStatusVersion can update the read model.
+const projectOrderUpdated = async (event) => {
+    const data = event.data;
+
+    try {
+        const result = await OrderStatusView.findOneAndUpdate(
+            {
+                orderId: data.orderId,
+                orderStatusVersion: {
+                    $lt: data.orderStatusVersion
+                }
+            },
+            {
+                $set: {
+                    sellerId: data.sellerId,
+                    customer: data.customer,
+                    product: data.product,
+                    orderStatus: data.orderStatus,
+                    orderStatusVersion: data.orderStatusVersion,
+                    lastEventAt: new Date(event.occurredAt),
+                    projectedAt: new Date()
+                },
+                $setOnInsert: {
+                    orderId: data.orderId
+                }
+            },
+            {
+                upsert: true,
+                new: true,
+                setDefaultsOnInsert: true
+            }
+        );
+
+        return result ? "PROJECTED" : "STALE";
+    } catch (error) {
+        if (error.code === 11000) {
+            return "STALE";
+        }
+
+        throw error;
+    }
+};
+// Preserve the existing OrderReadyForShipment event handling.
+const processReadyForShipment = async (event) => {
     try {
         await ReceivedEvent.create({
             eventId: event.eventId,
@@ -63,44 +273,109 @@ const processEvent = async (event) => {
             data: event.data
         });
 
-        const eventAgeSeconds = (Date.now() - occurredAtMs) / 1000;
-
-        trackingEventProcessingDuration.observe(eventAgeSeconds);
-        trackingEventsProcessedTotal.inc();
-        if (eventAgeSeconds <= 30) {
-            trackingEventsWithinSloTotal.inc();
-        }
-        log("info", "Order event processed", {
-            ...eventInfo,
-            traceId: trace.getActiveSpan()?.spanContext().traceId,
-            durationMs: Number(
-                (performance.now() - startedAt).toFixed(2)
-            ),
-            eventAgeSeconds: Number(eventAgeSeconds.toFixed(2)),
-            withinSlo: eventAgeSeconds <= 30,
-            outcome: "PROCESSED"
-        });
+        return "PROCESSED";
     } catch (error) {
         if (error.code === 11000) {
-            log("info", "Duplicate order event ignored", {
-                ...eventInfo,
-                traceId: trace.getActiveSpan()?.spanContext().traceId,
-                durationMs: Number(
-                    (performance.now() - startedAt).toFixed(2)
-                ),
-                outcome: "DUPLICATE"
-            });
-            return;
+            return "DUPLICATE";
         }
 
         throw error;
     }
 };
+
+const processEvent = async (event) => {
+    const startedAt = performance.now();
+    const occurredAtMs = validateEvent(event);
+
+    const eventInfo = {
+        correlationId: event.correlationId,
+        eventId: event.eventId,
+        eventName: event.eventName,
+        orderId: event.data.orderId
+    };
+
+    let outcome;
+
+    if (event.eventName === "OrderReadyForShipment") {
+        outcome = await processReadyForShipment(event);
+    } else {
+        // The projection delay applies only to projection events.
+        await applyProjectionDelay(occurredAtMs);
+
+        await tracer.startActiveSpan(
+            "project-order-status-view",
+            async (span) => {
+                try {
+                    span.setAttribute("event.id", event.eventId);
+                    span.setAttribute("event.name", event.eventName);
+                    span.setAttribute("order.id", event.data.orderId);
+
+                    if (event.eventName === "OrderCreated") {
+                        outcome = await projectOrderCreated(event);
+                    } else if (event.eventName === "OrderUpdated") {
+                        span.setAttribute(
+                            "order.status.version",
+                            event.data.orderStatusVersion
+                        );
+
+                        outcome = await projectOrderUpdated(event);
+                    } else {
+                        span.setAttribute(
+                            "shipment.status.version",
+                            event.data.statusVersion
+                        );
+
+                        outcome =
+                            await projectShipmentStatusChanged(event);
+                    }
+                    span.setAttribute("projection.outcome", outcome);
+                } catch (error) {
+                    span.recordException(error);
+                    span.setStatus({
+                        code: SpanStatusCode.ERROR,
+                        message: error.message
+                    });
+
+                    throw error;
+                } finally {
+                    span.end();
+                }
+            }
+        );
+        projectionLagSeconds.set(0);
+    }
+
+    const eventAgeSeconds =
+        (Date.now() - occurredAtMs) / 1000;
+
+    trackingEventProcessingDuration.observe(eventAgeSeconds);
+
+    if (outcome !== "DUPLICATE" && outcome !== "STALE") {
+        trackingEventsProcessedTotal.inc();
+
+        if (eventAgeSeconds <= 30) {
+            trackingEventsWithinSloTotal.inc();
+        }
+    }
+
+    log("info", "Order event processed", {
+        ...eventInfo,
+        traceId: trace.getActiveSpan()?.spanContext().traceId,
+        durationMs: Number(
+            (performance.now() - startedAt).toFixed(2)
+        ),
+        eventAgeSeconds: Number(eventAgeSeconds.toFixed(2)),
+        withinSlo: eventAgeSeconds <= 30,
+        outcome
+    });
+};
+
 export const startOrderEventWorker = async () => {
     if (!QUEUE_URL) {
         log("error", "Order event queue URL is missing", {
             outcome: "FAILED"
         });
+
         return;
     }
 
@@ -138,7 +413,7 @@ export const startOrderEventWorker = async () => {
                 try {
                     event = JSON.parse(message.Body);
 
-                    // Rebuild the trace context from SQS message attributes.
+                    // Rebuild trace context from SQS attributes.
                     const carrier = {};
 
                     for (const [key, value] of Object.entries(
@@ -166,6 +441,7 @@ export const startOrderEventWorker = async () => {
                                         code: SpanStatusCode.ERROR,
                                         message: error.message
                                     });
+
                                     throw error;
                                 } finally {
                                     span.end();
@@ -182,6 +458,7 @@ export const startOrderEventWorker = async () => {
                     );
                 } catch (error) {
                     trackingEventProcessingErrors.inc();
+
                     log("error", "Order event processing failed", {
                         correlationId: event?.correlationId,
                         eventId: event?.eventId,
@@ -190,9 +467,6 @@ export const startOrderEventWorker = async () => {
                         error: error.message,
                         outcome: "RETRY"
                     });
-
-                    // Do not delete failed messages.
-                    // SQS can retry them after the visibility timeout.
                 }
             }
         } catch (error) {

@@ -1,3 +1,4 @@
+
 import "dotenv/config";
 
 import express from "express";
@@ -7,19 +8,25 @@ import { performance } from "node:perf_hooks";
 
 import { startOrderEventWorker } from "./workers/orderEventWorker.js";
 import connectDB from "./config/db.js";
+import {
+    connectOrderDB,
+    orderConnection
+} from "./config/orderDb.js";
+
 import log from "./utils/logger.js";
 import {
     GetQueueAttributesCommand
 } from "@aws-sdk/client-sqs";
 
 import sqsClient from "./config/sqs.js";
-
 import { trackingMetricsHandler } from "./utils/metrics.js";
+
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
 app.use(express.json());
 app.get("/metrics", trackingMetricsHandler);
+
 app.use((req, res, next) => {
     const incomingId = req.get("x-correlation-id");
 
@@ -55,7 +62,6 @@ app.use((req, res, next) => {
     next();
 });
 
-// Health endpoint
 // Liveness: confirms the Tracking Service process is running.
 app.get("/health/live", (req, res) => {
     return res.status(200).json({
@@ -65,12 +71,17 @@ app.get("/health/live", (req, res) => {
     });
 });
 
-// Readiness: checks MongoDB and the order-to-tracking SQS queue.
+// Readiness: checks both MongoDB connections and SQS.
 const readinessHandler = async (req, res) => {
     const checks = {
-        mongo: mongoose.connection.readyState === 1
+        trackingMongo: mongoose.connection.readyState === 1
             ? "connected"
             : "disconnected",
+
+        orderProjectionMongo: orderConnection.readyState === 1
+            ? "connected"
+            : "disconnected",
+
         orderTrackingQueue: "disconnected"
     };
 
@@ -108,10 +119,11 @@ const readinessHandler = async (req, res) => {
 app.get("/health/ready", readinessHandler);
 app.get("/health", readinessHandler);
 
-// Start server only after MongoDB connects.
+// Start server only after both MongoDB connections succeed.
 const startServer = async () => {
     try {
         await connectDB();
+        await connectOrderDB();
 
         startOrderEventWorker();
 

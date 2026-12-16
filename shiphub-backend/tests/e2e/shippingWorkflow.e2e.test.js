@@ -10,18 +10,18 @@ import {
     expect
 } from "@jest/globals";
 import {
-    SQSClient,
-    CreateQueueCommand,
-    DeleteQueueCommand,
-} from "@aws-sdk/client-sqs";
-
-import {
     S3Client,
     CreateBucketCommand,
     DeleteBucketCommand,
     ListObjectsV2Command,
     DeleteObjectsCommand
 } from "@aws-sdk/client-s3";
+import {
+    SQSClient,
+    CreateQueueCommand,
+    DeleteQueueCommand,
+    SendMessageCommand
+} from "@aws-sdk/client-sqs";
 import mongoose from "mongoose";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(currentDir, "../..");
@@ -197,6 +197,7 @@ function startTracking() {
             ...process.env,
             PORT: "3302",
             MONGO_URI: TRACKING_MONGO_URI,
+            ORDER_MONGO_URI: "mongodb://127.0.0.1:27017/shiphub_test",
             SQS_VISIBILITY_TIMEOUT_SECONDS: "5",
             AWS_REGION: "us-east-1",
             SQS_ENDPOINT,
@@ -210,7 +211,6 @@ function startTracking() {
 
     return trackingProcess;
 }
-
 async function restartTracking() {
     await stopProcess(trackingProcess);
 
@@ -434,6 +434,46 @@ async function getShipment(token, orderId) {
         { orderId }
     );
 }
+
+async function getDashboardOrders(token) {
+    const response = await fetch(
+        `${BACKEND_URL}/dashboard/orders`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        }
+    );
+
+    return {
+        status: response.status,
+        body: await response.json()
+    };
+}
+
+async function waitForDashboardOrder(token, orderId) {
+    const deadline = Date.now() + 30000;
+
+    while (Date.now() < deadline) {
+        const result = await getDashboardOrders(token);
+
+        const order = result.body.data?.find(
+            item => item.orderId === orderId
+        );
+
+        if (order) {
+            return order;
+        }
+
+        await pause(500);
+    }
+
+    throw new Error(
+        `Order projection not created: ${orderId}\n` +
+        `Tracking logs:\n${trackingLogs}`
+    );
+}
+
 async function createE2EQueue() {
     for (let attempt = 0; attempt < 30; attempt++) {
         try {
@@ -625,7 +665,9 @@ beforeAll(async () => {
             SQS_ENDPOINT,
             AWS_ACCESS_KEY_ID: "test",
             AWS_SECRET_ACCESS_KEY: "test",
-            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL
+            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL,
+            ORDER_TO_TRACKING_QUEUE_URL: E2E_ORDER_TO_TRACKING_QUEUE_URL,
+            WORKER_METRICS_PORT: "9102"
         },
         "worker"
     );
@@ -894,6 +936,32 @@ test(
         mainOrderId = orderResult.data.createOrder.id;
 
         expect(orderResult.data.createOrder.status).toBe("PENDING");
+
+        // CQRS: OrderCreated must appear in the dashboard read model.
+        const projectedOrder = await waitForDashboardOrder(
+            mainSeller.token,
+            mainOrderId
+        );
+
+        expect(projectedOrder.orderId).toBe(mainOrderId);
+        expect(projectedOrder.sellerId).toBe(mainSeller.id);
+        expect(projectedOrder.customer).toBe("E2E Customer");
+        expect(projectedOrder.product).toBe("E2E Shipping Product");
+        expect(projectedOrder.orderStatus).toBe("PENDING");
+        expect(projectedOrder.shipmentStatus).toBe("PENDING");
+
+        // CQRS: Another seller must not see this order.
+        const otherSellerDashboard = await getDashboardOrders(
+            noRatesSeller.token
+        );
+
+        expect(otherSellerDashboard.status).toBe(200);
+        expect(
+            otherSellerDashboard.body.data.some(
+                order => order.orderId === mainOrderId
+            )
+        ).toBe(false);
+
 
         // 3. Verify that the second seller has no available rates.
         const noRatesOrder = await createOrder(
@@ -1224,6 +1292,42 @@ test(
         expect(finalShipment).toBeDefined();
         expect(finalShipment.status).toBe("DELIVERED");
 
+        // CQRS: Wait until the read model reflects the final shipment status.
+        let finalProjection;
+        const projectionDeadline = Date.now() + 30000;
+
+        while (Date.now() < projectionDeadline) {
+            const dashboard = await getDashboardOrders(mainSeller.token);
+
+            finalProjection = dashboard.body.data?.find(
+                order => order.orderId === mainOrderId
+            );
+
+            if (finalProjection?.shipmentStatus === "DELIVERED") {
+                break;
+            }
+
+            await pause(500);
+        }
+
+        expect(finalProjection).toBeDefined();
+        expect(finalProjection.shipmentStatus).toBe("DELIVERED");
+        expect(finalProjection.orderStatus).toBe("DELIVERED");
+        expect(finalProjection.trackingNumber).toBe(
+            shipment.trackingNumber
+        );
+        expect(finalProjection.shipmentStatusVersion).toBeGreaterThan(0);
+
+        // Another seller must still not see this order.
+        const finalOtherSellerDashboard = await getDashboardOrders(
+            noRatesSeller.token
+        );
+
+        expect(
+            finalOtherSellerDashboard.body.data.some(
+                order => order.orderId === mainOrderId
+            )
+        ).toBe(false);
         // 12. Verify the final order status.
         const finalOrder = await graphql(
             mainSeller.token,
@@ -1272,5 +1376,82 @@ test(
         expect(processedTypes).toContain("PICKED_UP");
         expect(processedTypes).toContain("IN_TRANSIT");
         expect(processedTypes).toContain("DELIVERED");
+
+        // CQRS: Older and equal-version events must not overwrite DELIVERED.
+        expect(finalProjection.shipmentStatusVersion).toBeGreaterThan(1);
+
+        const currentVersion = finalProjection.shipmentStatusVersion;
+
+        const staleEvents = [
+            {
+                eventId: `E2E-STALE-${randomUUID()}`,
+                statusVersion: currentVersion - 1
+            },
+            {
+                eventId: `E2E-DUPLICATE-${randomUUID()}`,
+                statusVersion: currentVersion
+            }
+        ];
+
+        for (const staleEvent of staleEvents) {
+            const event = {
+                eventId: staleEvent.eventId,
+                eventName: "ShipmentStatusChanged",
+                version: 1,
+                correlationId: randomUUID(),
+                occurredAt: new Date().toISOString(),
+                data: {
+                    orderId: mainOrderId,
+                    sellerId: mainSeller.id,
+                    shipmentId: finalShipment.id,
+                    shipmentStatus: "IN_TRANSIT",
+                    orderStatus: "IN_TRANSIT",
+                    carrier: finalProjection.carrier,
+                    trackingNumber: shipment.trackingNumber,
+                    statusVersion: staleEvent.statusVersion
+                }
+            };
+
+            await e2eSqsClient.send(
+                new SendMessageCommand({
+                    QueueUrl: E2E_ORDER_TO_TRACKING_QUEUE_URL,
+                    MessageBody: JSON.stringify(event)
+                })
+            );
+        }
+
+        // Wait until the worker has processed both events.
+        const staleEventDeadline = Date.now() + 20000;
+
+        while (
+            Date.now() < staleEventDeadline &&
+            !staleEvents.every(event =>
+                trackingLogs.includes(event.eventId)
+            )
+        ) {
+            await pause(300);
+        }
+
+        expect(
+            staleEvents.every(event =>
+                trackingLogs.includes(event.eventId)
+            )
+        ).toBe(true);
+
+        // Verify neither event changed the projection.
+        const dashboardAfterStaleEvents =
+            await getDashboardOrders(mainSeller.token);
+
+        const unchangedProjection =
+            dashboardAfterStaleEvents.body.data.find(
+                order => order.orderId === mainOrderId
+            );
+
+        expect(unchangedProjection.shipmentStatus).toBe("DELIVERED");
+        expect(unchangedProjection.orderStatus).toBe("DELIVERED");
+        expect(unchangedProjection.shipmentStatusVersion).toBe(
+            currentVersion
+        );
+
     }
 );

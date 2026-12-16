@@ -7,7 +7,7 @@ import {
 } from "@jest/globals";
 
 const saveMock = jest.fn();
-
+const publishOrderUpdatedMock = jest.fn().mockResolvedValue(undefined);
 const OrderMock = jest.fn(function (data) {
     Object.assign(this, data);
     this.save = saveMock;
@@ -21,7 +21,13 @@ OrderMock.countDocuments = jest.fn();
 jest.unstable_mockModule("../models/order.js", () => ({
     default: OrderMock
 }));
-
+jest.unstable_mockModule(
+    "../services/orderTrackingEventPublisher.js",
+    () => ({
+        publishOrderCreated: jest.fn().mockResolvedValue(undefined),
+        publishOrderUpdated: publishOrderUpdatedMock
+    })
+);
 const {
     createOrder,
     getAllOrders,
@@ -203,27 +209,59 @@ describe("Order service unit tests", () => {
         expect(result).toBeNull();
     });
 
-    test("should update only allowed order fields", async () => {
+    test("should update only allowed order fields and publish OrderUpdated", async () => {
         const order = {
-            customer: "Old Customer",
-            product: "Old Product",
+            _id: "mongo-101",
+            id: "ORD-101"
+        };
+
+        const updatedOrder = {
+            _id: "mongo-101",
+            id: "ORD-101",
+            customer: "New Customer",
+            product: "New Product",
             status: "PENDING",
-            save: saveMock
+            sellerId: 10,
+            orderStatusVersion: 1
         };
 
         OrderMock.findOne.mockResolvedValue(order);
-        saveMock.mockResolvedValue(order);
+        OrderMock.findOneAndUpdate.mockResolvedValue(updatedOrder);
 
-        await updateOrder("ORD-101", {
+        const result = await updateOrder("ORD-101", {
             customer: "New Customer",
             product: "New Product",
             sellerId: 99
-        });
+        }, 10);
 
-        expect(order.customer).toBe("New Customer");
-        expect(order.product).toBe("New Product");
-        expect(order.sellerId).toBeUndefined();
-        expect(saveMock).toHaveBeenCalledTimes(1);
+        expect(OrderMock.findOneAndUpdate).toHaveBeenCalledWith(
+            {
+                _id: "mongo-101",
+                sellerId: 10
+            },
+            {
+                $set: {
+                    customer: "New Customer",
+                    product: "New Product"
+                },
+                $inc: {
+                    orderStatusVersion: 1
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        expect(publishOrderUpdatedMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                order: updatedOrder,
+                orderStatusVersion: 1
+            })
+        );
+
+        expect(result).toBe(updatedOrder);
     });
 
     test("should return null when updating a missing order", async () => {
