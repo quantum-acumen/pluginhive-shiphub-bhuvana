@@ -75,7 +75,6 @@ const calculateRates = (shipment) => {
         packageDetails,
         allowedCarrierCodes = []
     } = shipment;
-
     const volumetricWeight =
         (packageDetails.lengthCm *
             packageDetails.widthCm *
@@ -129,11 +128,10 @@ const calculateRates = (shipment) => {
             currency: "INR",
             estimatedDeliveryDays: carrier.deliveryDays
         }))
-        .sort((a, b) => a.price - b.price);
+        .sort((a, b) => a.price - b.price);  //low to high
 };
 
 const SUPPORTED_CARRIERS = ["MOCK_EXPRESS", "SWIFT_POST"];
-
 const createDefaultFailureConfig = (carrierCode) => {
     const prefix =
         carrierCode === "MOCK_EXPRESS"

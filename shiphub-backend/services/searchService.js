@@ -3,9 +3,7 @@ import { Client } from "@opensearch-project/opensearch";
 const client = new Client({
     node: process.env.OPENSEARCH_URL || "http://localhost:9200"
 });
-
 const INDEX = "orders";
-
 export const initializeSearchIndex = async () => {
     const exists = await client.indices.exists({
         index: INDEX
@@ -31,7 +29,6 @@ export const initializeSearchIndex = async () => {
         });
     }
 };
-
 export const searchOrdersByText = async (text, sellerId) => {
     const result = await client.search({
         index: INDEX,
@@ -58,7 +55,6 @@ export const searchOrdersByText = async (text, sellerId) => {
             }
         }
     });
-
     return result.body.hits.hits.map(hit => ({
         ...hit._source,
         score: hit._score

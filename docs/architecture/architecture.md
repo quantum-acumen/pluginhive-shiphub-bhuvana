@@ -1,292 +1,420 @@
 # ShipHub Architecture Walkthrough
-
 ## 1. Architecture Overview
 
-ShipHub is evolving from a single backend into two business services:
+ShipHub is a shipping management application built with React, Node.js, Express, MongoDB, PostgreSQL, AWS SQS, and Socket.IO.
 
-1. **Order Service** (`shiphub-backend`) – manages orders and currently handles several existing shipping workflows.
-2. **Tracking Service** (`shiphub-tracking`) – independently consumes order events from SQS and stores received-event records.
+The system uses synchronous communication for immediate API operations and asynchronous communication for carrier tracking-event processing.
 
-The migration is gradual. The current implementation and the intended future responsibilities are distinguished below.
-
-## 2. Architecture Diagram
+### Architecture Diagram
 
 ```mermaid
 flowchart TB
     Seller["Seller"]
     Frontend["React Frontend"]
-
-    subgraph Order["Order Service - shiphub-backend"]
-        API["Node.js + Express API"]
-        GraphQL["GraphQL API"]
-        CarrierWorker["Existing Carrier Tracking Worker"]
-        Socket["Socket.IO Server"]
-    end
-
-    subgraph Tracking["Tracking Service - shiphub-tracking"]
-        TrackingAPI["Express Service"]
-        Health["Health Endpoint"]
-        Consumer["Order Event Worker"]
-        Received["ReceivedEvent Model"]
-    end
-
+    Backend["Backend API<br/>Node.js + Express"]
+    Worker["Carrier Tracking Worker"]
     Carrier["Mock Carrier Service"]
-    OrderMongo[("MongoDB - Order and existing platform data")]
-    TrackingMongo[("MongoDB - Received event records")]
-    PostgreSQL[("PostgreSQL - Sellers and carrier data")]
-    OrderQueue["SQS - Order-to-Tracking Queue"]
-    CarrierQueue["SQS - Carrier Tracking Queue"]
-    DLQ["SQS - Dead Letter Queue"]
-    S3[("Private S3 Bucket - Labels and manifests")]
-    IAM["IAM identity - shiphub-sqs-app"]
+
+    Mongo[("MongoDB<br/>Orders, Shipments,<br/>Tracking Events, Manifests")]
+    Postgres[("PostgreSQL<br/>Sellers, Carriers,<br/>Seller-Carrier Relationships")]
+
+    SQS["AWS SQS<br/>Carrier Tracking Queue"]
+    DLQ["AWS SQS<br/>Dead Letter Queue"]
+
+    Socket["Socket.IO<br/>Seller Dashboard"]
+
+    IAM["IAM Identity<br/>shiphub-sqs-app"]
 
     Seller --> Frontend
-    Frontend <-->|"REST / GraphQL"| API
-    API --> GraphQL
 
-    API <-->|"Database queries"| OrderMongo
-    API <-->|"SQL queries"| PostgreSQL
+    Frontend <-->|"HTTP REST / GraphQL"| Backend
+    Frontend <-->|"Socket.IO connection"| Socket
+    Backend --- Socket
 
-    API <-->|"Carrier requests"| Carrier
-    Carrier -->|"Tracking webhook"| API
+    Backend <-->|"MongoDB queries"| Mongo
+    Backend <-->|"PostgreSQL queries"| Postgres
 
-    API -->|"OrderReadyForShipment event<br/>includes correlationId"| OrderQueue
-    OrderQueue -->|"Consume event"| Consumer
-    Consumer --> Received
-    Received --> TrackingMongo
+    Carrier -->|"Tracking webhook"| Backend
+    Backend -->|"SendMessage"| SQS
 
-    TrackingAPI --> Health
+    SQS -->|"ReceiveMessage"| Worker
+    Worker -->|"Process event"| Mongo
 
-    API -->|"PDF uploads and signed URLs"| S3
+    Worker -->|"Internal realtime HTTP request"| Backend
+    Worker -->|"DeleteMessage after handling"| SQS
 
-    API --- Socket
-    Socket -->|"Seller-specific live updates"| Frontend
+    SQS -->|"After configured receive limit"| DLQ
 
-    API -->|"Carrier tracking messages"| CarrierQueue
-    CarrierQueue --> CarrierWorker
-    CarrierWorker --> OrderMongo
-    CarrierQueue -->|"Failed messages after redrive limit"| DLQ
+    IAM -.->|"Queue permissions"| Backend
+    IAM -.->|"Queue permissions"| Worker
 
-    IAM -.-> API
-    IAM -.-> Consumer
-    IAM -.-> CarrierWorker
-
+    Socket -->|"Live shipment updates"| Frontend
 ```
 
-## 3. Responsibilities of Each Component
+## 2. Responsibilities of Each Component
 
 ### React Frontend
 
 - Provides the seller dashboard.
-- Allows sellers to manage orders and view shipment information.
-- Communicates with the backend using REST and GraphQL.
-- Downloads shipping labels and manifests using signed URLs.
-- Receives live shipment updates through Socket.IO.
+- Allows sellers to manage orders and shipments.
+- Communicates with the backend using REST APIs and GraphQL.
+- Establishes a Socket.IO connection to receive live shipment updates.
+- Sends the seller's JWT during the Socket.IO connection.
 
-### Order Service - shiphub-backend
+### Backend API
 
-The existing backend currently handles:
-
-- Order creation, retrieval and updates.
-- Seller authentication and authorization.
-- GraphQL and REST APIs.
-- Existing shipment and carrier operations.
-- Existing shipping-label and manifest generation workflows.
-- Uploading label and manifest PDFs to S3.
-- Generating signed download URLs.
-- Publishing OrderReadyForShipment events to SQS.
-- Existing carrier tracking-event processing and Socket.IO notifications.
-
-The existing backend is the current implementation of the Order Service and still contains functionality intended to move into the Tracking Service.
-
-### Tracking Service - shiphub-tracking
-
-The separate Tracking Service currently:
-
-- Runs as an independent Express application.
-- Exposes a `/health` endpoint.
-- Connects to MongoDB.
-- Consumes OrderReadyForShipment events from SQS.
-- Validates the event name, version, event ID and correlation ID.
-- Stores received events using the ReceivedEvent model.
-- Prevents duplicate event records using a unique event ID.
-- Logs event details, including the correlation ID.
-
-**Current implementation limitation:** The inspected Tracking Service code does not yet demonstrate that it owns shipment creation, label generation, manifest generation or carrier tracking operations.
+- Handles REST and GraphQL requests.
+- Authenticates users and checks authorization.
+- Manages orders, shipments, sellers, and carrier operations.
+- Validates incoming carrier tracking webhooks.
+- Publishes valid tracking events to AWS SQS.
+- Provides an internal endpoint for realtime notifications.
 
 ### Mock Carrier Service
 
-- Simulates external carrier operations.
-- Supports carrier-related requests.
+- Simulates external shipping carriers.
+- Provides carrier-related operations such as shipping labels and manifests.
 - Sends tracking webhook events to the backend.
+- Supports simulated carrier failures and delays for testing.
+
+### Carrier Tracking Worker
+
+- Runs as a separate background process.
+- Polls AWS SQS for tracking events.
+- Processes events independently of the original webhook request.
+- Updates shipment and order statuses.
+- Requests realtime notifications after successful status changes.
+
+## 3. Database Ownership
+
+ShipHub uses MongoDB and PostgreSQL for different types of data.
 
 ### MongoDB
 
-MongoDB stores application workflow data.
+MongoDB stores the main order and shipment workflow data.
 
-The intended ownership is:
+Collections include:
 
-- Order Service: orders and order-related information.
-- Tracking Service: received order events and, as the migration progresses, tracking-related records.
+| Collection | Responsibility |
+|---|---|
+| orders | Customer orders, seller ID, order status and shipping details |
+| shipments | Carrier details, tracking number, shipment status and status history |
+| trackingevents | Incoming carrier events, processing status, attempts and failure details |
+| manifests | Manifest references and associated shipments |
 
-The exact physical database separation must be verified from the actual MongoDB connection configuration.
+MongoDB is the source of truth for order and shipment tracking information.
+
+The tracking event model uses a unique event ID to prevent duplicate event records.
 
 ### PostgreSQL
 
-PostgreSQL stores relational platform information, including:
+PostgreSQL stores relational seller and carrier information.
 
-- Sellers.
-- Carriers.
-- Seller-carrier relationships.
+Tables defined in the database schema include:
 
-### Amazon SQS and DLQ
+| Table | Responsibility |
+|---|---|
+| sellers | Seller details, contact information, password hash and active status |
+| carriers | Carrier codes, names and tracking URL templates |
+| seller_carriers | Relationship between sellers and their enabled carriers |
 
-SQS provides asynchronous communication.
+PostgreSQL is used for relational data that benefits from primary keys, foreign keys, unique constraints and SQL queries.
 
-The Order Service publishes OrderReadyForShipment events to the order-to-tracking queue.
+### Relationship Between the Databases
 
-The Tracking Service consumes those events independently.
+The MongoDB order document stores a numeric seller ID.
 
-The existing carrier tracking workflow also uses SQS for background processing and a Dead Letter Queue for messages that exceed the configured retry limit.
+The seller record itself is stored in PostgreSQL.
 
-### Private Amazon S3 Bucket
+The application uses these identifiers to associate orders with sellers. There is no cross-database foreign key constraint between MongoDB and PostgreSQL.
 
-S3 stores generated shipping-label and manifest PDF files.
+## 4. Tracking Event: Complete Request Lifecycle
 
-The existing backend uploads these files and provides signed download URLs through GraphQL.
+Consider a carrier reporting that a shipment has moved to IN_TRANSIT.
 
-The bucket is private so users access files through temporary signed URLs rather than public object access.
+### Step 1: Carrier sends a webhook
 
-### Socket.IO
+The mock carrier sends a POST request to:
 
-The existing backend uses Socket.IO to deliver seller-specific shipment updates to the frontend.
+`POST /webhooks/carrier`
 
-## 4. Correlation ID Flow
+The request includes:
 
-Correlation IDs help trace one operation across service boundaries.
+- Event ID
+- Carrier code
+- Shipment ID
+- Tracking number
+- Event type
+- Event timestamp
 
-The current order-event flow is:
+The backend authenticates the request using `CARRIER_WEBHOOK_SECRET`.
 
-1. The Order Service receives a request and establishes a correlation ID.
-2. The Order Service includes that ID in the OrderReadyForShipment event.
-3. The event is published to the order-to-tracking SQS queue.
-4. The Tracking Service consumes the event.
-5. The Tracking Service logs the same correlation ID with the event ID.
+It also applies rate limiting and validates the request body.
 
-This allows developers to search both services' logs using the same correlation ID.
+Invalid authentication returns HTTP 401. Invalid event data returns HTTP 400.
 
-The Tracking Service also accepts an incoming `x-correlation-id` header for HTTP requests and generates an ID when a valid one is not provided.
+### Step 2: Backend publishes the event to SQS
+
+After validation, the backend calls `sendCarrierTrackingEvent()`.
+
+The SQS service uses `SendMessageCommand` to publish the event to the configured tracking queue.
+
+After successful publishing, the backend returns HTTP 202 Accepted with the SQS message ID.
+
+The backend does not wait for the shipment to finish processing.
+
+### Step 3: Worker receives the event
+
+The carrier tracking worker independently polls SQS.
+
+Its current configuration includes:
+
+- Long polling: 20 seconds
+- Maximum messages per receive: 1
+- Visibility timeout: 60 seconds
+
+The worker parses the message and calls `processCarrierTrackingEvent()`.
+
+### Step 4: Event validation and duplicate prevention
+
+The worker validates the event and creates a tracking event record in MongoDB.
+
+The event ID has a unique database index.
+
+The worker then attempts to claim the event using an atomic database operation.
+
+The claim contains:
+
+- A unique claim token
+- Processing status
+- A lease expiration time
+- An incremented attempt count
+
+The processing lease is 70 seconds, longer than the worker's 60-second SQS visibility timeout.
+
+Only the worker holding the current claim token can update the event's processing result.
+
+Already processed, ignored or rejected events are not applied again.
+
+### Step 5: Shipment status update
+
+The worker calls the shipment tracking service.
+
+The service verifies:
+
+- Shipment ID
+- Carrier code
+- Tracking number
+- Existing shipment status
+- Whether the event ID has already been applied
+
+It checks the allowed shipment state transitions.
+
+For example:
+
+`PICKED_UP -> IN_TRANSIT -> DELIVERED`
+
+The shipment update uses a conditional MongoDB update. It checks the previous status and event ID before changing the status and adding an entry to status history.
+
+This helps prevent concurrent workers from applying the same event twice.
+
+### Step 6: Order status update
+
+After the shipment status changes, the corresponding order status is updated.
+
+The mapping includes:
+
+| Shipment status | Order status |
+|---|---|
+| LABEL_CREATED | PROCESSING |
+| MANIFESTED | PROCESSING |
+| PICKED_UP | SHIPPED |
+| IN_TRANSIT | SHIPPED |
+| DELIVERED | DELIVERED |
+| CANCELLED | CANCELLED |
+
+The tracking event is then marked as PROCESSED in MongoDB.
+
+### Step 7: Realtime notification
+
+When a tracking event is successfully applied, the worker calls:
+
+`POST /internal/realtime/shipment-status`
+
+The request includes the event ID and shipment ID and is authenticated using `REALTIME_INTERNAL_SECRET`.
+
+The backend verifies the processed tracking event, finds the shipment and related order, and determines the seller ID from the order record.
+
+It then emits:
+
+`shipment:status_updated`
+
+The Socket.IO server sends the update to the room belonging to that seller:
+
+`seller:<sellerId>`
+
+The seller's dashboard receives the update without requiring a page refresh.
+
+### Step 8: SQS message acknowledgement
+
+After successful processing, the worker deletes the SQS message.
+
+Duplicate and ignored events are also acknowledged and deleted.
+
+Temporary failures are not deleted, allowing SQS to make the message available again after its visibility timeout.
 
 ## 5. Synchronous and Asynchronous Communication
 
 ### Synchronous communication
 
-The caller waits for an immediate response.
+Synchronous communication means the caller waits for the immediate response.
 
 Examples:
 
-- React frontend to backend REST and GraphQL APIs.
-- Backend to MongoDB and PostgreSQL.
-- Backend to mock carrier API requests.
-- Frontend Socket.IO connection and authentication.
-- Frontend requesting signed download URLs.
+1. React frontend to backend REST and GraphQL APIs.
+2. Backend to PostgreSQL and MongoDB queries.
+3. Backend to mock carrier API requests.
+4. Carrier webhook request to backend validation and SQS publishing.
+5. Worker to backend internal realtime endpoint.
+6. Socket.IO connection authentication.
 
 ### Asynchronous communication
 
-The sender publishes a message and the consumer processes it separately.
+Asynchronous communication means the original caller does not wait for the complete background operation.
 
 Example:
 
-1. Order Service publishes OrderReadyForShipment to SQS.
-2. SQS stores the message.
-3. Tracking Service receives it independently.
-4. Tracking Service validates and stores the event.
-5. The original order request does not wait for the Tracking Service to finish processing.
+1. Backend publishes a tracking event to SQS.
+2. Backend returns HTTP 202.
+3. Worker receives the event later.
+4. Worker processes the event and updates the databases.
+5. Worker requests a realtime notification.
+6. Dashboard receives the update through Socket.IO.
 
-The existing carrier tracking workflow also uses SQS and a background worker.
+This design keeps the webhook response independent of the time required for shipment processing.
 
-## 6. Failure Handling
+## 6. Failure Handling and Reliability
 
-### Tracking Service unavailable
+### Invalid webhook
 
-- The Order Service can publish events to SQS while the Tracking Service is unavailable, provided SQS is available.
-- Messages remain queued until a consumer processes them.
-- The Tracking Service can consume pending messages after recovery.
+- Missing or incorrect webhook secret is rejected.
+- Invalid event data is rejected.
+- Rate limiting protects the webhook endpoint.
 
-### Duplicate order event
+### Duplicate event
 
-- Each event contains a unique event ID.
-- The ReceivedEvent model enforces uniqueness.
-- Duplicate event records are ignored.
+- Unique event ID prevents duplicate tracking event records.
+- Claim tokens prevent multiple workers from owning the same processing attempt.
+- Shipment status history records applied event IDs.
+- Already applied events are treated as duplicates.
 
-### Invalid event
+### Invalid shipment transition
 
-- The Tracking Service validates the event contract.
-- Invalid events are not stored as valid received-event records.
-- Processing failures are logged, and the message is not deleted by the worker's error path.
+If an event cannot be applied to the current shipment status, the event is marked as ignored rather than repeatedly retried.
 
-### Carrier tracking processing failure
+### Temporary processing failure
 
-- The existing carrier tracking worker processes messages independently.
-- Failed messages can be retried by SQS.
-- Messages that exceed the configured redrive limit can reach the DLQ.
+If processing encounters a temporary error:
 
-### S3 download
+- The tracking event is marked RETRYABLE when possible.
+- The SQS message is not deleted.
+- SQS makes the message visible again after the visibility timeout.
+- The worker gets another opportunity to process it.
 
-- The bucket remains private.
-- The backend checks shipment or manifest ownership before returning a signed URL.
-- Signed URLs provide temporary access to the requested PDF.
+### Dead Letter Queue
 
-## 7. IAM and AWS Configuration
+SQS uses a configured redrive policy to move messages to the Dead Letter Queue after the configured maximum receive count.
 
-The application uses the dedicated IAM identity:
+The DLQ helps isolate messages that repeatedly fail processing.
+
+The DLQ can be inspected to investigate failures and decide whether a message should be corrected and replayed.
+
+### Realtime notification failure
+
+If the realtime notification request fails, the worker logs `REALTIME_NOTIFICATION_FAILED`.
+
+The worker still deletes the successfully processed SQS message.
+
+This prevents a dashboard notification failure from causing the shipment event itself to be processed repeatedly.
+
+The shipment and order data remain stored in MongoDB, but that particular live notification can be lost.
+
+## 7. IAM and AWS SQS Configuration
+
+The application uses a dedicated IAM identity:
 
 `shiphub-sqs-app`
 
-The identity provides the AWS permissions required by the application components.
+This identity is used by the backend and tracking worker for their required SQS operations.
 
-The application uses environment variables such as:
+The backend needs permission to publish messages.
 
-- `AWS_REGION`
+The worker needs permission to receive and delete messages and access the queue attributes required by its operation.
+
+The application receives AWS credentials through environment variables:
+
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
+- `AWS_REGION`
 - `SQS_QUEUE_URL`
-- `ORDER_TO_TRACKING_QUEUE_URL`
 
-S3 configuration also includes the relevant bucket and region settings.
+The personal AWS credentials directory is not mounted into the application containers.
 
-The application should use least-privilege IAM permissions. AWS credentials must not be committed to the repository or exposed in documentation.
+The IAM policy should follow least-privilege access and grant only the required actions on the relevant queue resources.
 
-## 8. Current Implementation vs Intended Architecture
+## 8. Configuration
 
-The service split is being introduced gradually.
+Important configuration variables include:
 
-| Responsibility | Current implementation |
+| Variable | Purpose |
 |---|---|
-| Order management | Existing backend |
-| Seller authentication | Existing backend |
-| Publishing order events | Existing backend |
-| Consuming OrderReadyForShipment | Tracking Service |
-| Storing received order events | Tracking Service |
-| Existing shipment operations | Existing backend |
-| Existing label generation | Existing backend |
-| Existing manifest generation | Existing backend |
-| S3 uploads and signed download URLs | Existing backend |
-| Existing carrier tracking worker | Existing backend |
-| Seller-specific Socket.IO updates | Existing backend |
+| MONGO_URI | MongoDB connection |
+| PG_HOST | PostgreSQL host |
+| PG_PORT | PostgreSQL port |
+| PG_DATABASE | PostgreSQL database |
+| PG_USER | PostgreSQL username |
+| PG_PASSWORD | PostgreSQL password |
+| AWS_REGION | AWS region |
+| AWS_ACCESS_KEY_ID | Dedicated application access key |
+| AWS_SECRET_ACCESS_KEY | Dedicated application secret key |
+| SQS_QUEUE_URL | Tracking event queue URL |
+| CARRIER_WEBHOOK_SECRET | Authenticates carrier webhooks |
+| REALTIME_INTERNAL_SECRET | Authenticates worker-to-backend realtime requests |
+| REALTIME_BACKEND_URL | Backend URL used by the worker |
+| JWT_SECRET | Verifies seller JWTs |
+| FRONTEND_URL | Configures frontend CORS origin |
+| CARRIER_API_URL | Mock carrier API URL |
 
-The long-term direction is to move shipment and tracking responsibilities into the Tracking Service while keeping order management in the Order Service.
+Actual secret values must be stored in the local `.env` file or an appropriate secrets manager.
 
-The migration must be completed and tested before the documentation describes those responsibilities as fully transferred.
+The `.env` file must not be committed to Git.
 
-## 9. Conclusion
+The project also supports Docker Compose for starting MongoDB, PostgreSQL, the mock carrier, the backend and the tracking worker.
 
-ShipHub is evolving towards two services with clearer business responsibilities.
+## 9. Known Limitations and Future Improvements
 
-The Order Service currently manages orders and continues to handle existing platform and shipping workflows.
+1. **Database consistency:** Shipment and order status updates are separate MongoDB operations. They are not currently wrapped in a single MongoDB transaction. A failure between the two operations can leave their statuses temporarily inconsistent.
 
-The Tracking Service is independently deployed and currently consumes versioned order events through SQS, stores received-event records and logs correlation IDs.
+2. **Realtime delivery:** Realtime notification failures are logged, but there is no durable notification outbox or independent retry mechanism. The dashboard may miss a live notification.
 
-Amazon SQS provides asynchronous communication, PostgreSQL stores relational seller and carrier data, MongoDB stores application workflow records, S3 stores private PDF files and Socket.IO delivers existing live dashboard updates.
+3. **DLQ recovery:** Messages reaching the DLQ require investigation and an appropriate replay or correction process.
 
-This gradual migration provides a foundation for independent service ownership without claiming that functionality has moved before the implementation is complete.
+4. **At-least-once delivery:** SQS may deliver a message more than once. The application uses event IDs and idempotency checks to prevent duplicate business updates; this is not exactly-once message delivery.
+
+5. **Monitoring:** Production deployment should include monitoring and alerts for queue depth, DLQ messages, worker failures and processing delays.
+
+6. **Cross-database relationships:** MongoDB and PostgreSQL do not share database-level foreign key constraints. The application must maintain the relationship between seller IDs and orders.
+
+7. **Live dashboard recovery:** If a dashboard is disconnected or misses a notification, it should retrieve the latest persisted order and shipment state from the backend.
+
+## 10. Conclusion
+
+ShipHub separates immediate API operations from background tracking-event processing.
+
+The backend accepts and queues carrier events, while a dedicated worker processes them independently.
+
+MongoDB stores order and shipment workflow data, PostgreSQL stores relational seller and carrier data, and SQS provides asynchronous message delivery with retry and DLQ handling.
+
+Socket.IO provides seller-specific live shipment updates.
+
+Together, these components provide a foundation for a shipping system that supports asynchronous processing, duplicate protection, failure handling and realtime dashboard updates.

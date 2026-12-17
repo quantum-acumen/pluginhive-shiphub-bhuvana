@@ -1,4 +1,3 @@
-
 import { createClient } from "redis";
 import { createHash } from "node:crypto";
 import writeLog from "../utils/logger.js";

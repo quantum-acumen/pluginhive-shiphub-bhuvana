@@ -1,4 +1,3 @@
-
 export const ORDER_EVENTS = {
     CREATED: "OrderCreated",
     READY_FOR_SHIPMENT: "OrderReadyForShipment",

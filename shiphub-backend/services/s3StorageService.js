@@ -27,7 +27,6 @@ const s3Client = new S3Client({
         }
         : {})
 });
-
 export const uploadPdf = async ({ key, base64Data }) => {
     if (!bucketName) {
         throw new Error("S3_BUCKET_NAME is not configured");
