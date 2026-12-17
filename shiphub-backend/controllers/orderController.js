@@ -216,7 +216,8 @@ export const updateOrderController = async (req, res, next) => {
         const updatedOrder = await updateOrder(
             id,
             updates,
-            req.seller.id
+            req.seller.id,
+            req.correlationId
         );
         if (!updatedOrder) {
             return res.status(404).json({

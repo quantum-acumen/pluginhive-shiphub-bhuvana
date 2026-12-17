@@ -216,7 +216,8 @@ export const processCarrierTrackingEvent = async (payload) => {
             carrierCode: eventData.carrierCode,
             trackingNumber: eventData.trackingNumber,
             eventId: eventData.eventId,
-            nextStatus: eventData.eventType
+            nextStatus: eventData.eventType,
+            correlationId: payload.correlationId
         });
 
         if (result.outcome === "NOT_FOUND") {

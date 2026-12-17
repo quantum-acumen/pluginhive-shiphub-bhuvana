@@ -103,7 +103,7 @@ const requireOwnedManifest = async (manifestId, sellerId) => {
     }
     return manifest;
 };
-const loadRatesForOrder = async (order) => {
+const loadRatesForOrder = async (order) => {  // req shipping rates
     if (!order) {
         throw new GraphQLError("Order not found", {
             extensions: { code: "NOT_FOUND" }
@@ -250,6 +250,7 @@ export const resolvers = {
 
             return await requireOwnedOrder(id, seller.id);
         },
+        
 
         sellers: async (_, __, context) => {
             requireAdmin(context);
@@ -361,7 +362,7 @@ export const resolvers = {
                 });
             }
 
-            return await createSignedPdfUrl(shipment.labelS3Key);
+            return await createSignedPdfUrl(shipment.labelS3Key); //aws generate temporary link
         },
 
         manifestDownloadUrl: async (_, { manifestId }, context) => {
@@ -496,6 +497,7 @@ export const resolvers = {
                 context.correlationId
             );
 
+
             if (result.conflict) {
                 throw new GraphQLError(
                     "Idempotency key was already used with different order details",
@@ -509,11 +511,10 @@ export const resolvers = {
 
         generateShippingLabel: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
-
             try {
                 const order = await requireOwnedOrder(orderId, seller.id);
-                const pickup = await loadPickupForShipment(order);
-                const shipment = await generateShippingLabel(order, pickup);
+                const pickup = await loadPickupForShipment(order);  // address
+                const shipment = await generateShippingLabel(order, pickup); 
                 try {
                     await publishOrderReadyForShipment({
                         order,
@@ -540,7 +541,11 @@ export const resolvers = {
             try {
                 await requireOwnedShipment(shipmentId, seller.id);
 
-                return await updateShipmentStatus(shipmentId, status);
+                return await updateShipmentStatus(
+                    shipmentId,
+                    status,
+                    context.correlationId
+                );
             } catch (error) {
                 handleShipmentError(error);
             }
@@ -561,7 +566,10 @@ export const resolvers = {
                     await requireOwnedShipment(shipmentId, seller.id);
                 }
 
-                return await createShipmentManifest(shipmentIds);
+                return await createShipmentManifest(
+                    shipmentIds,
+                    context.correlationId
+                );
             } catch (error) {
                 handleShipmentError(error);
             }
@@ -595,8 +603,12 @@ export const resolvers = {
                     { extensions: { code: "BAD_USER_INPUT" } }
                 );
             }
-
-            return await updateOrder(id, input, seller.id);
+            return await updateOrder(
+                id,
+                input,
+                seller.id,
+                context.correlationId
+            );
         },
 
         selectShippingRate: async (

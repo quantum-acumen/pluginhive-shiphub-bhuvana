@@ -26,8 +26,7 @@ const publishCreatedEvent = async (order, correlationId) => {
         });
     }
 };
-const publishUpdatedEvent = async (order) => {
-    const correlationId = randomUUID();
+const publishUpdatedEvent = async (order, correlationId) => {
 
     try { 
         await publishOrderUpdated({
@@ -146,7 +145,12 @@ export const getOrderById = async (id, sellerId = null) => {
     return await Order.findOne(filter);
 };
 
-export const updateOrder = async (id, updates, sellerId = null) => {
+export const updateOrder = async (
+    id,
+    updates,
+    sellerId = null,
+    correlationId
+) => {
     const filter = { id };
 
     if (sellerId !== null) {
@@ -198,7 +202,7 @@ export const updateOrder = async (id, updates, sellerId = null) => {
     );
 
     if (updatedOrder) {
-        await publishUpdatedEvent(updatedOrder);
+        await publishUpdatedEvent(updatedOrder, correlationId);
     }
 
     return updatedOrder;
@@ -237,10 +241,7 @@ export const searchOrdersByFilters = async (
     }
 
     if (filters.carrier) {
-        query.carrier = {
-            $regex: filters.carrier,
-            $options: "i"
-        };
+        query.carrier = filters.carrier;
     }
 
     if (filters.trackingNumber) {

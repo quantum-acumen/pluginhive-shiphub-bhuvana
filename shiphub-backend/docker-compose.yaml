@@ -130,6 +130,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub
       PROJECTION_DELAY_MS: ${PROJECTION_DELAY_MS:-0}
+      OPENSEARCH_URL: http://opensearch:9200
     depends_on:
       - mongodb
   jaeger:
