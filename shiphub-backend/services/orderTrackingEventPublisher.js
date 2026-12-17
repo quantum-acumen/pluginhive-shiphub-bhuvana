@@ -23,19 +23,15 @@ const publishEvent = async (event) => {
         `publish-${event.eventName}`,
         async (span) => {
             const startedAt = performance.now();
-
             try {
                 const queueUrl = process.env.ORDER_TO_TRACKING_QUEUE_URL;
-
                 if (!queueUrl) {
                     throw new Error(
                         "ORDER_TO_TRACKING_QUEUE_URL is not configured"
                     );
                 }
-
                 const traceContext = {};
                 propagation.inject(context.active(), traceContext);
-
                 const messageAttributes = {};
 
                 for (const [key, value] of Object.entries(traceContext)) {
@@ -44,7 +40,6 @@ const publishEvent = async (event) => {
                         StringValue: value
                     };
                 }
-
                 const response = await sqsClient.send(
                     new SendMessageCommand({
                         QueueUrl: queueUrl,
@@ -52,7 +47,6 @@ const publishEvent = async (event) => {
                         MessageAttributes: messageAttributes
                     })
                 );
-
                 log("info", "Order event published", {
                     correlationId: event.correlationId,
                     traceId: span.spanContext().traceId,
@@ -130,7 +124,7 @@ export const publishShipmentStatusChanged = async ({
     carrier,
     trackingNumber,
     statusVersion,
-    correlationId = randomUUID()
+    correlationId 
 }) => {
     const event = createShipmentStatusChangedEvent({
         orderId,
@@ -149,7 +143,7 @@ export const publishShipmentStatusChanged = async ({
 export const publishOrderUpdated = async ({
     order,
     orderStatusVersion,
-    correlationId = randomUUID()
+    correlationId 
 }) => {
     const event = createOrderUpdatedEvent({
         order,

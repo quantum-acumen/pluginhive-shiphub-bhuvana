@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 import Shipment from "../models/shipment.js";
 import Manifest from "../models/manifest.js";
@@ -41,7 +40,7 @@ const orderStatusForShipment = {
     DELIVERED: "DELIVERED",
     CANCELLED: "CANCELLED"
 };
-const publishShipmentProjectionEvent = async (shipment) => {
+const publishShipmentProjectionEvent = async (shipment, correlationId) => {
     try {
         const order = await Order.findOne({ id: shipment.orderId });
 
@@ -49,7 +48,7 @@ const publishShipmentProjectionEvent = async (shipment) => {
             throw new Error(`Order not found: ${shipment.orderId}`);
         }
 
-        await publishShipmentStatusChanged({
+        await publishShipmentStatusChanged({ // event
             orderId: order.id,
             sellerId: order.sellerId,
             shipmentId: String(shipment._id),
@@ -57,7 +56,8 @@ const publishShipmentProjectionEvent = async (shipment) => {
             orderStatus: order.status,
             carrier: shipment.carrierName,
             trackingNumber: shipment.trackingNumber,
-            statusVersion: shipment.statusHistory.length
+            statusVersion: shipment.statusHistory.length,
+            correlationId
         });
     } catch (error) {
         logger("error", "Failed to publish shipment projection event", {
@@ -154,12 +154,10 @@ export const generateShippingLabel = async (order, pickup) => {
             currency: order.selectedShippingRate.currency,
             estimatedDeliveryDays:
                 order.selectedShippingRate.estimatedDeliveryDays,
-
             pickupAddress: {
                 city: pickup.city,
                 postalCode: pickup.pickupPincode
             },
-
             deliveryAddress: {
                 street: order.shippingAddress.street,
                 city: order.shippingAddress.city,
@@ -167,7 +165,6 @@ export const generateShippingLabel = async (order, pickup) => {
                 postalCode: order.shippingAddress.postalCode,
                 country: order.shippingAddress.country
             },
-
             packageDetails: order.packageDetails,
             status: "PENDING",
             statusHistory: [
@@ -309,7 +306,7 @@ export const updateShipmentStatus = async (
 
 /* -------------------- CREATE SHIPMENT MANIFEST -------------------- */
 
-export const createShipmentManifest = async (shipmentIds) => {
+export const createShipmentManifest = async (shipmentIds, correlationId) => {
     if (!Array.isArray(shipmentIds) || shipmentIds.length === 0) {
         throw new Error("At least one shipment is required");
     }
@@ -357,18 +354,15 @@ export const createShipmentManifest = async (shipmentIds) => {
             "A shipment is already assigned to a manifest"
         );
     }
-
     // Request manifest generation from the carrier.
     const carrierManifest = await createCarrierManifest({
         carrierCode: first.carrierCode,
         shipmentIds: shipments.map(s => String(s._id)),
         trackingNumbers: shipments.map(s => s.trackingNumber)
     });
-
     // Upload the actual manifest PDF to S3.
     const manifestS3Key =
         `manifests/${carrierManifest.manifestReference}.pdf`;
-
     await uploadPdf({
         key: manifestS3Key,
         base64Data: carrierManifest.manifestPdfBase64
@@ -401,7 +395,7 @@ export const createShipmentManifest = async (shipmentIds) => {
             shipment.orderId,
             "MANIFESTED"
         );
-        await publishShipmentProjectionEvent(shipment);
+        await publishShipmentProjectionEvent(shipment, correlationId);
     }
 
     return manifest;
@@ -424,7 +418,8 @@ export const applyCarrierTrackingEvent = async ({
     carrierCode,
     trackingNumber,
     eventId,
-    nextStatus
+    nextStatus,
+    correlationId
 }) => {
     if (!mongoose.isValidObjectId(shipmentId)) {
         throw new Error("Invalid shipment ID");
@@ -462,10 +457,10 @@ export const applyCarrierTrackingEvent = async ({
         };
     }
 
-    const previousStatus = shipment.status;
+    const previousStatus = shipment.status; //add new status
 
     // Atomic update: only one worker can apply this event.
-    const updatedShipment = await Shipment.findOneAndUpdate(
+    const updatedShipment = await Shipment.findOneAndUpdate( //find corrext doc
         {
             _id: shipmentId,
             carrierCode,
@@ -479,7 +474,7 @@ export const applyCarrierTrackingEvent = async ({
             $set: {
                 status: nextStatus
             },
-            $push: {
+            $push: { //push to status history
                 statusHistory: {
                     eventId,
                     status: nextStatus,
@@ -500,7 +495,7 @@ export const applyCarrierTrackingEvent = async ({
             nextStatus
         );
 
-        await publishShipmentProjectionEvent(updatedShipment);
+        await publishShipmentProjectionEvent(updatedShipment, correlationId);
 
         return {
             outcome: "APPLIED",

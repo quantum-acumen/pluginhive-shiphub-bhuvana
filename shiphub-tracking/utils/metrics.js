@@ -32,3 +32,7 @@ export const projectionLagSeconds = new Gauge({
     name: "shiphub_projection_lag_seconds",
     help: "Time between an order event occurring and its projection being processed"
 });
+export const searchIndexLagSeconds = new Gauge({
+    name: "shiphub_search_index_lag_seconds",
+    help: "Time between order event creation and successful OpenSearch indexing"
+});

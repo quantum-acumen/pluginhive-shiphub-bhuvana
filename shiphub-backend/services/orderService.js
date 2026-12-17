@@ -18,7 +18,6 @@ const publishCreatedEvent = async (order, correlationId) => {
         });
     } catch (error) {
         orderCreatedPublishFailuresTotal.inc();
-
         log("error", "Failed to publish OrderCreated event", {
             orderId: order.id,
             correlationId,
@@ -27,8 +26,7 @@ const publishCreatedEvent = async (order, correlationId) => {
         });
     }
 };
-const publishUpdatedEvent = async (order) => {
-    const correlationId = randomUUID();
+const publishUpdatedEvent = async (order, correlationId) => {
 
     try { 
         await publishOrderUpdated({
@@ -147,7 +145,12 @@ export const getOrderById = async (id, sellerId = null) => {
     return await Order.findOne(filter);
 };
 
-export const updateOrder = async (id, updates, sellerId = null) => {
+export const updateOrder = async (
+    id,
+    updates,
+    sellerId = null,
+    correlationId
+) => {
     const filter = { id };
 
     if (sellerId !== null) {
@@ -199,7 +202,7 @@ export const updateOrder = async (id, updates, sellerId = null) => {
     );
 
     if (updatedOrder) {
-        await publishUpdatedEvent(updatedOrder);
+        await publishUpdatedEvent(updatedOrder, correlationId);
     }
 
     return updatedOrder;
@@ -224,4 +227,83 @@ export const saveSelectedShippingRate = async (
     };
     order.carrier = rate.carrierName;
     return await order.save();
+};
+export const searchOrdersByFilters = async (
+    filters,
+    sellerId
+) => {
+    const query = {
+        sellerId: Number(sellerId)
+    };
+
+    if (filters.status) {
+        query.status = filters.status.toUpperCase();
+    }
+
+    if (filters.carrier) {
+        query.carrier = filters.carrier;
+    }
+
+    if (filters.trackingNumber) {
+        query.trackingNumber = filters.trackingNumber;
+    }
+
+    if (filters.from || filters.to) {
+        query.createdAt = {};
+
+        if (filters.from) {
+            query.createdAt.$gte = new Date(filters.from);
+        }
+
+        if (filters.to) {
+            query.createdAt.$lte = new Date(filters.to);
+        }
+    }
+
+    const orders = await Order.find(query)
+        .sort({ createdAt: -1 })
+        .limit(50);
+
+    return orders;
+};
+
+export const explainOrderSearch = async (
+    filters,
+    sellerId
+) => {
+    const query = {
+        sellerId: Number(sellerId)
+    };
+
+    if (filters.status) {
+        query.status = filters.status.toUpperCase();
+    }
+
+    if (filters.carrier) {
+        query.carrier = {
+            $regex: filters.carrier,
+            $options: "i"
+        };
+    }
+
+    if (filters.trackingNumber) {
+        query.trackingNumber = filters.trackingNumber;
+    }
+
+    if (filters.from || filters.to) {
+        query.createdAt = {};
+
+        if (filters.from) {
+            query.createdAt.$gte = new Date(filters.from);
+        }
+
+        if (filters.to) {
+            query.createdAt.$lte = new Date(filters.to);
+        }
+    }
+
+    return Order.find(query)
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .explain("executionStats");
 };

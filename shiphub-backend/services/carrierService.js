@@ -69,12 +69,12 @@ export const getAvailableCarrierCodesForSeller = async (sellerId) => {
          FROM carriers c
          WHERE c.is_active = TRUE
            AND (
-               NOT EXISTS (
+               NOT EXISTS (  
                    SELECT 1
                    FROM seller_carriers sc
                    WHERE sc.seller_id = $1
                )
-               OR EXISTS (
+               OR EXISTS (     
                    SELECT 1
                    FROM seller_carriers sc
                    WHERE sc.seller_id = $1
