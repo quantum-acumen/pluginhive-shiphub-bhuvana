@@ -7,7 +7,6 @@ import {
     trace,
     SpanStatusCode
 } from "@opentelemetry/api";
-
 import sqsClient from "../config/sqs.js";
 import log from "../utils/logger.js";
 import {
@@ -17,7 +16,6 @@ import {
     createOrderUpdatedEvent
 } from "../events/orderEvents.js";
 const tracer = trace.getTracer("shiphub-order-service");
-
 const publishEvent = async (event) => {
     return tracer.startActiveSpan(
         `publish-${event.eventName}`,
@@ -84,7 +82,6 @@ const publishEvent = async (event) => {
         }
     );
 };
-
 export const publishOrderCreated = async ({
     order,
     correlationId = randomUUID()
@@ -96,7 +93,6 @@ export const publishOrderCreated = async ({
 
     return publishEvent(event);
 };
-
 export const publishOrderReadyForShipment = async ({
     order,
     pickup,
@@ -114,7 +110,6 @@ export const publishOrderReadyForShipment = async ({
 
     return publishEvent(event);
 };
-
 export const publishShipmentStatusChanged = async ({
     orderId,
     sellerId,

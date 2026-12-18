@@ -88,8 +88,6 @@ export const getAvailableCarrierCodesForSeller = async (sellerId) => {
 
     return result.rows.map((row) => row.carrier_code);
 };
-
-
 // Return carrier assignments for one seller. This data is intended for admin management.
 export const getSellerCarrierAssignments = async (sellerId) => {
     const result = await postgresPool.query(
@@ -110,7 +108,6 @@ export const getSellerCarrierAssignments = async (sellerId) => {
     );
     return result.rows;
 };
-
 export const assignCarrierToSeller = async ({
     seller_id,
     carrier_id,
@@ -132,7 +129,6 @@ export const assignCarrierToSeller = async ({
     await invalidateRateCache();
     return result.rows[0];
 };
-
 export const updateSellerCarrierStatus = async (sellerId, carrierId, isEnabled) => {
     const result = await postgresPool.query(
         `UPDATE seller_carriers

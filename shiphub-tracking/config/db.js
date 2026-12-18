@@ -1,9 +1,6 @@
 import mongoose from "mongoose";
 import writeLog from "../utils/logger.js";
-
-const MONGO_URI =
-    process.env.MONGO_URI ||
-    "mongodb://127.0.0.1:27017/shiphub_tracking";
+import { MONGO_URI } from "./databaseConfig.js";
 
 const connectDB = async () => {
     const maxAttempts = 10;

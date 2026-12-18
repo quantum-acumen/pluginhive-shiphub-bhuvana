@@ -188,3 +188,107 @@ jobs:
 
           echo "Migration passed. Running it twice was successful."
     
+  deployment-plan-check:
+    name: Validate AWS deployment plan
+    needs: test-and-build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate ECS task definition JSON
+        run: |
+          set -e
+          for file in docs/day40/task-definitions/*.json; do
+            python3 -m json.tool "$file" > /dev/null
+            echo "VALID: $file"
+          done
+
+      - name: Reject latest image tags
+        run: |
+          if grep -R '"image".*:latest' docs/day40/task-definitions/; then
+            echo "Task definitions must use immutable image tags, not latest."
+            exit 1
+          fi
+
+      - name: Confirm all four task definitions exist
+        run: |
+          test -f docs/day40/task-definitions/backend-api.json
+          test -f docs/day40/task-definitions/carrier-tracking-worker.json
+          test -f docs/day40/task-definitions/tracking-service.json
+          test -f docs/day40/task-definitions/database-migration.json
+          echo "All four task definition files are present."
+
+      - name: Validate required ECS configuration
+        run: |
+          python3 - <<'PYVALIDATE'
+          import json
+          from pathlib import Path
+
+          directory = Path("docs/day40/task-definitions")
+          for path in sorted(directory.glob("*.json")):
+              data = json.loads(path.read_text())
+              container = data["containerDefinitions"][0]
+
+              assert data.get("cpu"), f"{path.name}: CPU missing"
+              assert data.get("memory"), f"{path.name}: memory missing"
+              assert data.get("executionRoleArn"), f"{path.name}: execution role missing"
+              assert data.get("taskRoleArn"), f"{path.name}: task role missing"
+              assert container.get("image", "").endswith(":<GIT_SHA>"), f"{path.name}: expected SHA image tag"
+              assert container.get("logConfiguration", {}).get("logDriver") == "awslogs", f"{path.name}: awslogs missing"
+
+              for secret in container.get("secrets", []):
+                  assert secret.get("valueFrom", "").startswith("/shiphub/prod/"), f"{path.name}: invalid secret reference"
+
+              if path.name == "database-migration.json":
+                  assert not container.get("healthCheck"), "Migration must not require an HTTP health check"
+              else:
+                  assert container.get("healthCheck"), f"{path.name}: health check missing"
+
+              print(f"VALID ECS configuration: {path.name}")
+
+          print("All ECS configuration checks passed.")
+          PYVALIDATE
+
+  deploy-aws:
+    name: Deploy ShipHub to AWS
+    needs: [test-and-build, deployment-plan-check]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate AWS deployment configuration
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -e
+          test -n "$AWS_ROLE_ARN" || {
+            echo "AWS_ROLE_ARN repository variable is missing"
+            exit 1
+          }
+          test -n "$AWS_REGION" || {
+            echo "AWS_REGION repository variable is missing"
+            exit 1
+          }
+          echo "AWS deployment configuration is present."
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity

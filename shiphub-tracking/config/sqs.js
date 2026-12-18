@@ -1,6 +1,4 @@
-
 import { SQSClient } from "@aws-sdk/client-sqs";
-
 const endpoint = process.env.SQS_ENDPOINT;
 
 const sqsClient = new SQSClient({

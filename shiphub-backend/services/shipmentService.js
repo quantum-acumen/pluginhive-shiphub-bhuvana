@@ -11,7 +11,6 @@ import {
 import { uploadPdf } from "./s3StorageService.js";
 import { publishShipmentStatusChanged } from "./orderTrackingEventPublisher.js";
 /* -------------------- SHIPMENT STATUS TRANSITIONS -------------------- */
-
 export const allowedTransitions = {
     PENDING: ["LABEL_CREATED", "LABEL_FAILED", "CANCELLED"],
     LABEL_FAILED: ["LABEL_CREATED", "CANCELLED"],
@@ -241,7 +240,6 @@ export const generateShippingLabel = async (order, pickup) => {
 
     } catch (error) {
         shipment.labelError = error.message;
-
         addHistory(
             shipment,
             "LABEL_FAILED",

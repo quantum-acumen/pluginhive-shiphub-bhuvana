@@ -24,7 +24,6 @@ const callCarrierAPI = async (endpoint, payload) => {
                 ? "Carrier API request timed out"
                 : "Carrier service is unavailable"
         );
-
         carrierError.code =
             error.name === "TimeoutError" ||
             error.name === "AbortError"
@@ -33,7 +32,6 @@ const callCarrierAPI = async (endpoint, payload) => {
 
         throw carrierError;
     }
-
     let result;
     try {
         result = await response.json();
@@ -77,9 +75,7 @@ export const generateCarrierLabel = async (shipment) => { //comm
             serviceType: shipment.serviceType
         }
     );
-
     const label = result.label;
-
     if (
         !label ||
         !label.trackingNumber ||
@@ -95,11 +91,8 @@ export const generateCarrierLabel = async (shipment) => { //comm
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
-
     return label;
 };
-
-
 export const createCarrierManifest = async (manifest) => {
     const result = await callCarrierAPI(
         "/api/manifests",
@@ -109,9 +102,7 @@ export const createCarrierManifest = async (manifest) => {
             trackingNumbers: manifest.trackingNumbers
         }
     );
-
     const carrierManifest = result.manifest;
-
     if (
         !carrierManifest ||
         !carrierManifest.manifestReference ||
@@ -125,6 +116,5 @@ export const createCarrierManifest = async (manifest) => {
         error.code = "CARRIER_INVALID_RESPONSE";
         throw error;
     }
-
     return carrierManifest;
 };

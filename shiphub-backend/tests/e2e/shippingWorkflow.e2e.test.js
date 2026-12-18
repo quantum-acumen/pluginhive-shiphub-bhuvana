@@ -1289,6 +1289,7 @@ test(
         }
         console.log("CARRIER LOGS:", carrierLogs);
         console.log("BACKEND LOGS:", backendLogs.slice(-10000));
+        console.log("TRACKING LOGS:", trackingLogs.slice(-15000));
         expect(finalShipment).toBeDefined();
         expect(finalShipment.status).toBe("DELIVERED");
 

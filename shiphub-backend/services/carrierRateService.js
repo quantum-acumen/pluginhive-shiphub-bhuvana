@@ -60,14 +60,14 @@ const canRequestCarrier = (carrierCode) => {
 };
 const recordSuccess = (carrierCode) => {
     const breaker = getBreaker(carrierCode);
-    const previousState = breaker.state;
+    const previousState = breaker.state;  //gets prev state
 
-    breaker.state = "CLOSED";
+    breaker.state = "CLOSED"; // mark as open
     breaker.failureCount = 0;
     breaker.openedAt = null;
     breaker.probeInProgress = false;
 
-    if (previousState !== "CLOSED") {
+    if (previousState !== "CLOSED") {  // half open
         writeLog("info", "Carrier circuit breaker closed", {
             carrierCode,
             previousState,
@@ -157,7 +157,7 @@ const requestCarrierRates = async (shipment, carrierCode) => {
                 lastError.code = "CARRIER_UNAVAILABLE";
             }
 
-            const retryable = [
+            const retryable = [   //retry
                 "CARRIER_TIMEOUT",
                 "CARRIER_UNAVAILABLE"
             ].includes(lastError.code);
@@ -176,19 +176,20 @@ const requestCarrierRates = async (shipment, carrierCode) => {
 };
 
 export const getShippingRates = async (shipment) => {
-    const carrierCodes = [
+    const carrierCodes = [  //removes duplicates
         ...new Set(shipment.allowedCarrierCodes || [])
     ];
 
-    if (carrierCodes.length === 0) {
+    if (carrierCodes.length === 0) { 
         throw Object.assign(
             new Error("No shipping carriers are available for this seller."),
             { code: "CARRIER_ALL_UNAVAILABLE" }
         );
     }
 
-    return tracer.startActiveSpan("shiphub.rate_shopping", async span => {
+    return tracer.startActiveSpan("shiphub.rate_shopping", async span => { //starts tracer
         try {
+            //rates check by using redis
             let cachedResult = null;
 
             try {
@@ -220,7 +221,7 @@ export const getShippingRates = async (shipment) => {
                     cacheSpan.setAttribute("cache.result", "miss");
                     cacheSpan.end();
                 });
-                } catch (error) {
+            } catch (error) {
                 rateCacheMissesTotal.inc();
                 span.setAttribute("cache.result", "unavailable");
                 span.addEvent("rate_cache_unavailable");
@@ -236,10 +237,10 @@ export const getShippingRates = async (shipment) => {
                     error: error.message
                 });
             }
-
+            // req rates concurently
             const results = await Promise.all(
                 carrierCodes.map(async carrierCode => {
-                    if (!canRequestCarrier(carrierCode)) {
+                    if (!canRequestCarrier(carrierCode)) {  //circuitbreaker checks
                         return {
                             rates: [],
                             unavailable: {
@@ -248,13 +249,11 @@ export const getShippingRates = async (shipment) => {
                             }
                         };
                     }
-
                     try {
                         const rates = await requestCarrierRates(
                             shipment,
                             carrierCode
                         );
-
                         recordSuccess(carrierCode);
                         return { rates, unavailable: null };
                     } catch (error) {
@@ -279,7 +278,6 @@ export const getShippingRates = async (shipment) => {
                     }
                 })
             );
-
             const rates = results.flatMap(result => result.rates);
             const unavailableCarriers = results
                 .map(result => result.unavailable)
@@ -344,5 +342,5 @@ export const resetCarrierCircuitBreakers = () => {
 };
 
 export const getCarrierCircuitBreakerState = (carrierCode) => ({
-    ...getBreaker(carrierCode)
+    ...getBreaker(carrierCode) 
 });

@@ -1,10 +1,7 @@
 import mongoose from "mongoose";
 import orderStatusViewSchema from "../models/orderStatusView.js";
 import log from "../utils/logger.js";
-
-const ORDER_MONGO_URI =
-    process.env.ORDER_MONGO_URI ||
-    "mongodb://127.0.0.1:27017/shiphub";
+import { ORDER_MONGO_URI } from "./databaseConfig.js";
 
 export const orderConnection = mongoose.createConnection(
     ORDER_MONGO_URI
