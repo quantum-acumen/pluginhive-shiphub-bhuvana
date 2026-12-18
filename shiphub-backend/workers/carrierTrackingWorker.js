@@ -264,6 +264,15 @@ const startMetricsServer = () => {
             return workerMetricsHandler(req, res);
         }
 
+        if (req.url === "/health/live" && req.method === "GET") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            return res.end(JSON.stringify({
+                success: true,
+                service: "carrier-tracking-worker",
+                status: "alive"
+            }));
+        }
+
         res.writeHead(404);
         res.end("Not found");
     });

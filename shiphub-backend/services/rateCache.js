@@ -5,7 +5,7 @@ const PREFIX = "shiphub:rates:v1:";
 const TTL_SECONDS = 300;
 
 let redis;
-let connectionPromise;
+let connectionPromise; //redis connection attempt
 
 const createRedisClient = () => {
     const client = createClient({
@@ -94,9 +94,8 @@ export const buildRateCacheKey = shipment => {
 };
 
 export const getCachedRates = async shipment => {
-    const client = await getRedis();
+    const client = await getRedis();  // checks redis connection if not connect
     const value = await client.get(buildRateCacheKey(shipment));
-
     return value ? JSON.parse(value) : null;
 };
 

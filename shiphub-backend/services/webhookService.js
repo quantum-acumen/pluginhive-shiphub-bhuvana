@@ -143,6 +143,7 @@ export const processCarrierTrackingEvent = async (payload) => {
 
     const eventData = {
         eventId: payload.eventId.trim(),
+        correlationId: payload.correlationId,
         carrierCode: payload.carrierCode.trim(),
         shipmentId: payload.shipmentId.trim(),
         trackingNumber: payload.trackingNumber.trim(),
@@ -214,7 +215,8 @@ export const processCarrierTrackingEvent = async (payload) => {
             carrierCode: eventData.carrierCode,
             trackingNumber: eventData.trackingNumber,
             eventId: eventData.eventId,
-            nextStatus: eventData.eventType
+            nextStatus: eventData.eventType,
+            correlationId: eventData.correlationId
         });
 
         if (result.outcome === "NOT_FOUND") {

@@ -1,0 +1,59 @@
+{
+  "family": "shiphub-database-migration",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
+  "taskRoleArn": "<MIGRATION_TASK_ROLE_ARN>",
+  "containerDefinitions": [
+    {
+      "name": "database-migration",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "essential": true,
+      "command": [
+        "npm",
+        "run",
+        "migrate:seller-password"
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PG_HOST",
+          "value": "<RDS_ENDPOINT>"
+        },
+        {
+          "name": "PG_PORT",
+          "value": "5432"
+        },
+        {
+          "name": "PG_DATABASE",
+          "value": "shiphub"
+        },
+        {
+          "name": "PG_USER",
+          "value": "shiphub"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "PG_PASSWORD",
+          "valueFrom": "/shiphub/prod/database/PG_PASSWORD"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/database-migration",
+          "awslogs-region": "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

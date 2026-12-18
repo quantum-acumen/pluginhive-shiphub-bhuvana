@@ -1,0 +1,114 @@
+{
+  "family": "shiphub-backend-api",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
+  "taskRoleArn": "<BACKEND_API_TASK_ROLE_ARN>",
+  "containerDefinitions": [
+    {
+      "name": "backend-api",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "3000"
+        },
+        {
+          "name": "PG_PORT",
+          "value": "5432"
+        },
+        {
+          "name": "PG_DATABASE",
+          "value": "shiphub"
+        },
+        {
+          "name": "PG_USER",
+          "value": "shiphub"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "<AWS_REGION>"
+        },
+        {
+          "name": "PG_HOST",
+          "value": "<RDS_ENDPOINT>"
+        },
+        {
+          "name": "CARRIER_API_URL",
+          "value": "<PRODUCTION_CARRIER_API_URL>"
+        },
+        {
+          "name": "SQS_QUEUE_URL",
+          "value": "<CARRIER_TRACKING_QUEUE_URL>"
+        },
+        {
+          "name": "ORDER_TO_TRACKING_QUEUE_URL",
+          "value": "<ORDER_TRACKING_QUEUE_URL>"
+        },
+        {
+          "name": "S3_BUCKET_NAME",
+          "value": "<S3_BUCKET_NAME>"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MONGO_URI",
+          "valueFrom": "/shiphub/prod/backend/MONGO_URI"
+        },
+        {
+          "name": "PG_PASSWORD",
+          "valueFrom": "/shiphub/prod/database/PG_PASSWORD"
+        },
+        {
+          "name": "JWT_SECRET",
+          "valueFrom": "/shiphub/prod/backend/JWT_SECRET"
+        },
+        {
+          "name": "CARRIER_WEBHOOK_SECRET",
+          "valueFrom": "/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET"
+        },
+        {
+          "name": "REALTIME_INTERNAL_SECRET",
+          "valueFrom": "/shiphub/prod/backend/REALTIME_INTERNAL_SECRET"
+        },
+        {
+          "name": "REDIS_URL",
+          "valueFrom": "/shiphub/prod/backend/REDIS_URL"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/backend-api",
+          "awslogs-region": "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

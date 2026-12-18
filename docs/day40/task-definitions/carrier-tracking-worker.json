@@ -1,0 +1,79 @@
+{
+  "family": "shiphub-carrier-tracking-worker",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
+  "taskRoleArn": "<CARRIER_WORKER_TASK_ROLE_ARN>",
+  "containerDefinitions": [
+    {
+      "name": "carrier-tracking-worker",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "essential": true,
+      "command": [
+        "npm",
+        "run",
+        "worker"
+      ],
+      "portMappings": [
+        {
+          "containerPort": 9101,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "<AWS_REGION>"
+        },
+        {
+          "name": "WORKER_METRICS_PORT",
+          "value": "9101"
+        },
+        {
+          "name": "REALTIME_BACKEND_URL",
+          "value": "<BACKEND_INTERNAL_URL>"
+        },
+        {
+          "name": "SQS_QUEUE_URL",
+          "value": "<CARRIER_TRACKING_QUEUE_URL>"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MONGO_URI",
+          "valueFrom": "/shiphub/prod/backend/MONGO_URI"
+        },
+        {
+          "name": "REALTIME_INTERNAL_SECRET",
+          "valueFrom": "/shiphub/prod/backend/REALTIME_INTERNAL_SECRET"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:9101/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/carrier-tracking-worker",
+          "awslogs-region": "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}
