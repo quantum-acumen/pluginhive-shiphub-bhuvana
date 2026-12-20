@@ -16,7 +16,7 @@
       "command": [
         "npm",
         "run",
-        "migrate:seller-password"
+        "migrate:all"
       ],
       "environment": [
         {

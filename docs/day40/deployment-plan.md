@@ -1,145 +1,157 @@
 # ShipHub AWS Deployment Plan
 
-## Deployment Trigger
+## Overview
 
-- Deployment runs only after the CI test-and-build job succeeds.
-- Automatic deployment is restricted to pushes to the main branch.
-- Pull requests run validation only.
-- GitHub Actions authenticates to AWS using OIDC.
-- No long-lived AWS access keys are stored in GitHub.
+Prepared the AWS deployment plan for ShipHub using Amazon ECS with AWS Fargate. This includes workload mapping, task definitions, environment configuration, IAM permissions, deployment strategy, cost estimates, and CI deployment validation.
 
-## Image Build and Publishing
+## 1. Cloud Platform Decision and Cost Estimate
 
-- Build the backend image from shiphub-backend/.
-- Build the tracking image from shiphub-tracking/.
-- Tag both images using the Git commit SHA.
-- Push images to their respective Amazon ECR repositories.
-- Do not use the latest tag.
-- Build each image once and reuse it for all related tasks.
+**Selected platform:** Amazon ECS with AWS Fargate
+**Region:** ap-south-1 (Mumbai)
 
-## Database Migration
+Three continuously running workloads:
 
-- Register the database migration task definition using the same backend image SHA.
-- Run the migration task once before updating application services.
-- Wait for the migration task to stop.
-- Continue only if its exit code is zero.
-- Stop deployment if migration fails.
+- Backend API: 0.25 vCPU, 0.5 GB RAM
+- Carrier tracking worker: 0.25 vCPU, 0.5 GB RAM
+- Tracking service: 0.25 vCPU, 0.5 GB RAM
 
-## ECS Service Deployment
+Estimated Fargate compute cost:
 
-Update these ECS services:
+| Period | Estimated cost |
+|---|---:|
+| 8-hour class day | $0.31 |
+| 30-day month | $28.02 |
 
-1. Backend API
-2. Carrier tracking worker
-3. Tracking service
+These figures cover Fargate compute only. ALB, RDS, MongoDB, Redis, SQS, storage, networking, CloudWatch and data transfer are excluded.
 
-Wait for the services to reach a stable state and pass health checks.
+See `docs/day40/ADR-001-cloud-platform.md`.
 
-## Rollback
+## 2. ECS Task Definition Evidence
 
-- Enable the ECS deployment circuit breaker with rollback.
-- If new tasks fail to become healthy, ECS should roll back to the previous stable deployment.
-- Migration rollback is not automatic; database changes must remain backward-compatible or have a separately reviewed rollback procedure.
+Created four task definitions:
 
-## Security
+- `backend-api.json`
+- `carrier-tracking-worker.json`
+- `tracking-service.json`
+- `database-migration.json`
 
-- Use GitHub OIDC for AWS authentication.
-- Use separate ECS task roles for each workload.
-- Use an ECS execution role for image pulls, secret retrieval, and CloudWatch logging.
-- Store production secrets in Secrets Manager or SSM Parameter Store.
-- Never commit AWS credentials or secret values.
+Example backend API configuration:
 
-## Open Decisions
+- Fargate, 256 CPU units and 512 MB memory.
+- Immutable Git SHA image tag.
+- PostgreSQL RDS connection configuration.
+- SQS queue configuration.
+- Frontend URL and admin email.
+- Production secrets retrieved through SSM Parameter Store.
+- Container health check.
+- CloudWatch Logs integration.
 
-| Decision | Recommendation | Owner | Target Date | Status |
-|---|---|---|---|---|
-| AWS account and region | Confirm the deployment account and select ap-south-2 if appropriate | Project owner (to confirm) | 2026-12-19 | OPEN |
-| GitHub OIDC IAM role ARN | Create a restricted GitHub OIDC deployment role | Project owner (to confirm) | 2026-12-19 | OPEN |
-| ECR repository names | Use shiphub-backend and shiphub-tracking | Project owner (to confirm) | 2026-12-19 | OPEN |
-| ECS cluster and service names | Use a shiphub production cluster and clearly named services | Project owner (to confirm) | 2026-12-19 | OPEN |
-| ECS execution role ARN | Use a dedicated execution role with scoped ECR, secrets and logging permissions | Project owner (to confirm) | 2026-12-19 | OPEN |
-| ECS task role ARNs | Use separate least-privilege roles documented in iam-permissions.md | Project owner (to confirm) | 2026-12-19 | OPEN |
-| Database migration networking | Run migration tasks in private subnets with database access | Project owner (to confirm) | 2026-12-19 | OPEN |
-| ALB and domain configuration | Use an Application Load Balancer with HTTPS and a confirmed domain | Project owner (to confirm) | 2026-12-19 | OPEN |
-| CloudWatch log retention | Retain application and migration logs for 30 days initially | Project owner (to confirm) | 2026-12-19 | OPEN |
-| MongoDB hosting | Evaluate a managed MongoDB-compatible provider | Project owner (to confirm) | 2026-12-19 | OPEN |
-| Production carrier API | Confirm the real carrier integration endpoint and credentials | Project owner (to confirm) | 2026-12-19 | OPEN |
-| Application metrics routing | Evaluate ADOT or CloudWatch Embedded Metric Format | Project owner (to confirm) | 2026-12-19 | OPEN |
-| Trace backend | Evaluate AWS X-Ray with ADOT | Project owner (to confirm) | 2026-12-19 | OPEN |
+Each workload has a separate task definition and IAM task role.
 
-All owners and dates above are proposed placeholders requiring confirmation.
+## 3. Environment Settings and Secrets
 
-## Telemetry Routing Plan
+Documented local and production configuration in `docs/day40/environment-settings.md`.
 
-### Container Logs
+Important production settings:
 
-Send container stdout and stderr to CloudWatch Logs using the ECS awslogs driver.
+| Setting | Production configuration |
+|---|---|
+| FRONTEND_URL | Production CloudFront URL |
+| ADMIN_EMAIL | Production admin email |
+| ADMIN_PASSWORD_HASH | SSM SecureString |
+| MONGO_URI | Managed MongoDB connection |
+| PG_HOST | RDS PostgreSQL endpoint |
+| PG_PASSWORD | SSM SecureString |
+| JWT_SECRET | SSM SecureString |
+| CARRIER_WEBHOOK_SECRET | SSM SecureString |
+| REALTIME_INTERNAL_SECRET | SSM SecureString |
+| OTEL_EXPORTER_OTLP_ENDPOINT | Optional configured collector |
+| OPENSEARCH_URL | Optional; free-text search unavailable if unset |
+| REDIS_URL | Optional; caching disabled if unset |
 
-Create one log group per workload:
+Production secrets are referenced by parameter name, not stored in task-definition values or source code.
 
-| Workload | CloudWatch Log Group | Retention |
-|---|---|---|
-| Backend API | /ecs/shiphub/backend-api | 30 days |
-| Carrier tracking worker | /ecs/shiphub/carrier-tracking-worker | 30 days |
-| Tracking service | /ecs/shiphub/tracking-service | 30 days |
-| Database migration | /ecs/shiphub/database-migration | 30 days |
+## 4. Reviewer Feedback Addressed
 
-Log groups must exist before tasks start. The ECS execution role needs
-permission to create log streams and write log events.
+**Carrier tracking worker**
+- Added `ORDER_TO_TRACKING_QUEUE_URL` to the worker task definition.
+- Documented `sqs:SendMessage` permission on the order-tracking queue in `iam-permissions.md`.
 
-### AWS Metrics
+**Backend configuration**
+- Added `FRONTEND_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD_HASH`.
+- Added `FRONTEND_URL` to the production configuration guard.
+- Removed localhost fallbacks for optional OpenTelemetry and OpenSearch configuration.
+- Made Redis caching optional.
 
-Use standard ECS CloudWatch service metrics:
+**Database migration**
+- Added the combined `migrate:all` command.
+- Applies `database/schema.sql` before ensuring the seller password column exists.
+- Updated the ECS migration task definition to use `migrate:all`.
+- Documented migration execution and success verification in the deployment plan.
 
-- CPUUtilization
-- MemoryUtilization
-- RunningTaskCount
-- DesiredTaskCount
+**Docker ignore**
+- Restored `.env.*` exclusion.
+- Explicitly allowed `!.env.example`.
+- Prevents production environment files from entering the tracking image.
 
-Standard ECS service metrics are available without an additional
-CloudWatch custom-metrics charge. Enhanced monitoring and custom
-metrics may incur additional costs.
+## 5. CI Trigger and Deployment Gate
 
-### Application Metrics
+The GitHub Actions workflow is `.github/workflows/ci.yml`.
 
-ShipHub already exposes Prometheus metrics through its application
-and worker metrics endpoints.
+CI triggers:
+- Push to any branch.
+- Pull request events.
 
-Proposed options:
-- Evaluate ADOT collection and CloudWatch integration.
-- Alternatively, use CloudWatch Embedded Metric Format.
+The `deployment-plan-check` job depends on successful `test-and-build`.
 
-Decision: OPEN. Confirm the collection and routing approach before deployment.
+The AWS deployment job requires:
+- Successful CI and deployment-plan validation.
+- Push event to `main`.
+- `AWS_DEPLOY_ENABLED == true`.
+- GitHub OIDC authentication.
 
-### Distributed Traces
+No long-lived AWS access keys are stored in GitHub.
 
-ShipHub currently uses OpenTelemetry instrumentation with a local
-Jaeger endpoint.
+The current deployment job validates configuration and AWS identity. Actual image publishing, migration execution and ECS rollout remain pending infrastructure configuration.
 
-Recommendation: evaluate AWS Distro for OpenTelemetry (ADOT)
-with AWS X-Ray as the production trace backend.
+## 6. Telemetry Plan
 
-Decision: OPEN. Confirm exporter configuration and associated costs.
+- Container stdout and stderr: CloudWatch Logs.
+- Infrastructure metrics: ECS CloudWatch metrics.
+- Application metrics: evaluate ADOT or CloudWatch Embedded Metric Format.
+- Distributed tracing: evaluate ADOT with AWS X-Ray.
+- Initial log retention: 30 days.
 
-No AWS telemetry resources are created as part of Day 40.
+Application metrics routing and production trace destination remain open decisions.
 
-## GitHub Actions Deployment Gate
+## 7. Open Decisions
 
-The AWS deployment job is protected by these conditions:
+- Managed MongoDB provider and production connection configuration.
+- Production domain and HTTPS/TLS certificate.
+- Complete AWS cost validation using the AWS Pricing Calculator.
+- Production carrier API integration and credentials.
+- Application metrics collection and routing.
+- Production trace backend.
+- Final GitHub OIDC role and AWS deployment configuration.
 
-- CI and deployment-plan validation must succeed.
-- The workflow event must be a push.
-- The target branch must be main.
-- The repository variable AWS_DEPLOY_ENABLED must equal true.
+See `docs/day40/deployment-plan.md` and `docs/day40/ADR-001-cloud-platform.md`.
 
-Required GitHub repository variables:
+## 8. Deployment Plan Validation Evidence
 
-| Variable | Purpose | Status |
-|---|---|---|
-| AWS_DEPLOY_ENABLED | Explicit deployment safety switch | false until AWS setup |
-| AWS_ROLE_ARN | IAM role assumed through GitHub OIDC | OPEN |
-| AWS_REGION | AWS deployment region | OPEN |
+Local validation completed:
 
-The deployment job uses GitHub OIDC and does not require stored AWS access keys.
+- All four ECS task-definition JSON files validated.
+- No `latest` image tags found.
+- All four expected task-definition files exist.
+- Required CPU, memory and IAM role references validated.
+- Git SHA image tags validated.
+- CloudWatch logging configuration validated.
+- SSM secret references validated.
+- Health checks validated for long-running workloads.
+- Migration task correctly has no HTTP health check.
 
-The current job only validates configuration, authenticates, and verifies AWS identity. Image publishing, migration execution, and ECS service rollout remain pending AWS infrastructure configuration.
+Result:
+
+`All ECS configuration checks passed.`
+
+No AWS resources were deployed as part of this planning exercise.

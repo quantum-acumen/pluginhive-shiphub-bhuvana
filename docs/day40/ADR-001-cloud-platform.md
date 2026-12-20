@@ -103,7 +103,7 @@ No long-lived AWS access keys will be stored in application configuration.
 
 ### Pricing assumptions
 
-- Provisional region: ap-south-2 (Asia Pacific – Hyderabad).
+- Selected region: ap-south-1 (Asia Pacific – Mumbai).
 - Operating system: Linux.
 - Architecture: x86.
 - Pricing model: On-Demand.
@@ -204,7 +204,7 @@ Reconsider workload separation if:
 
 | Decision | Recommendation | Owner | Target Date | Status |
 |---|---|---|---|---|
-| AWS deployment region | Confirm ap-south-2 or another suitable region | Project owner (to confirm) | 2026-12-19 | OPEN |
+| AWS deployment region | ap-south-1 (Mumbai) – selected | Project owner (to confirm) | 2026-12-19 | DECIDED |
 | MongoDB hosting provider | Evaluate a managed MongoDB-compatible provider | Project owner (to confirm) | 2026-12-19 | OPEN |
 | Production domain and TLS | Use HTTPS through an Application Load Balancer | Project owner (to confirm) | 2026-12-19 | OPEN |
 | Fargate CPU/memory sizing | Start with documented sizing and validate through load testing | Project owner (to confirm) | 2026-12-19 | OPEN |

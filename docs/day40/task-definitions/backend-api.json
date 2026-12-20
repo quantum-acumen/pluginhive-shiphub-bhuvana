@@ -63,6 +63,14 @@
         {
           "name": "S3_BUCKET_NAME",
           "value": "<S3_BUCKET_NAME>"
+        },
+        {
+          "name": "FRONTEND_URL",
+          "value": "<PRODUCTION_FRONTEND_URL>"
+        },
+        {
+          "name": "ADMIN_EMAIL",
+          "value": "<PRODUCTION_ADMIN_EMAIL>"
         }
       ],
       "secrets": [
@@ -87,8 +95,8 @@
           "valueFrom": "/shiphub/prod/backend/REALTIME_INTERNAL_SECRET"
         },
         {
-          "name": "REDIS_URL",
-          "valueFrom": "/shiphub/prod/backend/REDIS_URL"
+          "name": "ADMIN_PASSWORD_HASH",
+          "valueFrom": "/shiphub/prod/backend/ADMIN_PASSWORD_HASH"
         }
       ],
       "healthCheck": {

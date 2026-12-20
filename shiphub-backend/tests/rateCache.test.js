@@ -8,15 +8,72 @@ import {
     afterEach
 } from "@jest/globals";
 
-import {
+const store = new Map();
+let redisAvailable = true;
+
+const mockClient = {
+    isOpen: false,
+    isReady: false,
+
+    on: jest.fn(),
+
+    connect: jest.fn(async function () {
+        if (!redisAvailable) {
+            throw new Error("Redis unavailable");
+        }
+
+        this.isOpen = true;
+        this.isReady = true;
+    }),
+
+    get: jest.fn(async key => store.get(key) ?? null),
+
+    set: jest.fn(async (key, value) => {
+        store.set(key, value);
+        return "OK";
+    }),
+
+    scanIterator: jest.fn(async function* ({ MATCH }) {
+        const prefix = MATCH.replace("*", "");
+        const keys = [...store.keys()].filter(key =>
+            key.startsWith(prefix)
+        );
+
+        if (keys.length) yield keys;
+    }),
+
+    del: jest.fn(async keys => {
+        for (const key of keys) {
+            store.delete(key);
+        }
+        return keys.length;
+    }),
+
+    quit: jest.fn(async function () {
+        this.isOpen = false;
+        this.isReady = false;
+    }),
+
+    destroy: jest.fn(function () {
+        this.isOpen = false;
+        this.isReady = false;
+    })
+};
+const originalRedisUrl = process.env.REDIS_URL;
+process.env.REDIS_URL = "redis://mock-redis:6379";
+jest.unstable_mockModule("redis", () => ({
+    createClient: jest.fn(() => mockClient)
+}));
+
+const {
     getShippingRates,
     resetCarrierCircuitBreakers
-} from "../services/carrierRateService.js";
+} = await import("../services/carrierRateService.js");
 
-import {
+const {
     invalidateRateCache,
     closeRateCacheConnection
-} from "../services/rateCache.js";
+} = await import("../services/rateCache.js");
 
 const shipment = {
     pickup: { city: "Bengaluru", pincode: "560001" },
@@ -51,9 +108,11 @@ describe("Redis rate cache tests", () => {
         await invalidateRateCache();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
         jest.restoreAllMocks();
         resetCarrierCircuitBreakers();
+        redisAvailable = true;
+        await closeRateCacheConnection();
     });
 
     test("repeated request uses cached rates", async () => {
@@ -83,37 +142,28 @@ describe("Redis rate cache tests", () => {
     });
 
     test("Redis unavailable falls back to carrier API", async () => {
-        const originalRedisUrl = process.env.REDIS_URL;
+        redisAvailable = false;
 
-        try {
-            process.env.REDIS_URL = "redis://127.0.0.1:6399";
+        const fetchMock = jest
+            .spyOn(global, "fetch")
+            .mockResolvedValue(carrierResponse);
 
-            await closeRateCacheConnection();
+        const result = await getShippingRates({
+            ...shipment,
+            delivery: { city: "Chennai", pincode: "600001" }
+        });
 
-            const fetchMock = jest
-                .spyOn(global, "fetch")
-                .mockResolvedValue(carrierResponse);
-
-            const result = await getShippingRates({
-                ...shipment,
-                delivery: { city: "Chennai", pincode: "600001" }
-            });
-
-            expect(result.rates).toHaveLength(1);
-            expect(fetchMock).toHaveBeenCalledTimes(1);
-        } finally {
-            if (originalRedisUrl === undefined) {
-                delete process.env.REDIS_URL;
-            } else {
-                process.env.REDIS_URL = originalRedisUrl;
-            }
-
-            await closeRateCacheConnection();
-        }
+        expect(result.rates).toHaveLength(1);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     afterAll(async () => {
         await closeRateCacheConnection();
+        if (originalRedisUrl === undefined) {
+            delete process.env.REDIS_URL;
+        } else {
+            process.env.REDIS_URL = originalRedisUrl;
+        }
         delete process.env.RATE_CACHE_TESTS;
     });
 });

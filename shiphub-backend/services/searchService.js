@@ -1,10 +1,15 @@
 import { Client } from "@opensearch-project/opensearch";
 
-const client = new Client({
-    node: process.env.OPENSEARCH_URL || "http://localhost:9200"
-});
+const node = process.env.OPENSEARCH_URL;
+const client = node ? new Client({ node }) : null;
+
 const INDEX = "orders";
+
+export const isSearchEnabled = () => Boolean(client);
+
 export const initializeSearchIndex = async () => {
+    if (!client) return;
+
     const exists = await client.indices.exists({
         index: INDEX
     });
@@ -29,7 +34,12 @@ export const initializeSearchIndex = async () => {
         });
     }
 };
+
 export const searchOrdersByText = async (text, sellerId) => {
+    if (!client) {
+        throw new Error("OpenSearch is not configured");
+    }
+
     const result = await client.search({
         index: INDEX,
         body: {
@@ -55,6 +65,7 @@ export const searchOrdersByText = async (text, sellerId) => {
             }
         }
     });
+
     return result.body.hits.hits.map(hit => ({
         ...hit._source,
         score: hit._score

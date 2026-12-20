@@ -31,6 +31,7 @@ required by that service.
 | Backend API | SQS | sqs:SendMessage, sqs:GetQueueAttributes | Configured backend queues |
 | Backend API | S3 | s3:PutObject, s3:GetObject | ShipHub PDF bucket |
 | Carrier Tracking Worker | SQS | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes | Carrier tracking queue |
+| Carrier Tracking Worker | SQS | sqs:SendMessage | Order tracking queue |
 | Tracking Service | SQS | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes | Order tracking queue |
 | Database Migration | None identified | No application AWS permissions identified | Not applicable |
 

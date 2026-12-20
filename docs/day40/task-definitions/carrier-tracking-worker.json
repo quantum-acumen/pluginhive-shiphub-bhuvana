@@ -44,6 +44,10 @@
         {
           "name": "SQS_QUEUE_URL",
           "value": "<CARRIER_TRACKING_QUEUE_URL>"
+        },
+        {
+          "name": "ORDER_TO_TRACKING_QUEUE_URL",
+          "value": "<ORDER_TO_TRACKING_QUEUE_URL>"
         }
       ],
       "secrets": [

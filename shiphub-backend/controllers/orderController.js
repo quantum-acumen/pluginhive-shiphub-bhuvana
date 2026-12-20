@@ -6,9 +6,9 @@ import {
     searchOrdersByFilters,
     explainOrderSearch
 } from "../services/orderService.js";
-
 import {
-    searchOrdersByText
+    searchOrdersByText,
+    isSearchEnabled
 } from "../services/searchService.js";
 export const createOrderController = async (req, res, next) => {
     try {
@@ -248,6 +248,12 @@ export const searchOrdersController = async (req, res, next) => {
 
         // Free-text search through OpenSearch
         if (q) {
+            if (!isSearchEnabled()) {
+                return res.status(503).json({
+                    success: false,
+                    message: "Free-text search is currently unavailable"
+                });
+            }
             const results = await searchOrdersByText(
                 String(q),
                 req.seller.id
