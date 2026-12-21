@@ -89,9 +89,7 @@ const markEvent = async (eventId, claimToken, values) => {
 
     return true;
 };
-
-// Atomically claim an event.
-const claimEvent = async (eventId) => {
+const claimEvent = async (eventId) => {  // one worker can process to only one event at a time 
     const now = new Date();
     const claimToken = randomUUID();
 
@@ -145,6 +143,7 @@ export const processCarrierTrackingEvent = async (payload) => {
 
     const eventData = {
         eventId: payload.eventId.trim(),
+        correlationId: payload.correlationId,
         carrierCode: payload.carrierCode.trim(),
         shipmentId: payload.shipmentId.trim(),
         trackingNumber: payload.trackingNumber.trim(),
@@ -217,7 +216,7 @@ export const processCarrierTrackingEvent = async (payload) => {
             trackingNumber: eventData.trackingNumber,
             eventId: eventData.eventId,
             nextStatus: eventData.eventType,
-            correlationId: payload.correlationId
+            correlationId: eventData.correlationId
         });
 
         if (result.outcome === "NOT_FOUND") {

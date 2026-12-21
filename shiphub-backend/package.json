@@ -10,7 +10,8 @@
     "migrate:seller-password": "node migrations/add-seller-password.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand",
-    "worker": "node workers/carrierTrackingWorker.js"
+    "worker": "node workers/carrierTrackingWorker.js",
+    "migrate:all": "node migrations/run-all.js"
   },
   "keywords": [],
   "author": "",
@@ -37,6 +38,7 @@
     "graphql": "^16.15.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "mongodb": "^7.10.1",
     "mongoose": "^9.13.2",
     "pg": "^8.23.1",
     "redis": "^6.4.0",

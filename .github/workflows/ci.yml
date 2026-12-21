@@ -188,3 +188,313 @@ jobs:
 
           echo "Migration passed. Running it twice was successful."
     
+  deployment-plan-check:
+    name: Validate AWS deployment plan
+    needs: test-and-build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate ECS task definition JSON
+        run: |
+          set -e
+          for file in docs/day40/task-definitions/*.json; do
+            python3 -m json.tool "$file" > /dev/null
+            echo "VALID: $file"
+          done
+
+      - name: Reject latest image tags
+        run: |
+          if grep -R '"image".*:latest' docs/day40/task-definitions/; then
+            echo "Task definitions must use immutable image tags, not latest."
+            exit 1
+          fi
+
+      - name: Confirm all five task definitions and Dockerfiles exist
+        run: |
+          set -e
+          for file in \
+            backend-api.json \
+            carrier-mock.json \
+            carrier-tracking-worker.json \
+            database-migration.json \
+            tracking-service.json; do
+            test -f "docs/day40/task-definitions/$file"
+          done
+
+          for file in \
+            shiphub-backend/Dockerfile \
+            shiphub-tracking/Dockerfile \
+            shiphub-carrier-mock/Dockerfile; do
+            test -f "$file"
+          done
+
+          echo "All five task definitions and three Dockerfiles are present."
+
+      - name: Validate required ECS configuration
+        run: |
+          python3 - <<'PYVALIDATE'
+          import json
+          from pathlib import Path
+
+          directory = Path("docs/day40/task-definitions")
+          for path in sorted(directory.glob("*.json")):
+              data = json.loads(path.read_text())
+              container = data["containerDefinitions"][0]
+
+              assert data.get("cpu"), f"{path.name}: CPU missing"
+              assert data.get("memory"), f"{path.name}: memory missing"
+              assert data.get("executionRoleArn"), f"{path.name}: execution role missing"
+              assert data.get("taskRoleArn"), f"{path.name}: task role missing"
+              image = container.get("image", "")
+              tag = image.rsplit(":", 1)[-1]
+              assert len(tag) == 40 and all(c in "0123456789abcdef" for c in tag), f"{path.name}: expected 40-character lowercase Git SHA image tag"
+              assert container.get("logConfiguration", {}).get("logDriver") == "awslogs", f"{path.name}: awslogs missing"
+
+              for secret in container.get("secrets", []):
+                  assert secret.get("valueFrom", "").startswith("/shiphub/prod/"), f"{path.name}: invalid secret reference"
+
+              if path.name == "database-migration.json":
+                  assert not container.get("healthCheck"), "Migration must not require an HTTP health check"
+              else:
+                  assert container.get("healthCheck"), f"{path.name}: health check missing"
+
+              print(f"VALID ECS configuration: {path.name}")
+
+          print("All ECS configuration checks passed.")
+          PYVALIDATE
+
+  deploy-aws:
+    name: Deploy ShipHub to AWS
+    needs: [test-and-build, deployment-plan-check]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ECS_CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
+      AWS_ECS_SUBNETS: ${{ vars.AWS_ECS_SUBNETS }}
+      AWS_MIGRATION_SECURITY_GROUP: ${{ vars.AWS_MIGRATION_SECURITY_GROUP }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+
+          for name in AWS_ROLE_ARN AWS_REGION AWS_ECS_CLUSTER \
+                      AWS_ECS_SUBNETS AWS_MIGRATION_SECURITY_GROUP; do
+            if [ -z "${!name:-}" ]; then
+              echo "ERROR: Required GitHub repository variable $name is missing."
+              exit 1
+            fi
+          done
+
+          echo "Deployment configuration is present."
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS identity and ECS prerequisites
+        run: |
+          set -euo pipefail
+
+          aws sts get-caller-identity
+
+          SERVICES=(
+            shiphub-backend-api
+            shiphub-carrier-mock
+            shiphub-tracking-service
+            shiphub-carrier-tracking-worker
+          )
+
+          RESULT=$(aws ecs describe-services \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --services "${SERVICES[@]}")
+
+          FAILURES=$(echo "$RESULT" | jq '.failures | length')
+          SERVICE_COUNT=$(echo "$RESULT" | jq '.services | length')
+
+          if [ "$FAILURES" -ne 0 ] || [ "$SERVICE_COUNT" -ne 4 ]; then
+            echo "ERROR: ECS cluster or required services are missing."
+            echo "$RESULT" | jq '{failures, services: [.services[].serviceName]}'
+            exit 1
+          fi
+
+          if echo "$RESULT" | jq -e \
+            '.services[] | select(.status != "ACTIVE")' >/dev/null; then
+            echo "ERROR: One or more ECS services are not ACTIVE."
+            exit 1
+          fi
+
+          echo "ECS cluster and all four services are available."
+
+      - name: Build and push immutable Git SHA images
+        id: images
+        run: |
+          set -euo pipefail
+
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          IMAGE_TAG="$GITHUB_SHA"
+
+          aws ecr get-login-password --region "$AWS_REGION" |
+            docker login --username AWS --password-stdin "$REGISTRY"
+
+          BACKEND_IMAGE="$REGISTRY/shiphub-backend:$IMAGE_TAG"
+          TRACKING_IMAGE="$REGISTRY/shiphub-tracking:$IMAGE_TAG"
+          CARRIER_IMAGE="$REGISTRY/shiphub-carrier-mock:$IMAGE_TAG"
+
+          docker build -t "$BACKEND_IMAGE" -f shiphub-backend/Dockerfile shiphub-backend
+          docker build -t "$TRACKING_IMAGE" -f shiphub-tracking/Dockerfile shiphub-tracking
+          docker build -t "$CARRIER_IMAGE" -f shiphub-carrier-mock/Dockerfile shiphub-carrier-mock
+
+          docker push "$BACKEND_IMAGE"
+          docker push "$TRACKING_IMAGE"
+          docker push "$CARRIER_IMAGE"
+
+          echo "backend_image=$BACKEND_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "tracking_image=$TRACKING_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "carrier_image=$CARRIER_IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Register five ECS task definitions
+        id: register
+        env:
+          BACKEND_IMAGE: ${{ steps.images.outputs.backend_image }}
+          TRACKING_IMAGE: ${{ steps.images.outputs.tracking_image }}
+          CARRIER_IMAGE: ${{ steps.images.outputs.carrier_image }}
+        run: |
+          set -euo pipefail
+
+          register_task() {
+            local file="$1"
+            local image="$2"
+            local output="/tmp/$(basename "$file")"
+
+            jq --arg image "$image" \
+              '.containerDefinitions[0].image = $image' \
+              "$file" > "$output"
+
+            aws ecs register-task-definition \
+              --cli-input-json "file://$output" \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text
+          }
+
+          BACKEND_TD=$(register_task \
+            docs/day40/task-definitions/backend-api.json "$BACKEND_IMAGE")
+
+          CARRIER_TD=$(register_task \
+            docs/day40/task-definitions/carrier-mock.json "$CARRIER_IMAGE")
+
+          WORKER_TD=$(register_task \
+            docs/day40/task-definitions/carrier-tracking-worker.json "$BACKEND_IMAGE")
+
+          MIGRATION_TD=$(register_task \
+            docs/day40/task-definitions/database-migration.json "$BACKEND_IMAGE")
+
+          TRACKING_TD=$(register_task \
+            docs/day40/task-definitions/tracking-service.json "$TRACKING_IMAGE")
+
+          echo "backend_td=$BACKEND_TD" >> "$GITHUB_OUTPUT"
+          echo "carrier_td=$CARRIER_TD" >> "$GITHUB_OUTPUT"
+          echo "worker_td=$WORKER_TD" >> "$GITHUB_OUTPUT"
+          echo "migration_td=$MIGRATION_TD" >> "$GITHUB_OUTPUT"
+          echo "tracking_td=$TRACKING_TD" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migration once
+        env:
+          MIGRATION_TD: ${{ steps.register.outputs.migration_td }}
+        run: |
+          set -euo pipefail
+
+          RUN_RESULT=$(aws ecs run-task \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --task-definition "$MIGRATION_TD" \
+            --launch-type FARGATE \
+            --network-configuration \
+              "awsvpcConfiguration={subnets=[$AWS_ECS_SUBNETS],securityGroups=[$AWS_MIGRATION_SECURITY_GROUP],assignPublicIp=ENABLED}")
+
+          TASK_ARN=$(echo "$RUN_RESULT" | jq -r '.tasks[0].taskArn // empty')
+
+          if [ -z "$TASK_ARN" ]; then
+            echo "ERROR: Migration task could not be started."
+            echo "$RUN_RESULT" | jq .
+            exit 1
+          fi
+
+          echo "Waiting for migration task to finish: $TASK_ARN"
+
+          aws ecs wait tasks-stopped \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --tasks "$TASK_ARN"
+
+          TASK_RESULT=$(aws ecs describe-tasks \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --tasks "$TASK_ARN")
+
+          EXIT_CODE=$(echo "$TASK_RESULT" |
+            jq -r '.tasks[0].containers[0].exitCode // "missing"')
+
+          echo "$TASK_RESULT" |
+            jq '.tasks[0] | {lastStatus, stoppedReason, containers}'
+
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "ERROR: Database migration failed (exit code: $EXIT_CODE)."
+            exit 1
+          fi
+
+          echo "Database migration completed successfully."
+
+      - name: Roll out ECS services
+        env:
+          BACKEND_TD: ${{ steps.register.outputs.backend_td }}
+          CARRIER_TD: ${{ steps.register.outputs.carrier_td }}
+          WORKER_TD: ${{ steps.register.outputs.worker_td }}
+          TRACKING_TD: ${{ steps.register.outputs.tracking_td }}
+        run: |
+          set -euo pipefail
+
+          deploy_service() {
+            local service="$1"
+            local task_definition="$2"
+
+            echo "Deploying $service"
+
+            aws ecs update-service \
+              --cluster "$AWS_ECS_CLUSTER" \
+              --service "$service" \
+              --task-definition "$task_definition" \
+              --deployment-configuration \
+                "deploymentCircuitBreaker={enable=true,rollback=true},minimumHealthyPercent=100,maximumPercent=200" \
+              >/dev/null
+
+            aws ecs wait services-stable \
+              --cluster "$AWS_ECS_CLUSTER" \
+              --services "$service"
+
+            echo "$service is stable."
+          }
+
+          deploy_service shiphub-backend-api "$BACKEND_TD"
+          deploy_service shiphub-carrier-mock "$CARRIER_TD"
+          deploy_service shiphub-tracking-service "$TRACKING_TD"
+          deploy_service shiphub-carrier-tracking-worker "$WORKER_TD"
+
+          echo "All four ECS services completed their rollout."

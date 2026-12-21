@@ -4,9 +4,10 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY . .
+ENV PGSSLROOTCERT=/app/certs/ap-south-1-bundle.pem
 
 EXPOSE 3000
 

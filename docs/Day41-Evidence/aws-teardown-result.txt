@@ -1,0 +1,40 @@
+SHIPHUB DAY 41 - AWS TEARDOWN RESULT
+
+CloudFormation:
+- Stack: ShipHub-Day41
+- Final status: DELETE_COMPLETE
+- Deletion confirmed: 2026-12-21
+
+ECS:
+- No ShipHub ECS cluster remained listed.
+- No ShipHub ECS services remained listed.
+- No running ShipHub ECS tasks remained listed.
+
+Other AWS resources:
+- No ShipHub Application Load Balancer remained listed.
+- No ShipHub RDS database remained listed.
+- No ShipHub ECR repositories remained listed.
+- No Elastic IP addresses appeared in the checked results.
+- NAT Gateway count in ap-south-1: 0.
+
+Initial deletion issue:
+CloudFormation reported active ECS services,
+dependent security groups and non-empty ECR repositories.
+
+Resolution:
+ECS services were deleted and CloudFormation
+subsequently completed stack deletion.
+
+Cost verification:
+- Cost Explorer API access was enabled.
+- Daily cost data returned 21 periods.
+- Hourly cost data returned 48 periods for 20-21 December.
+- Hourly UnblendedCost totals were reported as USD 0.
+- Daily service-level records included small positive and negative amounts.
+- Actual gross deployment cost and measured cost per hour remain unverified.
+- No zero-cost claim is made.
+
+Scope limitation:
+The NAT Gateway check covers ap-south-1 only.
+These checks do not establish account-wide absence of every
+possible hourly-billed AWS resource.

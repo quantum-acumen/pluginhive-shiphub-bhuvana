@@ -45,7 +45,7 @@ const validateShipment = (order) => {
     }
     if (
         !pkg ||
-        !["weightKg", "lengthCm", "widthCm", "heightCm"].every(
+        !["weightKg", "lengthCm", "widthCm", "heightCm"].every(   //builtin js array method
             (field) => Number.isFinite(pkg[field]) && pkg[field] > 0
         )
     ) {
@@ -130,9 +130,8 @@ const loadRatesForOrder = async (order) => {  // req shipping rates
             { extensions: { code: "BAD_USER_INPUT" } }
         );
     }
-    const allowedCarrierCodes =
-        await getAvailableCarrierCodesForSeller(Number(order.sellerId));
-        try {
+    const allowedCarrierCodes = await getAvailableCarrierCodesForSeller(Number(order.sellerId));
+    try {
         return await getShippingRates({
             pickup: {
                 city: seller.city,
@@ -277,7 +276,6 @@ export const resolvers = {
 
         shippingRates: async (_, { orderId }, context) => {
             const seller = requireSeller(context);
-
             if (!validOrderId(orderId)) {
                 throw new GraphQLError("Invalid order ID", {
                     extensions: { code: "BAD_USER_INPUT" }

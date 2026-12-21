@@ -33,7 +33,7 @@ export const getSellerById = async (sellerId) => {
     const result = await postgresPool.query(
         `SELECT ${PUBLIC_SELLER_FIELDS}
          FROM sellers
-         WHERE id = $1`,
+         WHERE id = $1`, 
         [sellerId]
     );
     return result.rows[0];

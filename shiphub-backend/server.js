@@ -138,9 +138,13 @@ const apolloServer = new ApolloServer({
     includeStacktraceInErrorResponses: false
 });
 
+import { validateProductionConfig } from "./config/productionConfig.js";
+
 const PORT = process.env.PORT || 3000;
 
 const startServer = async () => {
+    validateProductionConfig();
+
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
         throw new Error("JWT_SECRET must be configured with at least 32 characters");
     }

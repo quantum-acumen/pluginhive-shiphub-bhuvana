@@ -1,4 +1,3 @@
-
 import { createClient } from "redis";
 import { createHash } from "node:crypto";
 import writeLog from "../utils/logger.js";
@@ -7,17 +6,17 @@ const TTL_SECONDS = 300;
 
 let redis;
 let connectionPromise;
+const redisUrl = process.env.REDIS_URL;
 
 const createRedisClient = () => {
     const client = createClient({
-        url: process.env.REDIS_URL || "redis://localhost:6379",
+        url: redisUrl,
         socket: {
             connectTimeout: 1000,
             reconnectStrategy: retries =>
                 retries > 2 ? false : Math.min(retries * 200, 500)
         }
     });
-
     client.on("error", error => {
         writeLog("warn", "Redis unavailable", {
             error: error.message
@@ -34,37 +33,34 @@ const createRedisClient = () => {
 };
 
 const getRedis = async () => {
+    if (!redisUrl) {
+        throw new Error("Redis caching is not configured");
+    }
     if (!redis || !redis.isOpen) {
         redis = createRedisClient();
 
         const client = redis;
         connectionPromise = client.connect().catch(error => {
-            if (redis === client) {
+            if (redis === client) { //still refering to client
                 connectionPromise = null;
                 redis = null;
             }
-
             try {
-                client.destroy();
-            } catch {
+                client.destroy(); //closes
+            }catch {
                 // Client may already be closed.
             }
-
             throw error;
         });
     }
-
     if (connectionPromise) {
         await connectionPromise;
     }
-
     if (!redis?.isReady) {
         throw new Error("Redis is not ready");
     }
-
     return redis;
 };
-
 const stableStringify = value => {
     if (Array.isArray(value)) {
         return `[${value.map(stableStringify).join(",")}]`;
@@ -78,32 +74,25 @@ const stableStringify = value => {
 
     return JSON.stringify(value);
 };
-
 export const buildRateCacheKey = shipment => {
     const normalized = {
         ...shipment,
-        allowedCarrierCodes: [
+        allowedCarrierCodes: [  //override
             ...(shipment.allowedCarrierCodes || [])
         ].sort()
     };
-
     const hash = createHash("sha256")
         .update(stableStringify(normalized))
         .digest("hex");
-
     return `${PREFIX}${hash}`;
 };
-
 export const getCachedRates = async shipment => {
-    const client = await getRedis();
+    const client = await getRedis();  // checks redis connection if not connect
     const value = await client.get(buildRateCacheKey(shipment));
-
     return value ? JSON.parse(value) : null;
 };
-
 export const setCachedRates = async (shipment, result) => {
     const client = await getRedis();
-
     await client.set(
         buildRateCacheKey(shipment),
         JSON.stringify(result),

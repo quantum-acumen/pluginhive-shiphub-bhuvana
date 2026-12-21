@@ -1,0 +1,19 @@
+SHIPHUB DAY 41 - EXTERNAL ACCESSIBILITY
+
+Public ALB readiness:
+HTTP 200 OK
+
+MongoDB: connected
+PostgreSQL: connected
+Carrier tracking queue: connected
+Order tracking queue: connected
+
+Internal port checks through public ALB:
+3001 - NOT REACHABLE
+4000 - NOT REACHABLE
+9101 - NOT REACHABLE
+5432 - NOT REACHABLE
+
+Result:
+All tested internal ports were inaccessible through the public ALB.
+Backend readiness checks passed.
