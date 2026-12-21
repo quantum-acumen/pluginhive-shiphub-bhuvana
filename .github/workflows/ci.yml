@@ -235,7 +235,9 @@ jobs:
               assert data.get("memory"), f"{path.name}: memory missing"
               assert data.get("executionRoleArn"), f"{path.name}: execution role missing"
               assert data.get("taskRoleArn"), f"{path.name}: task role missing"
-              assert container.get("image", "").endswith(":<GIT_SHA>"), f"{path.name}: expected SHA image tag"
+              image = container.get("image", "")
+              tag = image.rsplit(":", 1)[-1]
+              assert len(tag) == 40 and all(c in "0123456789abcdef" for c in tag), f"{path.name}: expected 40-character lowercase Git SHA image tag"
               assert container.get("logConfiguration", {}).get("logDriver") == "awslogs", f"{path.name}: awslogs missing"
 
               for secret in container.get("secrets", []):
