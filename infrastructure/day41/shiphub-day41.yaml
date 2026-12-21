@@ -501,6 +501,19 @@ Resources:
                   - sqs:DeleteMessage
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt OrderTrackingQueue.Arn
+  # Carrier mock task role: no AWS API permissions required
+  CarrierMockTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ShipHubDay41-CarrierMockTaskRole
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+
 Outputs:
   DatabasePrivateSubnetAId:
     Description: Private database subnet in ap-south-1a

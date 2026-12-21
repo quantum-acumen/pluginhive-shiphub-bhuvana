@@ -57,5 +57,6 @@
       }
     }
   ],
-  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole"
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierMockTaskRole"
 }
