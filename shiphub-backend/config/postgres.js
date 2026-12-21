@@ -2,7 +2,7 @@ import pg from "pg";
 import dotenv from "dotenv";
 import { readFileSync } from "node:fs";
 import writeLog from "../utils/logger.js";
-
+import { getPostgresTlsConfig } from "./postgresTls.js";
 dotenv.config();
 
 const { Pool } = pg;
@@ -17,7 +17,8 @@ const postgresConfig = {
     port: Number(process.env.PG_PORT),
     database: process.env.PG_DATABASE,
     user: process.env.PG_USER,
-    password
+    password,
+    ...getPostgresTlsConfig()
 };
 
 const postgresPool = new Pool(postgresConfig);

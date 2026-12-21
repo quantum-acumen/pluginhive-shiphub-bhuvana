@@ -1,0 +1,23 @@
+HTTP/1.1 200 OK
+Date: Mon, 21 Dec 2026 03:58:09 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 181
+Connection: keep-alive
+Content-Security-Policy: default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+Origin-Agent-Cluster: ?1
+Referrer-Policy: no-referrer
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+X-DNS-Prefetch-Control: off
+X-Download-Options: noopen
+X-Frame-Options: SAMEORIGIN
+X-Permitted-Cross-Domain-Policies: none
+X-XSS-Protection: 0
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+x-correlation-id: 3772cb18-a028-40e7-8642-7f45d9337540
+ETag: W/"b5-oGp48TbglCK6N7V1Rqot5PzIeFE"
+
+{"success":true,"service":"order-service","status":"ready","checks":{"mongo":"connected","postgres":"connected","carrierTrackingQueue":"connected","orderTrackingQueue":"connected"}}

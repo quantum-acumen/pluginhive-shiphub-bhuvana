@@ -1,0 +1,45 @@
+SHIPHUB DAY 41 - CLOUDWATCH MONITORING
+
+ECS CPU AND MEMORY
+
+Backend API:
+CPU average: 4.66%
+CPU maximum: 99.46%
+Memory average: 24.67%
+
+Carrier Mock:
+CPU average: 1.28%
+CPU maximum: 10.45%
+Memory average: 9.46%
+
+Tracking Service:
+CPU average: 5.25%
+CPU maximum: 99.76%
+Memory average: 18.98%
+
+Carrier Tracking Worker:
+CPU average: 6.85%
+CPU maximum: 76.74%
+Memory average: 10.03%
+
+APPLICATION LOAD BALANCER
+
+Requests at 08:27: 11
+Requests at 07:27: 7
+Average target response time: 1.45 ms
+Maximum target response time: 1.66 ms
+
+SQS QUEUES
+
+Carrier tracking events: 0 messages
+Carrier tracking DLQ: 0 messages
+Order tracking: 0 messages
+Order tracking DLQ: 0 messages
+
+READINESS
+
+HTTP status: 200 OK
+MongoDB: Connected
+PostgreSQL: Connected
+Carrier tracking queue: Connected
+Order tracking queue: Connected

@@ -6,12 +6,12 @@
   ],
   "cpu": "256",
   "memory": "512",
-  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
-  "taskRoleArn": "<BACKEND_API_TASK_ROLE_ARN>",
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-BackendTaskRole",
   "containerDefinitions": [
     {
       "name": "backend-api",
-      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:873df77c810e3d11e4a8debfc5030a7e413bf1f8",
       "essential": true,
       "portMappings": [
         {
@@ -42,23 +42,23 @@
         },
         {
           "name": "AWS_REGION",
-          "value": "<AWS_REGION>"
+          "value": "ap-south-1"
         },
         {
           "name": "PG_HOST",
-          "value": "<RDS_ENDPOINT>"
+          "value": "shiphub-day41-postgres.clcqgyiiyeey.ap-south-1.rds.amazonaws.com"
         },
         {
           "name": "CARRIER_API_URL",
-          "value": "<PRODUCTION_CARRIER_API_URL>"
+          "value": "http://carrier-mock.shiphub.local:4000"
         },
         {
           "name": "SQS_QUEUE_URL",
-          "value": "<CARRIER_TRACKING_QUEUE_URL>"
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-carrier-tracking-events"
         },
         {
           "name": "ORDER_TO_TRACKING_QUEUE_URL",
-          "value": "<ORDER_TRACKING_QUEUE_URL>"
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
         },
         {
           "name": "S3_BUCKET_NAME",
@@ -66,11 +66,11 @@
         },
         {
           "name": "FRONTEND_URL",
-          "value": "<PRODUCTION_FRONTEND_URL>"
+          "value": "http://localhost:5173"
         },
         {
           "name": "ADMIN_EMAIL",
-          "value": "<PRODUCTION_ADMIN_EMAIL>"
+          "value": "admin@shiphub.com"
         }
       ],
       "secrets": [
@@ -113,7 +113,7 @@
         "logDriver": "awslogs",
         "options": {
           "awslogs-group": "/ecs/shiphub/backend-api",
-          "awslogs-region": "<AWS_REGION>",
+          "awslogs-region": "ap-south-1",
           "awslogs-stream-prefix": "ecs"
         }
       }

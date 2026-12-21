@@ -1,0 +1,26 @@
+SHIPHUB DAY 41 - CORRELATION ID EVIDENCE
+
+IMPLEMENTATION
+- Backend accepts a valid x-correlation-id or generates a UUID.
+- Backend returns the ID in the response header and includes it in request logs.
+- Order and shipment services propagate correlation IDs into events.
+- SQS event publishers include correlation IDs.
+- Carrier tracking worker logs the correlation ID when receiving messages.
+- Tracking service validates and stores correlation IDs.
+- Tracking worker stores and logs the correlation ID during event processing.
+
+END-TO-END TEST
+- E2E test sends an explicit correlation ID with a GraphQL request.
+- Test waits for the corresponding tracking event in MongoDB.
+- Test verifies that the recovered event contains the original correlation ID.
+- Test also verifies the expected OrderReadyForShipment event and order ID.
+- E2E test result: 1 suite passed, 1 test passed.
+
+CLOUDWATCH LIMITATION
+- CloudWatch log groups are no longer available after infrastructure teardown.
+- A historical cross-service Logs Insights query cannot be reproduced.
+- Therefore, cross-service production log correlation is not claimed as independently verified.
+
+CONCLUSION
+Correlation ID propagation is implemented and covered by the local end-to-end
+shipping workflow test. Production CloudWatch correlation evidence is unavailable.

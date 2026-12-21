@@ -6,12 +6,12 @@
   ],
   "cpu": "256",
   "memory": "512",
-  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
-  "taskRoleArn": "<CARRIER_WORKER_TASK_ROLE_ARN>",
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierWorkerRole",
   "containerDefinitions": [
     {
       "name": "carrier-tracking-worker",
-      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:873df77c810e3d11e4a8debfc5030a7e413bf1f8",
       "essential": true,
       "command": [
         "npm",
@@ -31,7 +31,7 @@
         },
         {
           "name": "AWS_REGION",
-          "value": "<AWS_REGION>"
+          "value": "ap-south-1"
         },
         {
           "name": "WORKER_METRICS_PORT",
@@ -39,15 +39,15 @@
         },
         {
           "name": "REALTIME_BACKEND_URL",
-          "value": "<BACKEND_INTERNAL_URL>"
+          "value": "http://backend-api.shiphub.local:3000"
         },
         {
           "name": "SQS_QUEUE_URL",
-          "value": "<CARRIER_TRACKING_QUEUE_URL>"
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-carrier-tracking-events"
         },
         {
           "name": "ORDER_TO_TRACKING_QUEUE_URL",
-          "value": "<ORDER_TO_TRACKING_QUEUE_URL>"
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
         }
       ],
       "secrets": [
@@ -74,7 +74,7 @@
         "logDriver": "awslogs",
         "options": {
           "awslogs-group": "/ecs/shiphub/carrier-tracking-worker",
-          "awslogs-region": "<AWS_REGION>",
+          "awslogs-region": "ap-south-1",
           "awslogs-stream-prefix": "ecs"
         }
       }

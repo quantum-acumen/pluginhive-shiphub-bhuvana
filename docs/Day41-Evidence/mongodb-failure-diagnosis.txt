@@ -1,0 +1,35 @@
+SHIPHUB DAY 41 - FAILURE DIAGNOSIS
+
+Component:
+MongoDB Atlas connectivity from ECS Fargate.
+
+Observed symptom:
+MongooseServerSelectionError during application startup.
+
+Root cause:
+The MongoDB Atlas hostname stored in AWS SSM Parameter Store
+was outdated and did not match the current Atlas cluster hostname.
+
+Resolution:
+Updated the MongoDB connection parameters in SSM Parameter Store
+to use the correct Atlas hostname.
+
+Backend parameter version: 3
+Tracking MongoDB parameter version: 2
+Tracking order MongoDB parameter version: 2
+
+Verification:
+Backend logs confirmed successful MongoDB connection.
+Tracking service recovered after its parameters were updated.
+Backend readiness endpoint returned HTTP 200.
+
+Readiness checks:
+MongoDB: connected
+PostgreSQL: connected
+Carrier tracking queue: connected
+Order tracking queue: connected
+
+Note:
+The original complete AWS error message should be captured from
+CloudWatch logs if required for the final submission.
+No passwords or connection strings are included here.

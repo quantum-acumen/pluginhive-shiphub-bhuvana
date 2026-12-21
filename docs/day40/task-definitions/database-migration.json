@@ -6,12 +6,12 @@
   ],
   "cpu": "256",
   "memory": "512",
-  "executionRoleArn": "<ECS_EXECUTION_ROLE_ARN>",
-  "taskRoleArn": "<MIGRATION_TASK_ROLE_ARN>",
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-MigrationTaskRole",
   "containerDefinitions": [
     {
       "name": "database-migration",
-      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/shiphub-backend:<GIT_SHA>",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:873df77c810e3d11e4a8debfc5030a7e413bf1f8",
       "essential": true,
       "command": [
         "npm",
@@ -25,7 +25,7 @@
         },
         {
           "name": "PG_HOST",
-          "value": "<RDS_ENDPOINT>"
+          "value": "shiphub-day41-postgres.clcqgyiiyeey.ap-south-1.rds.amazonaws.com"
         },
         {
           "name": "PG_PORT",
@@ -50,7 +50,7 @@
         "logDriver": "awslogs",
         "options": {
           "awslogs-group": "/ecs/shiphub/database-migration",
-          "awslogs-region": "<AWS_REGION>",
+          "awslogs-region": "ap-south-1",
           "awslogs-stream-prefix": "ecs"
         }
       }

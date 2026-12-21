@@ -191,51 +191,61 @@ export const getShippingRates = async (shipment) => {
         try {
             //rates check by using redis
             let cachedResult = null;
+            if (
+                process.env.NODE_ENV !== "test" ||
+                process.env.RATE_CACHE_TESTS === "true"
+            ) {
+                try {
+                    const cachedResult = await getCachedRates(shipment);
 
-            try {
-                if (
-                    process.env.NODE_ENV !== "test" ||
-                    process.env.RATE_CACHE_TESTS === "true"
-                ) {
-                    cachedResult = await getCachedRates(shipment);
-                }
+                    if (cachedResult) {
+                        rateCacheHitsTotal.inc();
+                        span.setAttribute("cache.result", "hit");
+                        span.addEvent("rate_cache_hit");
 
-                if (cachedResult) {
-                    rateCacheHitsTotal.inc();
-                    span.setAttribute("cache.result", "hit");
-                    span.addEvent("rate_cache_hit");
+                        await tracer.startActiveSpan(
+                            "shiphub.rate_cache.hit",
+                            cacheSpan => {
+                                cacheSpan.setAttribute("cache.result", "hit");
+                                cacheSpan.end();
+                            }
+                        );
 
-                    await tracer.startActiveSpan("shiphub.rate_cache.hit", cacheSpan => {
-                        cacheSpan.setAttribute("cache.result", "hit");
-                        cacheSpan.end();
-                    });
-
-                    return cachedResult;
-                }
-
-                rateCacheMissesTotal.inc();
-                span.setAttribute("cache.result", "miss");
-                span.addEvent("rate_cache_miss");
-
-                await tracer.startActiveSpan("shiphub.rate_cache.miss", cacheSpan => {
-                    cacheSpan.setAttribute("cache.result", "miss");
-                    cacheSpan.end();
-                });
-            } catch (error) {
-                rateCacheMissesTotal.inc();
-                span.setAttribute("cache.result", "unavailable");
-                span.addEvent("rate_cache_unavailable");
-                await tracer.startActiveSpan(
-                    "shiphub.rate_cache.unavailable",
-                    cacheSpan => {
-                        cacheSpan.setAttribute("cache.result", "unavailable");
-                        cacheSpan.recordException(error);
-                        cacheSpan.end();
+                        return cachedResult;
                     }
-                );
-                writeLog("warn", "Rate cache read failed; calling carriers", {
-                    error: error.message
-                });
+
+                    rateCacheMissesTotal.inc();
+                    span.setAttribute("cache.result", "miss");
+                    span.addEvent("rate_cache_miss");
+
+                    await tracer.startActiveSpan(
+                        "shiphub.rate_cache.miss",
+                        cacheSpan => {
+                            cacheSpan.setAttribute("cache.result", "miss");
+                            cacheSpan.end();
+                        }
+                    );
+                } catch (error) {
+                    rateCacheMissesTotal.inc();
+                    span.setAttribute("cache.result", "unavailable");
+                    span.addEvent("rate_cache_unavailable");
+
+                    await tracer.startActiveSpan(
+                        "shiphub.rate_cache.unavailable",
+                        cacheSpan => {
+                            cacheSpan.setAttribute("cache.result", "unavailable");
+                            cacheSpan.recordException(error);
+                            cacheSpan.end();
+                        }
+                    );
+
+                    writeLog("warn", "Rate cache read failed; calling carriers", {
+                        error: error.message
+                    });
+                }
+            } else {
+                span.setAttribute("cache.result", "bypassed");
+                span.addEvent("rate_cache_bypassed_in_tests");
             }
             // req rates concurently
             const results = await Promise.all(

@@ -1,0 +1,32 @@
+SHIPHUB DAY 41 - AWS COST VERIFICATION
+
+Region: ap-south-1
+Deployment dates: 20-21 December 2026
+
+COST EXPLORER ACCESS
+- Cost Explorer API access was enabled for the verification IAM user.
+- Hourly cost and usage data was enabled in Cost Explorer preferences.
+- Daily Cost Explorer query returned 21 periods for 1-21 December 2026.
+- Service-level records were returned for 20 December, including Data
+  Transfer, ECR, ECS, Elastic Load Balancing, RDS and S3.
+
+HOURLY QUERY
+- 48 hourly periods were returned for 20-21 December.
+- Each hourly UnblendedCost total was reported as USD 0.
+- This does not establish that the infrastructure had zero gross cost.
+
+DAILY QUERY
+- Some service-level values were extremely small negative amounts.
+- Elastic Load Balancing returned a small positive amount.
+- Negative net amounts may reflect credits or billing adjustments.
+- These values are not sufficient to establish gross resource charges.
+
+CONCLUSION
+- Cost Explorer access and billing-data retrieval were verified.
+- Actual gross deployment cost and measured cost per hour remain unverified.
+- No zero-cost claim is made.
+- Hourly-billed resources included the ALB, RDS and ECS Fargate tasks.
+
+TEARDOWN
+- CloudFormation stack deletion completed.
+- No NAT Gateways remained in ap-south-1 at verification time.
