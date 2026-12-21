@@ -28,25 +28,23 @@ See `docs/day40/ADR-001-cloud-platform.md`.
 
 ## 2. ECS Task Definition Evidence
 
-Created four task definitions:
+Created five ECS task definitions:
 
-- `backend-api.json`
-- `carrier-tracking-worker.json`
-- `tracking-service.json`
-- `database-migration.json`
+- `backend-api.json` — backend API.
+- `carrier-mock.json` — carrier mock service.
+- `carrier-tracking-worker.json` — background carrier tracking worker.
+- `database-migration.json` — one-off database migration.
+- `tracking-service.json` — tracking service.
 
-Example backend API configuration:
+Three immutable Git SHA-tagged container images are built:
 
-- Fargate, 256 CPU units and 512 MB memory.
-- Immutable Git SHA image tag.
-- PostgreSQL RDS connection configuration.
-- SQS queue configuration.
-- Frontend URL and admin email.
-- Production secrets retrieved through SSM Parameter Store.
-- Container health check.
-- CloudWatch Logs integration.
+- Backend image, reused by the worker and migration tasks.
+- Tracking service image.
+- Carrier mock image.
 
-Each workload has a separate task definition and IAM task role.
+Each task definition specifies Fargate, CPU and memory allocations, container configuration, CloudWatch logging, IAM execution and task roles, and health checks where applicable. The migration task does not require an HTTP health check.
+
+Production secrets are referenced through SSM Parameter Store by parameter name.
 
 ## 3. Environment Settings and Secrets
 
@@ -56,7 +54,7 @@ Important production settings:
 
 | Setting | Production configuration |
 |---|---|
-| FRONTEND_URL | Production CloudFront URL |
+| FRONTEND_URL | Open — production CloudFront URL not yet confirmed |
 | ADMIN_EMAIL | Production admin email |
 | ADMIN_PASSWORD_HASH | SSM SecureString |
 | MONGO_URI | Managed MongoDB connection |
@@ -94,7 +92,7 @@ Production secrets are referenced by parameter name, not stored in task-definiti
 - Explicitly allowed `!.env.example`.
 - Prevents production environment files from entering the tracking image.
 
-## 5. CI Trigger and Deployment Gate
+## 5. CI Trigger and Deployment Pipeline
 
 The GitHub Actions workflow is `.github/workflows/ci.yml`.
 
@@ -102,17 +100,35 @@ CI triggers:
 - Push to any branch.
 - Pull request events.
 
-The `deployment-plan-check` job depends on successful `test-and-build`.
+The `deployment-plan-check` job depends on successful `test-and-build`. It validates all five task definitions, the three Dockerfiles, immutable image tags, IAM role references, logging configuration, SSM secret references and workload health checks.
 
 The AWS deployment job requires:
 - Successful CI and deployment-plan validation.
-- Push event to `main`.
+- A push event to `main`.
 - `AWS_DEPLOY_ENABLED == true`.
 - GitHub OIDC authentication.
 
-No long-lived AWS access keys are stored in GitHub.
+When enabled, the deployment job:
 
-The current deployment job validates configuration and AWS identity. Actual image publishing, migration execution and ECS rollout remain pending infrastructure configuration.
+1. Validates AWS deployment variables and verifies the AWS identity.
+2. Checks that the ECS cluster and four expected ECS services exist.
+3. Builds and pushes three container images tagged with the Git commit SHA.
+4. Registers all five task definitions using the newly pushed image references.
+5. Runs the database migration as a one-off Fargate task and checks its exit code.
+6. Stops the deployment if the migration fails.
+7. Updates the backend, carrier mock, tracking service and carrier tracking worker ECS services, waiting for each to become stable. ECS deployment circuit-breaker rollback is enabled.
+
+Required GitHub repository variables:
+- `AWS_ROLE_ARN`
+- `AWS_REGION`
+- `AWS_ECS_CLUSTER`
+- `AWS_ECS_SUBNETS` — comma-separated subnet IDs for the migration task.
+- `AWS_MIGRATION_SECURITY_GROUP`
+- `AWS_DEPLOY_ENABLED`
+
+The GitHub OIDC deployment role must have the required least-privilege ECR push, ECS task-definition registration, ECS task execution and service-update permissions, and `iam:PassRole` permission for the approved ECS task roles.
+
+The deployment job remains gated. Its implementation has been added and YAML syntax validated, but a live AWS deployment has not been performed as part of Day 40. Enable it only after the Day 41 infrastructure, ECS services, networking and OIDC permissions are provisioned and verified.
 
 ## 6. Telemetry Plan
 
@@ -132,7 +148,7 @@ Application metrics routing and production trace destination remain open decisio
 - Production carrier API integration and credentials.
 - Application metrics collection and routing.
 - Production trace backend.
-- Final GitHub OIDC role and AWS deployment configuration.
+- Create and configure the GitHub OIDC deployment role and required repository variables before enabling the gated deployment workflow.
 
 See `docs/day40/deployment-plan.md` and `docs/day40/ADR-001-cloud-platform.md`.
 
@@ -140,18 +156,16 @@ See `docs/day40/deployment-plan.md` and `docs/day40/ADR-001-cloud-platform.md`.
 
 Local validation completed:
 
-- All four ECS task-definition JSON files validated.
-- No `latest` image tags found.
-- All four expected task-definition files exist.
+- YAML syntax validated.
+- All five ECS task-definition files checked.
+- All three Dockerfiles checked.
 - Required CPU, memory and IAM role references validated.
 - Git SHA image tags validated.
 - CloudWatch logging configuration validated.
 - SSM secret references validated.
 - Health checks validated for long-running workloads.
 - Migration task correctly has no HTTP health check.
+- Deployment job includes image build and push, task-definition registration, one-off migration and ECS service rollout steps.
+- Deployment remains gated behind a push to `main` and `AWS_DEPLOY_ENABLED == true`.
 
-Result:
-
-`All ECS configuration checks passed.`
-
-No AWS resources were deployed as part of this planning exercise.
+The deployment workflow has not been exercised against live AWS resources. No AWS deployment was performed as part of this planning exercise.

@@ -326,6 +326,40 @@ Resources:
       LogGroupName: /ecs/shiphub/carrier-mock
       RetentionInDays: 30
 
+  # Private DNS namespace for ECS service discovery
+  ShipHubPrivateNamespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: shiphub.local
+      Vpc: !Ref VpcId
+      Description: Private service discovery for ShipHub ECS services
+
+  BackendDiscoveryService:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: backend-api
+      NamespaceId: !Ref ShipHubPrivateNamespace
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+
+  CarrierMockDiscoveryService:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: carrier-mock
+      NamespaceId: !Ref ShipHubPrivateNamespace
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+
   ShipHubECSCluster:
     Type: AWS::ECS::Cluster
     Properties:
@@ -567,6 +601,10 @@ Outputs:
     Description: Database migration task role
     Value: !GetAtt MigrationTaskRole.Arn
 
+  CarrierMockTaskRoleArn:
+    Description: Carrier mock application task role
+    Value: !GetAtt CarrierMockTaskRole.Arn
+
   DatabaseEndpoint:
     Description: Production PostgreSQL endpoint
     Value: !GetAtt ShipHubDatabase.Endpoint.Address
@@ -599,3 +637,12 @@ Outputs:
 
   ECSClusterName:
     Value: !Ref ShipHubECSCluster
+  PrivateNamespaceId:
+    Description: ShipHub private Cloud Map namespace
+    Value: !Ref ShipHubPrivateNamespace
+
+  BackendDiscoveryServiceArn:
+    Value: !GetAtt BackendDiscoveryService.Arn
+
+  CarrierMockDiscoveryServiceArn:
+    Value: !GetAtt CarrierMockDiscoveryService.Arn

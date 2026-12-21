@@ -8,7 +8,7 @@ This document compares local development configuration with the planned AWS prod
 | PORT (Backend API) | 3000 | 3000 | Defined |
 | PORT (Tracking Service) | 3001 | 3001 | Defined |
 | WORKER_METRICS_PORT | 9101 | 9101 | Defined |
-| FRONTEND_URL | http://localhost:5173 | Production CloudFront URL | Required |
+| FRONTEND_URL | http://localhost:5173 | Open — production CloudFront URL not yet confirmed | Required |
 | ADMIN_EMAIL | Local admin email | Production admin email | Required |
 | ADMIN_PASSWORD_HASH | Local bcrypt hash | SSM SecureString | Secret; never hardcode |
 | MONGO_URI | mongodb://mongodb:27017/shiphub | Managed MongoDB connection URI | Secret; provider configuration required |
