@@ -475,7 +475,7 @@ app.post("/api/labels", async (req, res) => {
             });
         }
 
-        if (generatedLabels.has(shipmentId)) {
+        if (generatedLabels.has(shipmentId)) { 
             return res.json({
                 success: true,
                 label: generatedLabels.get(shipmentId),

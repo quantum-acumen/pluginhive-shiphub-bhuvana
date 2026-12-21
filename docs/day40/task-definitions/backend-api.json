@@ -61,14 +61,6 @@
           "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
         },
         {
-          "name": "S3_BUCKET_NAME",
-          "value": "<S3_BUCKET_NAME>"
-        },
-        {
-          "name": "FRONTEND_URL",
-          "value": "http://localhost:5173"
-        },
-        {
           "name": "ADMIN_EMAIL",
           "value": "admin@shiphub.com"
         }

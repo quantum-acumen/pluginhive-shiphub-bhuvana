@@ -18,7 +18,7 @@ This document compares local development configuration with the planned AWS prod
 | PG_DATABASE | shiphub | shiphub | Defined |
 | PG_USER | shiphub | shiphub | Defined |
 | PG_PASSWORD | Local .env value | SSM SecureString | Secret; never hardcode |
-| S3_BUCKET_NAME | Local development bucket | Production S3 bucket | Defined by infrastructure |
+| S3_BUCKET_NAME | Local development bucket | Open | Open: production S3 bucket name and provisioning are not yet confirmed |
 | REDIS_URL | redis://redis:6379 | Not configured | Optional; caching disabled if unset |
 | AWS_REGION | LocalStack region | ap-south-1 | Defined |
 | AWS_ACCESS_KEY_ID | LocalStack test credential | Not configured; use ECS task IAM role | No static AWS keys |

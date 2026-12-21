@@ -515,6 +515,30 @@ Resources:
             Action: sts:AssumeRole
 
 Outputs:
+  PublicSubnetAId:
+    Description: Public ECS task subnet A
+    Value: !Ref PublicSubnetA
+
+  PublicSubnetBId:
+    Description: Public ECS task subnet B
+    Value: !Ref PublicSubnetB
+
+  BackendSecurityGroupId:
+    Description: Backend API task security group
+    Value: !Ref BackendSecurityGroup
+
+  CarrierMockSecurityGroupId:
+    Description: Carrier mock task security group
+    Value: !Ref CarrierMockSecurityGroup
+
+  WorkerSecurityGroupId:
+    Description: Carrier tracking worker task security group
+    Value: !Ref WorkerSecurityGroup
+
+  MigrationSecurityGroupId:
+    Description: One-off migration task security group
+    Value: !Ref MigrationSecurityGroup
+
   DatabasePrivateSubnetAId:
     Description: Private database subnet in ap-south-1a
     Value: !Ref DatabasePrivateSubnetA

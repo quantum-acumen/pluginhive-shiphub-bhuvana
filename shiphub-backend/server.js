@@ -138,26 +138,13 @@ const apolloServer = new ApolloServer({
     includeStacktraceInErrorResponses: false
 });
 
+import { validateProductionConfig } from "./config/productionConfig.js";
+
 const PORT = process.env.PORT || 3000;
 
 const startServer = async () => {
-    if (process.env.NODE_ENV === "production") {
-        const requiredSettings = [
-            "FRONTEND_URL",
-            "ADMIN_EMAIL",
-            "ADMIN_PASSWORD_HASH"
-        ];
+    validateProductionConfig();
 
-        const missingSettings = requiredSettings.filter(
-            setting => !process.env[setting]?.trim()
-        );
-
-        if (missingSettings.length) {
-            throw new Error(
-                `Missing production settings: ${missingSettings.join(", ")}`
-            );
-        }
-    }
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
         throw new Error("JWT_SECRET must be configured with at least 32 characters");
     }
