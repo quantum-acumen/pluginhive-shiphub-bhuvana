@@ -10,8 +10,9 @@
     "migrate:seller-password": "node migrations/add-seller-password.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand",
-    "worker": "node workers/carrierTrackingWorker.js",
-    "migrate:all": "node migrations/run-all.js"
+    "worker": "node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --import ./instrumentation.js workers/carrierTrackingWorker.js",
+    "migrate:all": "node migrations/run-all.js",
+    "verify:deploy": "node scripts/verify-deployment.mjs"
   },
   "keywords": [],
   "author": "",

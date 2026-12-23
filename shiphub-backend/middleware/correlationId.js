@@ -1,3 +1,4 @@
+import { trace } from "@opentelemetry/api";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import log from "../utils/logger.js";
@@ -10,6 +11,11 @@ const correlationIdMiddleware = (req, res, next) => {
         /^[a-zA-Z0-9._-]{1,128}$/.test(incomingId);
 
     req.correlationId = isValid ? incomingId : randomUUID();
+
+    const activeSpan = trace.getActiveSpan();
+    if (activeSpan) {
+        activeSpan.setAttribute("correlationId", req.correlationId);
+    }
     req.startedAt = performance.now();
 
     res.setHeader("x-correlation-id", req.correlationId);

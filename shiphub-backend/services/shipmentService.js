@@ -10,6 +10,7 @@ import {
 
 import { uploadPdf } from "./s3StorageService.js";
 import { publishShipmentStatusChanged } from "./orderTrackingEventPublisher.js";
+import { labelsCreatedTotal } from "../utils/metrics.js";
 /* -------------------- SHIPMENT STATUS TRANSITIONS -------------------- */
 export const allowedTransitions = {
     PENDING: ["LABEL_CREATED", "LABEL_FAILED", "CANCELLED"],
@@ -117,7 +118,7 @@ export const getShipmentByOrderId = async (orderId) => {
 
 /* -------------------- GENERATE SHIPPING LABEL -------------------- */
 
-export const generateShippingLabel = async (order, pickup) => {
+export const generateShippingLabel = async (order, pickup, correlationId) => {
     if (!order.selectedShippingRate) {
         throw new Error(
             "Select a shipping service before generating a label"
@@ -197,7 +198,8 @@ export const generateShippingLabel = async (order, pickup) => {
             serviceType: shipment.serviceType,
             pickup: shipment.pickupAddress,
             delivery: shipment.deliveryAddress,
-            packageDetails: shipment.packageDetails
+            packageDetails: shipment.packageDetails,
+            correlationId
         });
 
         // Upload the actual PDF to the private S3 bucket.
@@ -221,6 +223,7 @@ export const generateShippingLabel = async (order, pickup) => {
         );
 
         await shipment.save();
+        labelsCreatedTotal.inc();
 
         // Update the corresponding order.
         await Order.findOneAndUpdate(
@@ -353,14 +356,14 @@ export const createShipmentManifest = async (shipmentIds, correlationId) => {
         );
     }
     // Request manifest generation from the carrier.
-    const carrierManifest = await createCarrierManifest({
+    const carrierManifest = await createCarrierManifest({   // recv pdf
         carrierCode: first.carrierCode,
         shipmentIds: shipments.map(s => String(s._id)),
         trackingNumbers: shipments.map(s => s.trackingNumber)
     });
     // Upload the actual manifest PDF to S3.
     const manifestS3Key =
-        `manifests/${carrierManifest.manifestReference}.pdf`;
+        `manifests/${carrierManifest.manifestReference}.pdf`;  //file name
     await uploadPdf({
         key: manifestS3Key,
         base64Data: carrierManifest.manifestPdfBase64

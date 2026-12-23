@@ -14,6 +14,18 @@ Parameters:
     Type: AWS::EC2::Subnet::Id
     Default: subnet-023c1a8e218e6aed5
 
+  ExistingPrivateNamespaceId:
+    Type: String
+    Description: Existing ShipHub Cloud Map namespace ID
+
+  ExistingBackendDiscoveryServiceArn:
+    Type: String
+    Description: Existing backend Cloud Map service ARN
+
+  ExistingCarrierMockDiscoveryServiceArn:
+    Type: String
+    Description: Existing carrier mock Cloud Map service ARN
+
 Resources:
 
   # Private subnet for PostgreSQL in Availability Zone 1a
@@ -326,39 +338,11 @@ Resources:
       LogGroupName: /ecs/shiphub/carrier-mock
       RetentionInDays: 30
 
-  # Private DNS namespace for ECS service discovery
-  ShipHubPrivateNamespace:
-    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+  ApplicationMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
     Properties:
-      Name: shiphub.local
-      Vpc: !Ref VpcId
-      Description: Private service discovery for ShipHub ECS services
-
-  BackendDiscoveryService:
-    Type: AWS::ServiceDiscovery::Service
-    Properties:
-      Name: backend-api
-      NamespaceId: !Ref ShipHubPrivateNamespace
-      DnsConfig:
-        RoutingPolicy: MULTIVALUE
-        DnsRecords:
-          - Type: A
-            TTL: 10
-      HealthCheckCustomConfig:
-        FailureThreshold: 1
-
-  CarrierMockDiscoveryService:
-    Type: AWS::ServiceDiscovery::Service
-    Properties:
-      Name: carrier-mock
-      NamespaceId: !Ref ShipHubPrivateNamespace
-      DnsConfig:
-        RoutingPolicy: MULTIVALUE
-        DnsRecords:
-          - Type: A
-            TTL: 10
-      HealthCheckCustomConfig:
-        FailureThreshold: 1
+      LogGroupName: /aws/shiphub/application-metrics
+      RetentionInDays: 30
 
   ShipHubECSCluster:
     Type: AWS::ECS::Cluster
@@ -453,6 +437,27 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubBackendSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -487,6 +492,27 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubCarrierWorkerSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -525,6 +551,27 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubTrackingSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -540,6 +587,28 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: ShipHubDay41-CarrierMockTaskRole
+      Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -638,11 +707,11 @@ Outputs:
   ECSClusterName:
     Value: !Ref ShipHubECSCluster
   PrivateNamespaceId:
-    Description: ShipHub private Cloud Map namespace
-    Value: !Ref ShipHubPrivateNamespace
+    Description: Existing ShipHub private Cloud Map namespace
+    Value: !Ref ExistingPrivateNamespaceId
 
   BackendDiscoveryServiceArn:
-    Value: !GetAtt BackendDiscoveryService.Arn
+    Value: !Ref ExistingBackendDiscoveryServiceArn
 
   CarrierMockDiscoveryServiceArn:
-    Value: !GetAtt CarrierMockDiscoveryService.Arn
+    Value: !Ref ExistingCarrierMockDiscoveryServiceArn

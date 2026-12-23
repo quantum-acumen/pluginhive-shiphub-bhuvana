@@ -1,18 +1,10 @@
-
 import {
     ReceiveMessageCommand,
     DeleteMessageCommand
 } from "@aws-sdk/client-sqs";
 
 import { performance } from "node:perf_hooks";
-
-import {
-    context,
-    propagation,
-    trace,
-    SpanStatusCode
-} from "@opentelemetry/api";
-
+import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import sqsClient from "../config/sqs.js";
 import ReceivedEvent from "../models/receivedEvent.js";
 import { OrderStatusView } from "../config/orderDb.js";
@@ -312,6 +304,13 @@ const processEvent = async (event) => {
                     span.setAttribute("event.name", event.eventName);
                     span.setAttribute("order.id", event.data.orderId);
 
+                    if (event.correlationId) {
+                        span.setAttribute(
+                            "correlationId",
+                            event.correlationId
+                        );
+                    }
+
                     if (event.eventName === "OrderCreated") {
                         outcome = await projectOrderCreated(event);  // checks weather ordr is projected
                     } else if (event.eventName === "OrderUpdated") {
@@ -467,8 +466,15 @@ export const startOrderEventWorker = async () => {
                     await context.with(extractedContext, async () => {
                         await tracer.startActiveSpan(
                             "process-order-tracking-event",  //new span
+                            { kind: SpanKind.SERVER },
                             async (span) => {
                                 try {
+                                    if (event?.correlationId) {
+                                        span.setAttribute(
+                                            "correlationId",
+                                            event.correlationId
+                                        );
+                                    }
                                     await processEvent(event);
                                 } catch (error) {
                                     span.recordException(error);

@@ -1,0 +1,97 @@
+{
+  "family": "shiphub-carrier-mock",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "1024",
+  "containerDefinitions": [
+    {
+      "name": "carrier-mock",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:day43-metrics-20261222",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 4000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "4000"
+        },
+        {
+          "name": "SHIPHUB_WEBHOOK_URL",
+          "value": "http://backend-api.shiphub.local:3000/webhooks/carrier"
+        },
+        {
+          "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+          "value": "http://localhost:4318/v1/traces"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "CARRIER_WEBHOOK_SECRET",
+          "valueFrom": "/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 30
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/carrier-mock",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "dependsOn": [
+        {
+          "containerName": "aws-otel-collector",
+          "condition": "START"
+        }
+      ]
+    },
+    {
+      "name": "aws-otel-collector",
+      "image": "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0",
+      "essential": false,
+      "cpu": 64,
+      "memoryReservation": 128,
+      "environment": [
+        {
+          "name": "AWS_REGION",
+          "value": "ap-south-1"
+        },
+        {
+          "name": "AOT_CONFIG_CONTENT",
+          "value": "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n\n  prometheus:\n    config:\n      scrape_configs:\n        - job_name: shiphub-carrier-mock\n          scrape_interval: 30s\n          static_configs:\n            - targets: [\"127.0.0.1:4000\"]\n              labels:\n                service: carrier-mock\n\nprocessors:\n  batch:\n    timeout: 1s\n    send_batch_size: 50\n\nexporters:\n  awsxray:\n    region: ap-south-1\n    indexed_attributes:\n      - correlationId\n\n  awsemf:\n    region: ap-south-1\n    namespace: ShipHub/ApplicationMetrics\n    log_group_name: /aws/shiphub/application-metrics\n    log_stream_name: carrier-mock\n    dimension_rollup_option: NoDimensionRollup\n    metric_declarations:\n      - dimensions: [[service, status_class]]\n        metric_name_selectors:\n              - \"^shiphub_carrier_mock_requests_total$\"\n\nservice:\n  pipelines:\n    traces:\n      receivers: [otlp]\n      processors: [batch]\n      exporters: [awsxray]\n    metrics:\n      receivers: [prometheus]\n      processors: [batch]\n      exporters: [awsemf]\n"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/otel-carrier-mock",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "collector"
+        }
+      }
+    }
+  ],
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-CarrierMockTaskRole"
+}

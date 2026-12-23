@@ -22,6 +22,12 @@ export const orderCreatedPublishFailuresTotal = new Counter({
     help: "Total number of failed OrderCreated event publishing attempts"
 });
 
+// Counts successfully generated and stored shipping labels.
+export const labelsCreatedTotal = new Counter({
+    name: "shiphub_labels_created_total",
+    help: "Total number of successfully generated shipping labels"
+});
+
 // Prometheus scrapes this endpoint to collect metrics.
 export const metricsHandler = async (req, res) => {
     try {

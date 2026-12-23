@@ -1,0 +1,59 @@
+{
+  "family": "shiphub-database-migration",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-MigrationTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "database-migration",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:57bfbb88eea8a434219c8c6482f8b7e56a74ec71",
+      "essential": true,
+      "command": [
+        "npm",
+        "run",
+        "migrate:all"
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PG_HOST",
+          "value": "shiphub-day41-postgres.clcqgyiiyeey.ap-south-1.rds.amazonaws.com"
+        },
+        {
+          "name": "PG_PORT",
+          "value": "5432"
+        },
+        {
+          "name": "PG_DATABASE",
+          "value": "shiphub"
+        },
+        {
+          "name": "PG_USER",
+          "value": "shiphub"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "PG_PASSWORD",
+          "valueFrom": "/shiphub/prod/database/PG_PASSWORD"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/database-migration",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

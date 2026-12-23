@@ -13,7 +13,6 @@ const s3Client = new S3Client({
         process.env.S3_REGION ||
         process.env.AWS_REGION ||
         "ap-south-2",
-
     ...(endpoint
         ? {
             endpoint,
@@ -37,7 +36,7 @@ uploadPdf = async ({ key, base64Data }) => {
         throw new Error("PDF key or data is missing");
     }
 
-    const buffer = Buffer.from(base64Data, "base64");
+    const buffer = Buffer.from(base64Data, "base64");   //decode into bytes
     if (
         buffer.length === 0 ||
         buffer.subarray(0, 5).toString() !== "%PDF-"

@@ -8,6 +8,14 @@ import {
 
 import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
+import {
+    context,
+    propagation,
+    trace,
+    SpanStatusCode
+} from "@opentelemetry/api";
+
+const tracer = trace.getTracer("shiphub-carrier-tracking-worker");
 
 import sqsClient from "../config/sqs.js";
 import connectDB from "../config/db.js";
@@ -37,10 +45,10 @@ const receiveMessages = async () => {
             MaxNumberOfMessages: 1,
             WaitTimeSeconds: WAIT_TIME_SECONDS,
             VisibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
-            AttributeNames: ["ApproximateReceiveCount"]
+            AttributeNames: ["ApproximateReceiveCount"],
+            MessageAttributeNames: ["All"]
         })
     );
-
     return response.Messages || [];
 };
 
@@ -55,7 +63,7 @@ const deleteMessage = async (message) => {
 };
 
 // Notify the backend about shipment status changes.
-const notifyRealtimeBackend = async (eventId, shipmentId) => {
+const notifyRealtimeBackend = async (eventId, shipmentId, correlationId) => {
     const backendUrl = process.env.REALTIME_BACKEND_URL;
     const secret = process.env.REALTIME_INTERNAL_SECRET;
 
@@ -69,7 +77,10 @@ const notifyRealtimeBackend = async (eventId, shipmentId) => {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                "x-realtime-secret": secret
+                "x-realtime-secret": secret,
+                ...(correlationId
+                    ? { "x-correlation-id": correlationId }
+                    : {})
             },
             body: JSON.stringify({ eventId, shipmentId }),
             signal: AbortSignal.timeout(5000)
@@ -127,14 +138,66 @@ export const processMessage = async (message) => {
             outcome: "RECEIVED"
         });
 
-        const result = await processCarrierTrackingEvent(event);
+        const carrier = {};
+
+        for (const [key, value] of Object.entries(
+            message.MessageAttributes || {}
+        )) {
+            if (value.StringValue) {
+                carrier[key] = value.StringValue;
+            }
+        }
+
+        const extractedContext = propagation.extract(
+            context.active(),
+            carrier
+        );
+
+        const result = await context.with(
+            extractedContext,
+            () => tracer.startActiveSpan(
+                "process-carrier-tracking-event",
+                async (span) => {
+                    try {
+                        if (eventInfo.correlationId) {
+                            span.setAttribute(
+                                "correlationId",
+                                eventInfo.correlationId
+                            );
+                        }
+
+                        span.setAttribute("messaging.system", "aws_sqs");
+                        span.setAttribute(
+                            "messaging.message.id",
+                            message.MessageId || ""
+                        );
+
+                        const processingResult =
+                            await processCarrierTrackingEvent(event);
+
+                        span.setStatus({ code: SpanStatusCode.OK });
+                        return processingResult;
+                    } catch (error) {
+                        span.recordException(error);
+                        span.setStatus({
+                            code: SpanStatusCode.ERROR,
+                            message: error.message
+                        });
+                        throw error;
+                    } finally {
+                        span.end();
+                    }
+                }
+            )
+        );
 
         if (result.httpStatus === 200) {
             if (result.body.applied === true) {
                 try {
                     await notifyRealtimeBackend(
                         result.body.eventId,
-                        result.body.shipmentId
+                        result.body.shipmentId,
+                        eventInfo.correlationId
                     );
                 } catch (error) {
                     log("error", "Realtime notification failed", {
@@ -261,6 +324,17 @@ const updateQueueDepth = async () => {
 const startMetricsServer = () => {
     const metricsServer = createServer((req, res) => {
         if (req.url === "/metrics" && req.method === "GET") {
+            const address = req.socket.remoteAddress;
+            const isLoopback =
+                address === "127.0.0.1" ||
+                address === "::1" ||
+                address === "::ffff:127.0.0.1";
+
+            if (!isLoopback && process.env.METRICS_ALLOW_REMOTE !== "true") {
+                res.writeHead(404);
+                return res.end("Not found");
+            }
+
             return workerMetricsHandler(req, res);
         }
 

@@ -3,15 +3,24 @@ const CARRIER_API_URL =
 const TIMEOUT_MS = Number(
     process.env.CARRIER_API_TIMEOUT_MS || 2500
 );
-const callCarrierAPI = async (endpoint, payload) => {
+const callCarrierAPI = async (endpoint, payload, correlationId) => {
     let response;
     try {
+        console.log("Carrier API request diagnostic", JSON.stringify({
+            endpoint,
+            correlationId,
+            hasCorrelationId: Boolean(correlationId),
+            carrierApiUrl: CARRIER_API_URL
+        }));
         response = await fetch(
             `${CARRIER_API_URL}${endpoint}`,
             {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    ...(correlationId
+                        ? { "x-correlation-id": correlationId }
+                        : {})
                 },
                 body: JSON.stringify(payload),
                 signal: AbortSignal.timeout(TIMEOUT_MS)
@@ -72,8 +81,10 @@ export const generateCarrierLabel = async (shipment) => { //comm
             orderId: shipment.orderId,
             carrierCode: shipment.carrierCode,
             carrierName: shipment.carrierName,
-            serviceType: shipment.serviceType
-        }
+            serviceType: shipment.serviceType,
+            correlationId: shipment.correlationId
+        },
+        shipment.correlationId
     );
     const label = result.label;
     if (

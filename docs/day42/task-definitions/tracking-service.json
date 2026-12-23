@@ -1,0 +1,105 @@
+{
+  "family": "shiphub-tracking-service",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-TrackingTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "tracking-service",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking:day43-metrics-20261222",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3001,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "3001"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-south-1"
+        },
+        {
+          "name": "ORDER_TO_TRACKING_QUEUE_URL",
+          "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
+        },
+        {
+          "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+          "value": "http://localhost:4318/v1/traces"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MONGO_URI",
+          "valueFrom": "/shiphub/prod/tracking/MONGO_URI"
+        },
+        {
+          "name": "ORDER_MONGO_URI",
+          "valueFrom": "/shiphub/prod/tracking/ORDER_MONGO_URI"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3001/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/tracking-service",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "dependsOn": [
+        {
+          "containerName": "aws-otel-collector",
+          "condition": "START"
+        }
+      ]
+    },
+    {
+      "name": "aws-otel-collector",
+      "image": "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0",
+      "essential": false,
+      "cpu": 64,
+      "memoryReservation": 128,
+      "environment": [
+        {
+          "name": "AWS_REGION",
+          "value": "ap-south-1"
+        },
+        {
+          "name": "AOT_CONFIG_CONTENT",
+          "value": "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n\n  prometheus:\n    config:\n      scrape_configs:\n        - job_name: shiphub-tracking-service\n          scrape_interval: 30s\n          static_configs:\n            - targets: [\"127.0.0.1:3001\"]\n              labels:\n                service: tracking-service\n\nprocessors:\n  batch:\n    timeout: 1s\n    send_batch_size: 50\n\nexporters:\n  awsxray:\n    region: ap-south-1\n    indexed_attributes:\n      - correlationId\n\n  awsemf:\n    region: ap-south-1\n    namespace: ShipHub/ApplicationMetrics\n    log_group_name: /aws/shiphub/application-metrics\n    log_stream_name: tracking-service\n    dimension_rollup_option: NoDimensionRollup\n    metric_declarations:\n      - dimensions: [[service]]\n        metric_name_selectors:\n              - \"^shiphub_tracking_event_processing_errors_total$\"\n              - \"^shiphub_tracking_events_processed_total$\"\n              - \"^shiphub_tracking_events_within_slo_total$\"\n              - \"^shiphub_projection_lag_seconds$\"\n              - \"^shiphub_search_index_lag_seconds$\"\n\nservice:\n  pipelines:\n    traces:\n      receivers: [otlp]\n      processors: [batch]\n      exporters: [awsxray]\n    metrics:\n      receivers: [prometheus]\n      processors: [batch]\n      exporters: [awsemf]\n"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/otel-tracking-service",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "collector"
+        }
+      }
+    }
+  ]
+}

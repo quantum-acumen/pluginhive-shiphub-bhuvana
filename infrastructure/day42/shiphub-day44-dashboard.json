@@ -1,0 +1,521 @@
+{
+  "start": "-PT6H",
+  "periodOverride": "inherit",
+  "widgets": [
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "Front Door - ALB Requests, Errors and Latency",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "RequestCount",
+            "LoadBalancer",
+            "app/shiphub-day41-alb/cf1b564061526d4b",
+            {
+              "stat": "Sum",
+              "label": "Requests"
+            }
+          ],
+          [
+            ".",
+            "HTTPCode_ELB_5XX_Count",
+            ".",
+            ".",
+            {
+              "stat": "Sum",
+              "label": "ALB 5XX errors"
+            }
+          ],
+          [
+            ".",
+            "HTTPCode_Target_5XX_Count",
+            ".",
+            ".",
+            {
+              "stat": "Sum",
+              "label": "Target 5XX errors"
+            }
+          ],
+          [
+            ".",
+            "TargetResponseTime",
+            ".",
+            ".",
+            {
+              "stat": "p50",
+              "label": "Latency p50",
+              "yAxis": "right"
+            }
+          ],
+          [
+            ".",
+            ".",
+            ".",
+            ".",
+            {
+              "stat": "p90",
+              "label": "Latency p90",
+              "yAxis": "right"
+            }
+          ],
+          [
+            ".",
+            ".",
+            ".",
+            ".",
+            {
+              "stat": "p99",
+              "label": "Latency p99",
+              "yAxis": "right"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 6,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ECS Service CPU Utilization",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/ECS",
+            "CPUUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-backend-api",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "CPUUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-tracking-service",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "CPUUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-mock",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "CPUUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-tracking-worker",
+            {
+              "stat": "Average"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 6,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ECS Service Memory Utilization",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/ECS",
+            "MemoryUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-backend-api",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "MemoryUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-tracking-service",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "MemoryUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-mock",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/ECS",
+            "MemoryUtilization",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-tracking-worker",
+            {
+              "stat": "Average"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 12,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "ECS Running vs Desired Tasks",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HealthyHostCount",
+            "TargetGroup",
+            "targetgroup/shiphub-day41-backend/a5a8324c61e11413",
+            "LoadBalancer",
+            "app/shiphub-day41-alb/cf1b564061526d4b",
+            {
+              "stat": "Average",
+              "label": "ALB Healthy Hosts"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "DesiredTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-backend-api",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "DesiredTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-mock",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "DesiredTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-tracking-worker",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "DesiredTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-tracking-service",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "RunningTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-backend-api",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "RunningTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-mock",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "RunningTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-carrier-tracking-worker",
+            {
+              "stat": "Average"
+            }
+          ],
+          [
+            "ECS/ContainerInsights",
+            "RunningTaskCount",
+            "ClusterName",
+            "shiphub-day41-cluster",
+            "ServiceName",
+            "shiphub-tracking-service",
+            {
+              "stat": "Average"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 18,
+      "width": 24,
+      "height": 8,
+      "properties": {
+        "title": "ShipHub Business Metrics - Orders, Tracking and Failures",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300,
+        "metrics": [
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_orders_created_total",
+            "service",
+            "backend-api",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_order_created_publish_failures_total",
+            "service",
+            "backend-api",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_tracking_events_processed_total",
+            "service",
+            "tracking-service",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_tracking_event_processing_errors_total",
+            "service",
+            "tracking-service",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_carrier_mock_requests_total",
+            "service",
+            "carrier-mock",
+            "status_class",
+            "2xx",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_webhook_processing_errors_total",
+            "service",
+            "carrier-tracking-worker",
+            {
+              "stat": "Sum"
+            }
+          ],
+          [
+            "ShipHub/ApplicationMetrics",
+            "shiphub_labels_created_total",
+            "service",
+            "backend-api",
+            {
+              "stat": "Sum"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 26,
+      "width": 24,
+      "height": 8,
+      "properties": {
+        "title": "SQS Queue and Dead-Letter Queue Health",
+        "region": "ap-south-1",
+        "view": "timeSeries",
+        "period": 300,
+        "metrics": [
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "shiphub-prod-carrier-tracking-events",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-carrier-tracking-events - Visible"
+            }
+          ],
+          [
+            ".",
+            "ApproximateNumberOfMessagesNotVisible",
+            ".",
+            ".",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-carrier-tracking-events - In Flight"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "shiphub-prod-carrier-tracking-dlq",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-carrier-tracking-dlq - Visible"
+            }
+          ],
+          [
+            ".",
+            "ApproximateNumberOfMessagesNotVisible",
+            ".",
+            ".",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-carrier-tracking-dlq - In Flight"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "shiphub-prod-order-to-tracking",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-order-to-tracking - Visible"
+            }
+          ],
+          [
+            ".",
+            "ApproximateNumberOfMessagesNotVisible",
+            ".",
+            ".",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-order-to-tracking - In Flight"
+            }
+          ],
+          [
+            "AWS/SQS",
+            "ApproximateNumberOfMessagesVisible",
+            "QueueName",
+            "shiphub-prod-order-to-tracking-dlq",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-order-to-tracking-dlq - Visible"
+            }
+          ],
+          [
+            ".",
+            "ApproximateNumberOfMessagesNotVisible",
+            ".",
+            ".",
+            {
+              "stat": "Average",
+              "label": "shiphub-prod-order-to-tracking-dlq - In Flight"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 34,
+      "width": 24,
+      "height": 8,
+      "properties": {
+        "title": "Latest ShipHub Service Errors",
+        "region": "ap-south-1",
+        "view": "table",
+        "query": "SOURCE '/ecs/shiphub/backend-api' '/ecs/shiphub/tracking-service' '/ecs/shiphub/carrier-mock' '/ecs/shiphub/carrier-tracking-worker' | fields @timestamp, @log, @message | filter @message like /(?i)error|exception|fatal/ | sort @timestamp desc | limit 20"
+      }
+    },
+    {
+      "type": "alarm",
+      "x": 0,
+      "y": 42,
+      "width": 24,
+      "height": 4,
+      "properties": {
+        "title": "ShipHub CloudWatch Alarms",
+        "alarms": [
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Tracking-DLQ-NotEmpty",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Order-Tracking-DLQ-NotEmpty"
+        ]
+      }
+    }
+  ]
+}

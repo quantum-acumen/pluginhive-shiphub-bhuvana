@@ -67,6 +67,7 @@ services:
       - .env
     environment:
       PORT: ${PORT:-3000}
+      METRICS_ALLOW_REMOTE: "true"
       MONGO_URI: mongodb://mongodb:27017/shiphub
       PG_HOST: postgres
       PG_PORT: 5432
@@ -101,6 +102,7 @@ services:
     environment:
       MONGO_URI: mongodb://mongodb:27017/shiphub
       REALTIME_BACKEND_URL: http://backend:3000
+      METRICS_ALLOW_REMOTE: "true"
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
       AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
@@ -121,6 +123,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3001
+      METRICS_ALLOW_REMOTE: "true"
       MONGO_URI: ${TRACKING_MONGO_URI:-mongodb://mongodb:27017/shiphub_tracking}
       AWS_REGION: ap-south-2
       AWS_ACCESS_KEY_ID: test

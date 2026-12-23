@@ -24,25 +24,10 @@ export const validateProductionConfig = (env = process.env) => {
     try {
         frontendUrl = new URL(env.FRONTEND_URL);
     } catch {
-        throw new Error("FRONTEND_URL must be a valid absolute URL in production");
+        throw new Error("FRONTEND_URL must be a valid URL in production");
     }
 
-    const hostname = frontendUrl.hostname
-        .toLowerCase()
-        .replace(/^\[|\]$/g, "");
-
-    const isLocalhost =
-        hostname === "localhost" ||
-        hostname.endsWith(".localhost") ||
-        hostname === "::1" ||
-        /^127\./.test(hostname);
-
-    if (
-        !["http:", "https:"].includes(frontendUrl.protocol) ||
-        isLocalhost
-    ) {
-        throw new Error(
-            "FRONTEND_URL must be a valid non-localhost HTTP(S) URL in production"
-        );
+    if (["localhost", "127.0.0.1", "::1"].includes(frontendUrl.hostname)) {
+        throw new Error("FRONTEND_URL must not point to localhost in production");
     }
 };

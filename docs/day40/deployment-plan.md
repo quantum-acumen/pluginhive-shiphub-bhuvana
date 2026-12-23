@@ -54,7 +54,7 @@ Important production settings:
 
 | Setting | Production configuration |
 |---|---|
-| FRONTEND_URL | Open — production CloudFront URL not yet confirmed |
+| FRONTEND_URL | Temporary ALB URL configured; OPEN — replace with actual CloudFront URL after frontend deployment |
 | ADMIN_EMAIL | Production admin email |
 | ADMIN_PASSWORD_HASH | SSM SecureString |
 | MONGO_URI | Managed MongoDB connection |
