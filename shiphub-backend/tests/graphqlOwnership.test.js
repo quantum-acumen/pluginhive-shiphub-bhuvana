@@ -203,7 +203,8 @@ describe("GraphQL seller shipment ownership", () => {
 
         expect(generateShippingLabelMock).toHaveBeenCalledWith(
             order,
-            pickup
+            pickup,
+            correlationId
         );
 
         expect(publishOrderReadyForShipmentMock).toHaveBeenCalledWith({

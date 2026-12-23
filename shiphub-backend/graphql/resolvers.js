@@ -512,7 +512,11 @@ export const resolvers = {
             try {
                 const order = await requireOwnedOrder(orderId, seller.id);
                 const pickup = await loadPickupForShipment(order);  // address
-                const shipment = await generateShippingLabel(order, pickup); 
+                const shipment = await generateShippingLabel(
+                    order,
+                    pickup,
+                    context.correlationId
+                );
                 try {
                     await publishOrderReadyForShipment({
                         order,

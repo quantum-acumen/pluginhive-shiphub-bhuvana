@@ -1,0 +1,16 @@
+[
+    {
+        "Name": "aws-otel-collector",
+        "Environment": [
+            {
+                "name": "AOT_CONFIG_CONTENT",
+                "value": "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n\n  prometheus:\n    config:\n      scrape_configs:\n        - job_name: shiphub-carrier-tracking-worker\n          scrape_interval: 30s\n          static_configs:\n            - targets: [\"127.0.0.1:9101\"]\n              labels:\n                service: carrier-tracking-worker\n\nprocessors:\n  batch:\n    timeout: 1s\n    send_batch_size: 50\n\nexporters:\n  awsxray:\n    region: ap-south-1\n    indexed_attributes:\n      - correlationId\n\n  awsemf:\n    region: ap-south-1\n    namespace: ShipHub/ApplicationMetrics\n    log_group_name: /aws/shiphub/application-metrics\n    log_stream_name: carrier-tracking-worker\n    dimension_rollup_option: NoDimensionRollup\n    metric_declarations:\n      - dimensions: [[service]]\n        metric_name_selectors:\n              - \"^shiphub_webhook_processing_errors_total$\"\n              - \"^shiphub_sqs_queue_depth$\"\n\nservice:\n  pipelines:\n    traces:\n      receivers: [otlp]\n      processors: [batch]\n      exporters: [awsxray]\n    metrics:\n      receivers: [prometheus]\n      processors: [batch]\n      exporters: [awsemf]\n"
+            },
+            {
+                "name": "AWS_REGION",
+                "value": "ap-south-1"
+            }
+        ],
+        "Image": "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0"
+    }
+]

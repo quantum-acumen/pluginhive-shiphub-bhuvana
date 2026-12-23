@@ -1,0 +1,70 @@
+{
+  "family": "shiphub-tracking-service",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-TrackingTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "tracking-service",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking:57bfbb88eea8a434219c8c6482f8b7e56a74ec71",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3001,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "3001"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-south-1"
+        },
+        {
+          "name": "ORDER_TO_TRACKING_QUEUE_URL",
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MONGO_URI",
+          "valueFrom": "/shiphub/prod/tracking/MONGO_URI"
+        },
+        {
+          "name": "ORDER_MONGO_URI",
+          "valueFrom": "/shiphub/prod/tracking/ORDER_MONGO_URI"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3001/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/tracking-service",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

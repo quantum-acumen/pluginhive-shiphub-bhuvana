@@ -47,7 +47,19 @@ app.use(cors({
 app.use(express.json({ limit: "1mb" }));
 app.use(correlationIdMiddleware);
 
-app.get("/metrics", metricsHandler);
+app.get("/metrics", (req, res) => {
+    const address = req.socket.remoteAddress;
+    const isLoopback =
+        address === "127.0.0.1" ||
+        address === "::1" ||
+        address === "::ffff:127.0.0.1";
+
+    if (!isLoopback) {
+        return res.sendStatus(404);
+    }
+
+    return metricsHandler(req, res);
+});
 
 app.get("/health/live", (req, res) => {
     return res.status(200).json({
@@ -345,10 +357,11 @@ const startServer = async () => {
         });
     });
 };
-
 startServer().catch((error) => {
     log("error", "Order service startup failed", {
         errorName: error.name || "Error",
+        errorMessage: error.message || "Unknown startup error",
+        errorCode: error.code || null,
         outcome: "STARTUP_FAILED"
     });
 

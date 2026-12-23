@@ -1,0 +1,62 @@
+{
+  "family": "shiphub-carrier-mock",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "containerDefinitions": [
+    {
+      "name": "carrier-mock",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:57bfbb88eea8a434219c8c6482f8b7e56a74ec71",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 4000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "4000"
+        },
+        {
+          "name": "SHIPHUB_WEBHOOK_URL",
+          "value": "http://backend-api.shiphub.local:3000/webhooks/carrier"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "CARRIER_WEBHOOK_SECRET",
+          "valueFrom": "/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 30
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/carrier-mock",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ],
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierMockTaskRole"
+}

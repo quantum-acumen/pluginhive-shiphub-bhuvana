@@ -1,10 +1,78 @@
+import { trace } from "@opentelemetry/api";
 import express from "express";
+import { Counter, register } from "prom-client";
 import { randomUUID } from "node:crypto";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
+const carrierRequestsTotal = new Counter({
+    name: "shiphub_carrier_mock_requests_total",
+    help: "Total completed HTTP requests handled by the carrier mock",
+    labelNames: ["status_class"]
+});
+
+
+
 app.use(express.json());
+
+
+app.use((req, res, next) => {
+    if (req.path === "/metrics") {
+        return next();
+    }
+
+    res.on("finish", () => {
+        const statusClass = `${Math.floor(res.statusCode / 100)}xx`;
+        const allowedClasses = ["2xx", "3xx", "4xx", "5xx"];
+
+        carrierRequestsTotal.inc({
+            status_class: allowedClasses.includes(statusClass)
+                ? statusClass
+                : "other"
+        });
+    });
+
+    next();
+});
+
+app.get("/metrics", async (req, res) => {
+    const address = req.socket.remoteAddress;
+    const isLoopback =
+        address === "127.0.0.1" ||
+        address === "::1" ||
+        address === "::ffff:127.0.0.1";
+
+    if (!isLoopback) {
+        return res.sendStatus(404);
+    }
+
+    try {
+        res.setHeader("Content-Type", register.contentType);
+        res.end(await register.metrics());
+    } catch {
+        res.status(500).end("Unable to collect carrier metrics");
+    }
+});
+
+
+
+app.use((req, res, next) => {
+    const incomingId = req.get("x-correlation-id");
+    const isValid =
+        typeof incomingId === "string" &&
+        /^[a-zA-Z0-9._-]{1,128}$/.test(incomingId);
+
+    req.correlationId = isValid ? incomingId : randomUUID();
+
+    const activeSpan = trace.getActiveSpan();
+    if (activeSpan) {
+        activeSpan.setAttribute("correlationId", req.correlationId);
+    }
+
+    res.setHeader("x-correlation-id", req.correlationId);
+    next();
+});
 
 const generatedLabels = new Map();
 const generatedManifests = new Map();
@@ -20,9 +88,7 @@ app.get("/health", (req, res) => {
 const createMockPdf = (title, lines) => {
     const escapePdfText = (value) =>
         String(value).replace(/[()\\]/g, "\\$&");
-
     const textLines = [title, ...lines];
-
     const commands = textLines
         .map((line, index) => {
             const y = 750 - index * 30;
@@ -40,9 +106,9 @@ const createMockPdf = (title, lines) => {
         `5 0 obj << /Length ${Buffer.byteLength(stream)} >> stream\n${stream}\nendstream endobj`,
         "trailer << /Root 1 0 R >>",
         "%%EOF"
-    ].join("\n");
+    ].join("\n");   // js object
 
-    return Buffer.from(pdf).toString("base64");
+    return Buffer.from(pdf).toString("base64"); // readable text format
 };
 // Address validation
 const validateAddress = (address) => {
@@ -416,10 +482,14 @@ const scheduleAutomaticTrackingEvents = (label) => {
                     {
                         method: "POST",
                         headers: {
-                            "Content-Type": "application/json"
+                            "Content-Type": "application/json",
+                            ...(label.correlationId
+                                ? { "x-correlation-id": label.correlationId }
+                                : {})
                         },
                         body: JSON.stringify({
                             shipmentId: label.shipmentId,
+                            correlationId: label.correlationId,
                             trackingNumber: label.trackingNumber,
                             carrierCode: label.carrierCode,
                             eventType,
@@ -459,7 +529,8 @@ app.post("/api/labels", async (req, res) => {
             orderId,
             carrierCode,
             carrierName,
-            serviceType
+            serviceType,
+            correlationId
         } = req.body;
 
         if (
@@ -475,10 +546,14 @@ app.post("/api/labels", async (req, res) => {
             });
         }
 
-        if (generatedLabels.has(shipmentId)) { 
+        if (generatedLabels.has(shipmentId)) {
+            const existingLabel = generatedLabels.get(shipmentId);
+
+            existingLabel.correlationId = correlationId || req.correlationId;
+
             return res.json({
                 success: true,
-                label: generatedLabels.get(shipmentId),
+                label: existingLabel,
                 reused: true
             });
         }
@@ -496,6 +571,7 @@ app.post("/api/labels", async (req, res) => {
             carrierCode,
             carrierName,
             serviceType,
+            correlationId: correlationId || req.correlationId,
             trackingNumber: `TRK-${randomUUID().slice(0, 12).toUpperCase()}`,
             labelReference: `LBL-${randomUUID().slice(0, 12).toUpperCase()}`,
             labelUrl: `https://mock-carrier.local/labels/${shipmentId}`,
@@ -552,12 +628,11 @@ app.post("/api/manifests", async (req, res) => {
             });
         }
 
-        const existingKey = [...shipmentIds].sort().join(":");
-
+        const existingKey = [...shipmentIds].sort().join(":");  // array to one string
         if (generatedManifests.has(existingKey)) {
             return res.json({
                 success: true,
-                manifest: generatedManifests.get(existingKey),
+                manifest: generatedManifests.get(existingKey),  //returns before previous manifest
                 reused: true
             });
         }
@@ -589,7 +664,6 @@ app.post("/api/manifests", async (req, res) => {
         generatedManifests.set(existingKey, manifest);
         shipmentIds.forEach((shipmentId) => {
             const label = generatedLabels.get(shipmentId);
-
             if (label) {
                 scheduleAutomaticTrackingEvents(label);
             }
@@ -712,7 +786,8 @@ app.post("/api/tracking-events", async (req, res) => {
         trackingNumber,
         carrierCode,
         eventType,
-        eventId
+        eventId,
+        correlationId
     } = req.body;
 
     const allowedEvents = [
@@ -744,8 +819,15 @@ app.post("/api/tracking-events", async (req, res) => {
         trackingNumber,
         carrierCode,
         eventType,
+        correlationId: correlationId || req.correlationId,
         timestamp: new Date().toISOString()
     };
+
+    console.log("Carrier tracking event received", JSON.stringify({
+        correlationId: trackingEvent.correlationId,
+        eventId: trackingEvent.eventId,
+        eventType: trackingEvent.eventType
+    }));
 
     const record = {
         event: trackingEvent,
@@ -812,7 +894,10 @@ app.post("/api/tracking-events", async (req, res) => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "x-webhook-secret": webhookSecret
+                    "x-webhook-secret": webhookSecret,
+                    ...(trackingEvent.correlationId
+                        ? { "x-correlation-id": trackingEvent.correlationId }
+                        : {})
                 },
                 body: JSON.stringify(trackingEvent),
                 signal: AbortSignal.timeout(5000)

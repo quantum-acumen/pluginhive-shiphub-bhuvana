@@ -1,0 +1,83 @@
+{
+  "family": "shiphub-carrier-tracking-worker",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierWorkerRole",
+  "containerDefinitions": [
+    {
+      "name": "carrier-tracking-worker",
+      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:57bfbb88eea8a434219c8c6482f8b7e56a74ec71",
+      "essential": true,
+      "command": [
+        "npm",
+        "run",
+        "worker"
+      ],
+      "portMappings": [
+        {
+          "containerPort": 9101,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-south-1"
+        },
+        {
+          "name": "WORKER_METRICS_PORT",
+          "value": "9101"
+        },
+        {
+          "name": "REALTIME_BACKEND_URL",
+          "value": "http://backend-api.shiphub.local:3000"
+        },
+        {
+          "name": "SQS_QUEUE_URL",
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-carrier-tracking-events"
+        },
+        {
+          "name": "ORDER_TO_TRACKING_QUEUE_URL",
+          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MONGO_URI",
+          "valueFrom": "/shiphub/prod/backend/MONGO_URI"
+        },
+        {
+          "name": "REALTIME_INTERNAL_SECRET",
+          "valueFrom": "/shiphub/prod/backend/REALTIME_INTERNAL_SECRET"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:9101/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/shiphub/carrier-tracking-worker",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

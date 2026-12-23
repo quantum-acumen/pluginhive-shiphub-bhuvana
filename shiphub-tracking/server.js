@@ -1,3 +1,4 @@
+import { trace } from "@opentelemetry/api";
 
 import "dotenv/config";
 
@@ -25,7 +26,19 @@ const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
 app.use(express.json());
-app.get("/metrics", trackingMetricsHandler);
+app.get("/metrics", (req, res) => {
+    const address = req.socket.remoteAddress;
+    const isLoopback =
+        address === "127.0.0.1" ||
+        address === "::1" ||
+        address === "::ffff:127.0.0.1";
+
+    if (!isLoopback) {
+        return res.sendStatus(404);
+    }
+
+    return trackingMetricsHandler(req, res);
+});
 
 app.use((req, res, next) => {
     const incomingId = req.get("x-correlation-id");
@@ -35,6 +48,12 @@ app.use((req, res, next) => {
         /^[a-zA-Z0-9._-]{1,128}$/.test(incomingId);
 
     req.correlationId = isValid ? incomingId : randomUUID();
+
+    const activeSpan = trace.getActiveSpan();
+    if (activeSpan) {
+        activeSpan.setAttribute("correlationId", req.correlationId);
+    }
+
     req.startedAt = performance.now();
 
     res.setHeader("x-correlation-id", req.correlationId);
