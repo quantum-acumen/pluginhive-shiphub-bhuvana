@@ -217,7 +217,7 @@
             "TargetGroup",
             "targetgroup/shiphub-day41-backend/a5a8324c61e11413",
             "LoadBalancer",
-            "app/shiphub-day41-alb/5f2377b0bfe58fae",
+            "app/shiphub-day41-alb/cf1b564061526d4b",
             {
               "stat": "Average",
               "label": "ALB Healthy Hosts"
@@ -512,8 +512,8 @@
       "properties": {
         "title": "ShipHub CloudWatch Alarms",
         "alarms": [
-          "arn:aws:cloudwatch:ap-south-1:736252382700:alarm:ShipHub-Carrier-Tracking-DLQ-NotEmpty",
-          "arn:aws:cloudwatch:ap-south-1:736252382700:alarm:ShipHub-Order-Tracking-DLQ-NotEmpty"
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Tracking-DLQ-NotEmpty",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Order-Tracking-DLQ-NotEmpty"
         ]
       }
     }

@@ -6,12 +6,12 @@
   ],
   "cpu": "256",
   "memory": "1024",
-  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
-  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-BackendTaskRole",
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-BackendTaskRole",
   "containerDefinitions": [
     {
       "name": "backend-api",
-      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:day43-metrics-20261222",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:day43-metrics-20261222",
       "essential": true,
       "portMappings": [
         {
@@ -54,11 +54,11 @@
         },
         {
           "name": "SQS_QUEUE_URL",
-          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-carrier-tracking-events"
+          "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-carrier-tracking-events"
         },
         {
           "name": "ORDER_TO_TRACKING_QUEUE_URL",
-          "value": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
+          "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
         },
         {
           "name": "ADMIN_EMAIL",

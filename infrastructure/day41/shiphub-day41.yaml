@@ -431,6 +431,15 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
         - PolicyName: ShipHubBackendSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -465,6 +474,15 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
         - PolicyName: ShipHubCarrierWorkerSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -503,6 +521,15 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
       Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
         - PolicyName: ShipHubTrackingSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -518,6 +545,16 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: ShipHubDay41-CarrierMockTaskRole
+      Policies:
+        - PolicyName: ShipHubXRayWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                Resource: "*"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

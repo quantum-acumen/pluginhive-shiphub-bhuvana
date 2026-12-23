@@ -1,9 +1,7 @@
 
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
-
 import TrackingEvent from "../models/trackingEvent.js";
-
 import {
     applyCarrierTrackingEvent
 } from "./shipmentService.js";
@@ -13,7 +11,6 @@ const allowedEventTypes = [
     "IN_TRANSIT",
     "DELIVERED"
 ];
-
 // Longer than the worker's 60-second SQS visibility timeout.
 const PROCESSING_LEASE_MS = 70 * 1000;
 
@@ -51,6 +48,7 @@ export const validateCarrierTrackingEvent = (event) => {
     if (Number.isNaN(Date.parse(event.timestamp))) {
         return "Invalid event timestamp";
     }
+
 
     return null;
 };

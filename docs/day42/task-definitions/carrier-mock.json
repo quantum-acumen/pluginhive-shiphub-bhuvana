@@ -9,7 +9,7 @@
   "containerDefinitions": [
     {
       "name": "carrier-mock",
-      "image": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:day43-metrics-20261222",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:day43-metrics-20261222",
       "essential": true,
       "portMappings": [
         {
@@ -92,6 +92,6 @@
       }
     }
   ],
-  "executionRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
-  "taskRoleArn": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierMockTaskRole"
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-CarrierMockTaskRole"
 }

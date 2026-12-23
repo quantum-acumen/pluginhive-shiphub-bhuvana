@@ -2,12 +2,21 @@ import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { io } from "socket.io-client";
+import {
+    assertLogsPresent,
+    assertTracesPresent,
+    assertMetricsPresent
+} from "./telemetryAssertions.mjs";
 
 const REGION = process.env.AWS_REGION || "ap-south-1";
 const CLUSTER = process.env.ECS_CLUSTER || "shiphub-day41-cluster";
 const BASE_URL = (
     process.env.SHIPHUB_BASE_URL ||
     "http://shiphub-day41-alb-1905457173.ap-south-1.elb.amazonaws.com"
+).replace(/\/$/, "");
+
+const TRACKING_BASE_URL = (
+    process.env.TRACKING_BASE_URL || ""
 ).replace(/\/$/, "");
 
 const SERVICES = [
@@ -161,6 +170,41 @@ async function checkReadiness() {
     }
 
     console.log(`PASS backend readiness: ${JSON.stringify(body.checks || body.status)}`);
+
+    if (!TRACKING_BASE_URL) {
+        fail("Tracking readiness cannot be checked: TRACKING_BASE_URL is not configured.");
+    }
+
+    let trackingResponse;
+    try {
+        trackingResponse = await fetch(`${TRACKING_BASE_URL}/health/ready`, {
+            signal: AbortSignal.timeout(10000)
+        });
+    } catch (error) {
+        fail(`Tracking readiness request failed: ${error.message}`);
+    }
+
+    const trackingBody = await trackingResponse.json().catch(() => ({}));
+
+    if (!trackingResponse.ok || trackingBody.status !== "ready") {
+        fail(`Tracking readiness failed: HTTP ${trackingResponse.status}; ${JSON.stringify(trackingBody)}`);
+    }
+
+    const requiredChecks = [
+        "trackingMongo",
+        "orderProjectionMongo",
+        "orderTrackingQueue"
+    ];
+
+    const failedChecks = requiredChecks.filter(
+        name => trackingBody.checks?.[name] !== "connected"
+    );
+
+    if (failedChecks.length > 0) {
+        fail(`Tracking dependency readiness failed: ${failedChecks.join(", ")}; ${JSON.stringify(trackingBody.checks || {})}`);
+    }
+
+    console.log(`PASS tracking readiness: ${JSON.stringify(trackingBody.checks)}`);
 }
 
 async function checkInternalPaths() {
@@ -642,9 +686,10 @@ async function verifyCorrelatedTraces(startTime) {
         await sleep(10000);
     }
 
-    const missing = TRACE_SERVICES.filter(service => !found.has(service));
-    if (missing.length) {
-        fail(`Missing services in correlated X-Ray traces: ${missing.join(", ")}`);
+    try {
+        assertTracesPresent(found, TRACE_SERVICES);
+    } catch (error) {
+        fail(error.message);
     }
 
     for (const service of TRACE_SERVICES) {
@@ -718,9 +763,10 @@ async function verifyCorrelatedLogs(startTime) {
         if (found.size < LOG_GROUPS.length) await sleep(8000);
     }
 
-    const missing = LOG_GROUPS.filter(group => !found.has(group));
-    if (missing.length) {
-        fail(`Correlation ID ${CORRELATION_ID} missing from log groups: ${missing.join(", ")}`);
+    try {
+        assertLogsPresent(found, LOG_GROUPS, CORRELATION_ID);
+    } catch (error) {
+        fail(error.message);
     }
 }
 
@@ -764,9 +810,10 @@ async function verifyMetrics(startTime) {
         if (found.size < METRICS.length) await sleep(15000);
     }
 
-    const missing = METRICS.filter(metric => !found.has(metric.name));
-    if (missing.length) {
-        fail(`Missing fresh CloudWatch metric datapoints: ${missing.map(m => m.name).join(", ")}`);
+    try {
+        assertMetricsPresent(found, METRICS);
+    } catch (error) {
+        fail(error.message);
     }
 
     console.log("NOTE: CloudWatch metrics are service-level, not correlation-ID-specific.");
