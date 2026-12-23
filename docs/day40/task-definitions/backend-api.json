@@ -25,6 +25,10 @@
           "value": "production"
         },
         {
+          "name": "FRONTEND_URL",
+          "value": "http://shiphub-day41-alb-1905457173.ap-south-1.elb.amazonaws.com"
+        },
+        {
           "name": "PORT",
           "value": "3000"
         },

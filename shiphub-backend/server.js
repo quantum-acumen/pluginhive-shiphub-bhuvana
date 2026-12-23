@@ -48,14 +48,16 @@ app.use(express.json({ limit: "1mb" }));
 app.use(correlationIdMiddleware);
 
 app.get("/metrics", (req, res) => {
-    const address = req.socket.remoteAddress;
-    const isLoopback =
-        address === "127.0.0.1" ||
-        address === "::1" ||
-        address === "::ffff:127.0.0.1";
+    if (process.env.NODE_ENV === "production" && process.env.METRICS_ALLOW_REMOTE !== "true") {
+        const address = req.socket.remoteAddress;
+        const isLoopback =
+            address === "127.0.0.1" ||
+            address === "::1" ||
+            address === "::ffff:127.0.0.1";
 
-    if (!isLoopback) {
-        return res.sendStatus(404);
+        if (!isLoopback) {
+            return res.sendStatus(404);
+        }
     }
 
     return metricsHandler(req, res);

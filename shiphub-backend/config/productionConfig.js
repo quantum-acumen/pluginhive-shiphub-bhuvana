@@ -4,6 +4,7 @@ export const validateProductionConfig = (env = process.env) => {
     }
 
     const requiredSettings = [
+        "FRONTEND_URL",
         "ADMIN_EMAIL",
         "ADMIN_PASSWORD_HASH"
     ];

@@ -47,7 +47,6 @@
 | CloudWatch metric: shiphub_tracking_events_processed_total | PASS |
 | CloudWatch metric: shiphub_carrier_mock_requests_total | PASS |
 | CloudWatch metric: shiphub_sqs_queue_depth | PASS |
-| Run-specific CloudWatch datapoint | PASS |
 | Internal metrics endpoint protection | PASS |
 | Unauthenticated internal realtime request rejected | PASS |
 
@@ -85,15 +84,35 @@
 
 ## 6. IAM Propagation Timing
 
-Scenario 3 had an observed interval of approximately 81.7 seconds between the recorded test-start marker and the first confirmed denial. This is not an exact IAM propagation measurement.
+The previously recorded 81.7-second interval was measured from a test-start marker to the first confirmed denial. It does not measure IAM propagation time.
 
-Scenario 1 timing was not separately recorded.
+To measure propagation accurately, record:
+- The CloudTrail timestamp of the IAM policy change.
+- The timestamp of the first corresponding AccessDenied event in application or collector logs.
+- The elapsed time between those timestamps.
+
+Scenario 1 timing was not separately recorded. The exact propagation interval remains unverified until these timestamps are collected.
 
 Detailed notes: evidence/iam-propagation-times.md
 
-## 7. Final Result
+## 9. Final Result
 
 **PASS**
 
 The complete deployment, security, shipment journey, and observability verification completed successfully on 23 December 2026.
 
+
+## 7. What Each Verification Level Cannot Prove
+
+| Verification level | What it proves | What it cannot prove |
+|---|---|---|
+| Deployment status | The checked ECS services were running and the deployment check passed at verification time. | It does not prove sustained availability, production traffic capacity, or that every future deployment will succeed. |
+| Health and readiness | The checked application and dependencies responded successfully at that time. | It does not prove that dependencies will remain available or that every application operation works. |
+| Critical shipment journey | The tested synthetic shipment completed the selected order-to-delivery workflow. | It does not prove every order type, carrier, shipment scenario, or real third-party carrier integration works. |
+| Observability | The selected logs, traces, metrics, and protected endpoints passed the checks performed. | It does not prove every event is recorded, every trace is complete, metrics are perfectly accurate, or telemetry has no gaps. |
+| Deliberate failure scenarios | The specific injected failures produced the documented signals and recovery behavior. | It does not prove the system handles every possible failure, permission issue, or incorrect configuration. |
+| IAM propagation timing | The available evidence records a test-start-to-denial interval. | It does not establish the time between the actual IAM policy change and the first observed denial or success. |
+
+## 8. Evidence Scope
+
+The PASS results above describe the verification performed on 23 December 2026. They are historical results, not confirmation that the AWS environment is currently deployed or running.

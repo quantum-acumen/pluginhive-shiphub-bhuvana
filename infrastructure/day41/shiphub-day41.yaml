@@ -338,6 +338,12 @@ Resources:
       LogGroupName: /ecs/shiphub/carrier-mock
       RetentionInDays: 30
 
+  ApplicationMetricsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/shiphub/application-metrics
+      RetentionInDays: 30
+
   ShipHubECSCluster:
     Type: AWS::ECS::Cluster
     Properties:
@@ -440,6 +446,18 @@ Resources:
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                 Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubBackendSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -483,6 +501,18 @@ Resources:
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                 Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubCarrierWorkerSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -530,6 +560,18 @@ Resources:
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                 Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
         - PolicyName: ShipHubTrackingSQSAccess
           PolicyDocument:
             Version: "2012-10-17"
@@ -555,6 +597,18 @@ Resources:
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                 Resource: "*"
+        - PolicyName: ShipHubEMFMetricsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics"
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/shiphub/application-metrics:*"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

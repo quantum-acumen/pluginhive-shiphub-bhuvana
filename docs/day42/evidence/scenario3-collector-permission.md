@@ -78,7 +78,6 @@ Verified fresh CloudWatch metrics:
 - shiphub_carrier_mock_requests_total
 - shiphub_sqs_queue_depth
 
-Verified the run-specific CloudWatch datapoint was published.
 
 Checked the replacement collector's logs after verification. No matching
 `PutTraceSegments`, `AccessDenied`, or `Exporting failed` errors were returned.

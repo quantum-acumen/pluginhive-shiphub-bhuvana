@@ -330,7 +330,7 @@ const startMetricsServer = () => {
                 address === "::1" ||
                 address === "::ffff:127.0.0.1";
 
-            if (!isLoopback) {
+            if (!isLoopback && process.env.METRICS_ALLOW_REMOTE !== "true") {
                 res.writeHead(404);
                 return res.end("Not found");
             }

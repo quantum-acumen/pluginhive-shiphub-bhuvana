@@ -1,0 +1,77 @@
+SHIPHUB DAY 42 - AWS TEARDOWN VERIFICATION
+2026-12-23T18:33:03+05:30
+Region: ap-south-1
+=== CLOUDFORMATION STACKS ===
+=== LOAD BALANCERS ===
+-----------------------
+|DescribeLoadBalancers|
++---------------------+
+=== RDS INSTANCES ===
+---------------------
+|DescribeDBInstances|
++-------------------+
+=== NAT GATEWAYS ===
+---------------------
+|DescribeNatGateways|
++-------------------+
+=== ELASTIC IP ADDRESSES ===
+-------------------
+|DescribeAddresses|
++-----------------+
+=== EC2 INSTANCES ===
+
+Command:
+aws ec2 describe-instances
+
+Observed result:
+No EC2 instances returned in pending, running, stopping or stopped states.
+
+=== ECS CLUSTERS ===
+
+Command:
+aws ecs list-clusters
+
+Observed result:
+No ECS clusters returned in ap-south-1.
+
+=== RDS SNAPSHOTS ===
+
+Command:
+aws rds describe-db-snapshots
+
+Observed result:
+Command completed successfully.
+No RDS snapshots returned in ap-south-1.
+
+=== ECR REPOSITORIES ===
+
+Command:
+aws ecr describe-repositories --region ap-south-1
+
+Observed result:
+Command completed successfully.
+No ECR repositories returned in ap-south-1.
+
+cat > docs/day42/evidence/iam-timing.md <<'EOF'
+# IAM Permission Timing Evidence
+
+## CloudTrail policy attachment
+
+- Date: 2026-12-23
+- Time: 13:41:30 IST
+- Event: AttachUserPolicy
+- Principal: root
+- IAM user: shiphub-sqs-app
+- Policy: ShipHub-Day41-Teardown-ECR
+- Result: Successful CloudTrail management event.
+
+## First permission check
+
+An ECR `describe-repositories` command returned no repository output after the policy attachment. However, Bash history did not retain per-command timestamps, and the history file modification time is not the command execution time.
+
+## Measurement result
+
+IAM propagation duration is not measurable from the retained evidence. The policy attachment is confirmed, but the exact time of the first successful or denied ECR operation after attachment is unavailable.
+
+No propagation duration is claimed.
+EOF

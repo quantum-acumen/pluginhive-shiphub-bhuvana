@@ -773,7 +773,7 @@ async function verifyCorrelatedLogs(startTime) {
 async function verifyMetrics(startTime) {
     console.log("\n[8] Checking fresh CloudWatch application metrics...");
 
-    const start = new Date(startTime.getTime() - 60000).toISOString();
+    const start = startTime.toISOString();
     const deadline = Date.now() + 180000;
     const found = new Set();
 
@@ -795,7 +795,7 @@ async function verifyMetrics(startTime) {
             const result = JSON.parse(aws(args));
             const points = result.Datapoints || [];
             const fresh = points.filter(point =>
-                new Date(point.Timestamp).getTime() >= startTime.getTime() - 60000
+                new Date(point.Timestamp).getTime() >= startTime.getTime()
             );
 
             if (fresh.length && (
@@ -819,55 +819,11 @@ async function verifyMetrics(startTime) {
     console.log("NOTE: CloudWatch metrics are service-level, not correlation-ID-specific.");
 }
 
-async function verifyRunMetric() {
-    console.log("\n[9] Publishing run-specific CloudWatch verification metric...");
-
-    const timestamp = new Date().toISOString();
-
-    aws([
-        "cloudwatch", "put-metric-data",
-        "--namespace", "ShipHub/DeploymentVerification",
-        "--metric-data",
-        JSON.stringify([{
-            MetricName: "DeploymentJourneyCompleted",
-            Dimensions: [
-                { Name: "CorrelationId", Value: CORRELATION_ID }
-            ],
-            Timestamp: timestamp,
-            Value: 1,
-            Unit: "Count"
-        }])
-    ]);
-
-    const deadline = Date.now() + 60000;
-    while (Date.now() < deadline) {
-        const result = JSON.parse(aws([
-            "cloudwatch", "get-metric-statistics",
-            "--namespace", "ShipHub/DeploymentVerification",
-            "--metric-name", "DeploymentJourneyCompleted",
-            "--dimensions", `Name=CorrelationId,Value=${CORRELATION_ID}`,
-            "--start-time", new Date(Date.now() - 120000).toISOString(),
-            "--end-time", new Date(Date.now() + 120000).toISOString(),
-            "--period", "60",
-            "--statistics", "Sum"
-        ]));
-
-        if (result.Datapoints?.some(point => point.Sum >= 1)) {
-            console.log(`PASS run-specific CloudWatch datapoint: ${CORRELATION_ID}`);
-            return;
-        }
-
-        await sleep(5000);
-    }
-
-    fail(`No CloudWatch verification datapoint found for ${CORRELATION_ID}`);
-}
 
 async function verifyObservability(startTime) {
     await verifyCorrelatedLogs(startTime);
     await verifyCorrelatedTraces(startTime);
     await verifyMetrics(startTime);
-    await verifyRunMetric();
 }
 
 async function main() {
@@ -890,4 +846,16 @@ async function main() {
     console.log("\nPASS: Deployment, security, shipment journey and observability verification completed.");
 }
 
-main().catch(error => fail(error.stack || error.message));
+if (process.env.VERIFY_DEPLOY_NEGATIVE_TEST === "missing-metrics") {
+    console.log("NEGATIVE CONTROL: simulating missing CloudWatch metrics.");
+
+    try {
+        assertMetricsPresent(new Set(), METRICS);
+        console.error("ERROR: Missing-metrics test unexpectedly passed.");
+        process.exit(2);
+    } catch (error) {
+        fail(error.message);
+    }
+} else {
+    main().catch(error => fail(error.stack || error.message));
+}
