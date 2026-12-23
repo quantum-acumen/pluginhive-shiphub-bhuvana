@@ -19,4 +19,15 @@ export const validateProductionConfig = (env = process.env) => {
         );
     }
 
+    let frontendUrl;
+
+    try {
+        frontendUrl = new URL(env.FRONTEND_URL);
+    } catch {
+        throw new Error("FRONTEND_URL must be a valid URL in production");
+    }
+
+    if (["localhost", "127.0.0.1", "::1"].includes(frontendUrl.hostname)) {
+        throw new Error("FRONTEND_URL must not point to localhost in production");
+    }
 };
