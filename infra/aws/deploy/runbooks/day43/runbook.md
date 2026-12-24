@@ -60,22 +60,22 @@ task-definition registration, database migration, or ECS service deployment.
 The cause is that teardown removed `shiphub-day41-cluster`; the workflow
 previously checked for an existing cluster but did not create infrastructure.
 
-The deployment workflow now runs the existing Day 41 CloudFormation template
-before checking the cluster. It reads the current Cloud Map namespace and
-backend/carrier service ARNs, passes the retained labels bucket into the
-template instead of trying to create a duplicate bucket, and reads subnet,
-security-group, target-group, service-registry, and database-endpoint values
-from stack outputs. It uses those outputs to deploy the task definitions and
-services, avoiding the infrastructure IDs removed during teardown. The
-CloudFormation template validates, the workflow YAML and bootstrap shell parse,
-and the Cloud Map lookup queries return the expected resources.
+The first bootstrap revision read the Cloud Map namespace and backend/carrier
+service ARNs before deploying the stack. The latest push check is red in the
+CloudFormation bootstrap step, but its detailed AWS error was not included in
+the screenshot, so the exact failing AWS call is unconfirmed. Teardown removed
+Cloud Map service resources, so requiring all of them to exist before the
+template runs was not a valid cold-start assumption.
 
-The updated workflow has not yet run in GitHub Actions. The GitHub OIDC role
-must be allowed to deploy the CloudFormation resources (including named IAM
-roles), list Cloud Map namespaces/services, and inspect the retained S3 bucket.
-Until the workflow is pushed and completes, no AWS deployment or application
-verification is claimed. Recreating the stack starts billable resources; use
-the Day 43 teardown section after verification.
+The current local fix lets the template create the private namespace and any
+missing backend/carrier Cloud Map services, while reusing existing resources
+when the workflow finds them. The workflow passes empty values for missing
+resources and continues to use CloudFormation outputs for ECS networking,
+service registries, and the database endpoint. This fix has not yet been
+validated by a GitHub push run or deployed to AWS. The GitHub OIDC role must
+allow CloudFormation to create the resources (including named IAM roles), list
+Cloud Map resources, and inspect the retained S3 bucket. Recreating the stack
+starts billable resources; use the Day 43 teardown section after verification.
 
 ### Load-test and performance status
 

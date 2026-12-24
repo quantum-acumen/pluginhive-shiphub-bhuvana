@@ -339,16 +339,18 @@ jobs:
             --region "$AWS_REGION" \
             --query 'Services[?Name==`carrier-mock`].Arn | [0]' \
             --output text)
+          NAMESPACE_ID=${NAMESPACE_ID/None/}
+          BACKEND_DISCOVERY_ARN=${BACKEND_DISCOVERY_ARN/None/}
+          CARRIER_DISCOVERY_ARN=${CARRIER_DISCOVERY_ARN/None/}
+          if [ -z "$NAMESPACE_ID" ]; then
+            BACKEND_DISCOVERY_ARN=
+            CARRIER_DISCOVERY_ARN=
+          fi
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           LABELS_BUCKET_NAME="shiphub-prod-labels-${ACCOUNT_ID}"
           aws s3api head-bucket --bucket "$LABELS_BUCKET_NAME" --region "$AWS_REGION"
 
-          for value in "$NAMESPACE_ID" "$BACKEND_DISCOVERY_ARN" "$CARRIER_DISCOVERY_ARN"; do
-            if [ -z "$value" ] || [ "$value" = None ]; then
-              echo "ERROR: Required existing ShipHub Cloud Map namespace or service was not found."
-              exit 1
-            fi
-          done
+          echo "Cloud Map lookup complete; CloudFormation will create any missing namespace or service."
 
           aws cloudformation deploy \
             --template-file infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml \

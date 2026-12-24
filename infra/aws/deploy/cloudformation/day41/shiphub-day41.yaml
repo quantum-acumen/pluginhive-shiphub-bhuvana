@@ -16,21 +16,61 @@ Parameters:
 
   ExistingPrivateNamespaceId:
     Type: String
-    Description: Existing ShipHub Cloud Map namespace ID
+    Default: ""
+    Description: Optional existing ShipHub Cloud Map namespace ID; leave empty to create one
 
   ExistingBackendDiscoveryServiceArn:
     Type: String
-    Description: Existing backend Cloud Map service ARN
+    Default: ""
+    Description: Optional existing backend Cloud Map service ARN; leave empty to create one
 
   ExistingCarrierMockDiscoveryServiceArn:
     Type: String
-    Description: Existing carrier mock Cloud Map service ARN
+    Default: ""
+    Description: Optional existing carrier mock Cloud Map service ARN; leave empty to create one
 
   ExistingProductionLabelsBucketName:
     Type: String
     Description: Existing encrypted ShipHub labels bucket retained from the previous deployment
 
+Conditions:
+  CreatePrivateNamespace: !Equals [!Ref ExistingPrivateNamespaceId, ""]
+  CreateBackendDiscoveryService: !Equals [!Ref ExistingBackendDiscoveryServiceArn, ""]
+  CreateCarrierMockDiscoveryService: !Equals [!Ref ExistingCarrierMockDiscoveryServiceArn, ""]
+
 Resources:
+
+  ShipHubPrivateNamespace:
+    Condition: CreatePrivateNamespace
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: shiphub.local
+      Vpc: !Ref VpcId
+      Description: Private service discovery for ShipHub ECS tasks
+
+  BackendDiscoveryService:
+    Condition: CreateBackendDiscoveryService
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: backend-api
+      NamespaceId: !If [CreatePrivateNamespace, !Ref ShipHubPrivateNamespace, !Ref ExistingPrivateNamespaceId]
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
+
+  CarrierMockDiscoveryService:
+    Condition: CreateCarrierMockDiscoveryService
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: carrier-mock
+      NamespaceId: !If [CreatePrivateNamespace, !Ref ShipHubPrivateNamespace, !Ref ExistingPrivateNamespaceId]
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
 
   # Private subnet for PostgreSQL in Availability Zone 1a
   DatabasePrivateSubnetA:
@@ -611,7 +651,7 @@ Resources:
     Type: AWS::ServiceDiscovery::Service
     Properties:
       Name: tracking-service
-      NamespaceId: !Ref ExistingPrivateNamespaceId
+      NamespaceId: !If [CreatePrivateNamespace, !Ref ShipHubPrivateNamespace, !Ref ExistingPrivateNamespaceId]
       DnsConfig:
         RoutingPolicy: MULTIVALUE
         DnsRecords:
@@ -712,14 +752,14 @@ Outputs:
   ECSClusterName:
     Value: !Ref ShipHubECSCluster
   PrivateNamespaceId:
-    Description: Existing ShipHub private Cloud Map namespace
-    Value: !Ref ExistingPrivateNamespaceId
+    Description: ShipHub private Cloud Map namespace
+    Value: !If [CreatePrivateNamespace, !Ref ShipHubPrivateNamespace, !Ref ExistingPrivateNamespaceId]
 
   BackendDiscoveryServiceArn:
-    Value: !Ref ExistingBackendDiscoveryServiceArn
+    Value: !If [CreateBackendDiscoveryService, !GetAtt BackendDiscoveryService.Arn, !Ref ExistingBackendDiscoveryServiceArn]
 
   CarrierMockDiscoveryServiceArn:
-    Value: !Ref ExistingCarrierMockDiscoveryServiceArn
+    Value: !If [CreateCarrierMockDiscoveryService, !GetAtt CarrierMockDiscoveryService.Arn, !Ref ExistingCarrierMockDiscoveryServiceArn]
 
   TrackingDiscoveryServiceArn:
     Description: Private Cloud Map service ARN for tracking
