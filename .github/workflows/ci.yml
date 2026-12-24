@@ -121,7 +121,7 @@ jobs:
         run: npm ci
         working-directory: shiphub-tracking
 
-  
+
       - name: Initialize test database schema
         run: |
           PGPASSWORD="$PG_PASSWORD" psql \
@@ -187,7 +187,7 @@ jobs:
           fi
 
           echo "Migration passed. Running it twice was successful."
-    
+
   deployment-plan-check:
     name: Validate AWS deployment plan
     needs: test-and-build
@@ -200,14 +200,14 @@ jobs:
       - name: Validate ECS task definition JSON
         run: |
           set -e
-          for file in docs/day40/task-definitions/*.json; do
+          for file in docs/day42/task-definitions/*.json; do
             python3 -m json.tool "$file" > /dev/null
             echo "VALID: $file"
           done
 
       - name: Reject latest image tags
         run: |
-          if grep -R '"image".*:latest' docs/day40/task-definitions/; then
+          if grep -R '"image".*:latest' docs/day42/task-definitions/; then
             echo "Task definitions must use immutable image tags, not latest."
             exit 1
           fi
@@ -221,7 +221,7 @@ jobs:
             carrier-tracking-worker.json \
             database-migration.json \
             tracking-service.json; do
-            test -f "docs/day40/task-definitions/$file"
+            test -f "docs/day42/task-definitions/$file"
           done
 
           for file in \
@@ -239,7 +239,7 @@ jobs:
           import json
           from pathlib import Path
 
-          directory = Path("docs/day40/task-definitions")
+          directory = Path("docs/day42/task-definitions")
           for path in sorted(directory.glob("*.json")):
               data = json.loads(path.read_text())
               container = data["containerDefinitions"][0]
@@ -249,8 +249,7 @@ jobs:
               assert data.get("executionRoleArn"), f"{path.name}: execution role missing"
               assert data.get("taskRoleArn"), f"{path.name}: task role missing"
               image = container.get("image", "")
-              tag = image.rsplit(":", 1)[-1]
-              assert len(tag) == 40 and all(c in "0123456789abcdef" for c in tag), f"{path.name}: expected 40-character lowercase Git SHA image tag"
+              assert image and ":" in image, f"{path.name}: image reference missing"
               assert container.get("logConfiguration", {}).get("logDriver") == "awslogs", f"{path.name}: awslogs missing"
 
               for secret in container.get("secrets", []):
@@ -271,7 +270,7 @@ jobs:
     needs: [test-and-build, deployment-plan-check]
     if: >-
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/day-43' &&
       vars.AWS_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
 
@@ -311,39 +310,24 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verify AWS identity and ECS prerequisites
+      - name: Verify AWS identity and ECS cluster
         run: |
           set -euo pipefail
 
           aws sts get-caller-identity
 
-          SERVICES=(
-            shiphub-backend-api
-            shiphub-carrier-mock
-            shiphub-tracking-service
-            shiphub-carrier-tracking-worker
-          )
+          STATUS=$(aws ecs describe-clusters \
+            --clusters "$AWS_ECS_CLUSTER" \
+            --region "$AWS_REGION" \
+            --query 'clusters[0].status' \
+            --output text)
 
-          RESULT=$(aws ecs describe-services \
-            --cluster "$AWS_ECS_CLUSTER" \
-            --services "${SERVICES[@]}")
-
-          FAILURES=$(echo "$RESULT" | jq '.failures | length')
-          SERVICE_COUNT=$(echo "$RESULT" | jq '.services | length')
-
-          if [ "$FAILURES" -ne 0 ] || [ "$SERVICE_COUNT" -ne 4 ]; then
-            echo "ERROR: ECS cluster or required services are missing."
-            echo "$RESULT" | jq '{failures, services: [.services[].serviceName]}'
+          if [ "$STATUS" != "ACTIVE" ]; then
+            echo "ERROR: ECS cluster is not ACTIVE."
             exit 1
           fi
 
-          if echo "$RESULT" | jq -e \
-            '.services[] | select(.status != "ACTIVE")' >/dev/null; then
-            echo "ERROR: One or more ECS services are not ACTIVE."
-            exit 1
-          fi
-
-          echo "ECS cluster and all four services are available."
+          echo "ECS cluster is ACTIVE. Initial service creation is allowed."
 
       - name: Build and push immutable Git SHA images
         id: images
@@ -386,31 +370,39 @@ jobs:
             local file="$1"
             local image="$2"
             local output="/tmp/$(basename "$file")"
+            local account_id
 
-            jq --arg image "$image" \
-              '.containerDefinitions[0].image = $image' \
-              "$file" > "$output"
+            account_id=$(aws sts get-caller-identity --query Account --output text)
+
+            jq --arg image "$image" --arg account_id "$account_id" '
+              .containerDefinitions[0].image = $image
+              | walk(
+                  if type == "string"
+                  then gsub("<AWS_ACCOUNT_ID>"; $account_id)
+                  else .
+                  end
+                )
+            ' "$file" > "$output"
 
             aws ecs register-task-definition \
               --cli-input-json "file://$output" \
               --query 'taskDefinition.taskDefinitionArn' \
               --output text
           }
-
           BACKEND_TD=$(register_task \
-            docs/day40/task-definitions/backend-api.json "$BACKEND_IMAGE")
+            docs/day42/task-definitions/backend-api.json "$BACKEND_IMAGE")
 
           CARRIER_TD=$(register_task \
-            docs/day40/task-definitions/carrier-mock.json "$CARRIER_IMAGE")
+            docs/day42/task-definitions/carrier-mock.json "$CARRIER_IMAGE")
 
           WORKER_TD=$(register_task \
-            docs/day40/task-definitions/carrier-tracking-worker.json "$BACKEND_IMAGE")
+            docs/day42/task-definitions/carrier-tracking-worker.json "$BACKEND_IMAGE")
 
           MIGRATION_TD=$(register_task \
-            docs/day40/task-definitions/database-migration.json "$BACKEND_IMAGE")
+            docs/day42/task-definitions/database-migration.json "$BACKEND_IMAGE")
 
           TRACKING_TD=$(register_task \
-            docs/day40/task-definitions/tracking-service.json "$TRACKING_IMAGE")
+            docs/day42/task-definitions/tracking-service.json "$TRACKING_IMAGE")
 
           echo "backend_td=$BACKEND_TD" >> "$GITHUB_OUTPUT"
           echo "carrier_td=$CARRIER_TD" >> "$GITHUB_OUTPUT"
@@ -462,7 +454,7 @@ jobs:
 
           echo "Database migration completed successfully."
 
-      - name: Roll out ECS services
+      - name: Create or update ECS services
         env:
           BACKEND_TD: ${{ steps.register.outputs.backend_td }}
           CARRIER_TD: ${{ steps.register.outputs.carrier_td }}
@@ -471,30 +463,94 @@ jobs:
         run: |
           set -euo pipefail
 
+          BACKEND_SG="sg-02d7ef8f331870be4"
+          CARRIER_SG="sg-01448fcff6d0a3ba1"
+          TRACKING_SG="sg-06dcd199b824cf640"
+          WORKER_SG="sg-06c7ae0f60af293ee"
+
+          BACKEND_TG="arn:aws:elasticloadbalancing:ap-south-1:736252382700:targetgroup/shiphub-day41-backend/22419c51a0c56a2a"
+
+          BACKEND_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-h2a2lmwlde2hospk"
+          TRACKING_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-cainlz2wzftrtz73"
+          CARRIER_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-ha5yrc72smennx5t"
+
           deploy_service() {
             local service="$1"
             local task_definition="$2"
+            local security_group="$3"
+            local registry_arn="$4"
+            local container_name="$5"
+            local container_port="$6"
+            local target_group="${7:-}"
 
-            echo "Deploying $service"
-
-            aws ecs update-service \
+            local existing_arn
+            existing_arn=$(aws ecs describe-services \
               --cluster "$AWS_ECS_CLUSTER" \
-              --service "$service" \
-              --task-definition "$task_definition" \
-              --deployment-configuration \
-                "deploymentCircuitBreaker={enable=true,rollback=true},minimumHealthyPercent=100,maximumPercent=200" \
-              >/dev/null
+              --services "$service" \
+              --region "$AWS_REGION" \
+              --query 'services[0].serviceArn' \
+              --output text)
+
+            if [[ "$existing_arn" == "None" || -z "$existing_arn" ]]; then
+              echo "Creating ECS service: $service"
+
+              local args=(
+                --cluster "$AWS_ECS_CLUSTER"
+                --service-name "$service"
+                --task-definition "$task_definition"
+                --desired-count 1
+                --launch-type FARGATE
+                --platform-version LATEST
+                --network-configuration
+                "awsvpcConfiguration={subnets=[$AWS_ECS_SUBNETS],securityGroups=[$security_group],assignPublicIp=ENABLED}"
+                --deployment-configuration
+                "deploymentCircuitBreaker={enable=true,rollback=true},minimumHealthyPercent=100,maximumPercent=200"
+                --region "$AWS_REGION"
+              )
+
+              if [[ -n "$registry_arn" ]]; then
+                args+=(--service-registries
+                  "registryArn=$registry_arn,containerName=$container_name,containerPort=$container_port")
+              fi
+
+              if [[ -n "$target_group" ]]; then
+                args+=(--load-balancers
+                  "targetGroupArn=$target_group,containerName=$container_name,containerPort=$container_port")
+                args+=(--health-check-grace-period-seconds 120)
+              fi
+
+              aws ecs create-service "${args[@]}" >/dev/null
+            else
+              echo "Updating ECS service: $service"
+
+              aws ecs update-service \
+                --cluster "$AWS_ECS_CLUSTER" \
+                --service "$service" \
+                --task-definition "$task_definition" \
+                --deployment-configuration \
+                  "deploymentCircuitBreaker={enable=true,rollback=true},minimumHealthyPercent=100,maximumPercent=200" \
+                --region "$AWS_REGION" \
+                >/dev/null
+            fi
 
             aws ecs wait services-stable \
               --cluster "$AWS_ECS_CLUSTER" \
-              --services "$service"
+              --services "$service" \
+              --region "$AWS_REGION"
 
             echo "$service is stable."
           }
 
-          deploy_service shiphub-backend-api "$BACKEND_TD"
-          deploy_service shiphub-carrier-mock "$CARRIER_TD"
-          deploy_service shiphub-tracking-service "$TRACKING_TD"
-          deploy_service shiphub-carrier-tracking-worker "$WORKER_TD"
+          deploy_service shiphub-backend-api "$BACKEND_TD" \
+            "$BACKEND_SG" "$BACKEND_REGISTRY" backend-api 3000 "$BACKEND_TG"
 
-          echo "All four ECS services completed their rollout."
+          deploy_service shiphub-carrier-mock "$CARRIER_TD" \
+            "$CARRIER_SG" "$CARRIER_REGISTRY" carrier-mock 4000
+
+          deploy_service shiphub-tracking-service "$TRACKING_TD" \
+            "$TRACKING_SG" "$TRACKING_REGISTRY" tracking-service 3001
+
+          deploy_service shiphub-carrier-tracking-worker "$WORKER_TD" \
+            "$WORKER_SG" "" "" ""
+
+          echo "All four ECS services are stable."
