@@ -9,7 +9,15 @@ const shipments = new SharedArray('test shipments', () =>
 );
 
 const eventFailures = new Counter('webhook_failures');
-const responseStatuses = new Counter('webhook_response_status');
+const statusCounts = {
+  accepted: new Counter('webhook_http_202'),
+  badRequest: new Counter('webhook_http_400'),
+  unauthorized: new Counter('webhook_http_401'),
+  rateLimited: new Counter('webhook_http_429'),
+  serverError: new Counter('webhook_http_500'),
+  unavailable: new Counter('webhook_http_503'),
+  other: new Counter('webhook_http_other'),
+};
 
 const profiles = {
   smoke:  { rate: 1,  duration: '30s', preAllocatedVUs: 2,  maxVUs: 5 },
@@ -80,7 +88,15 @@ export default function () {
   const ok = check(response, {
     'backend accepted webhook (202)': (r) => r.status === 202,
   });
-  responseStatuses.add(1, { status: String(response.status) });
+  const statusMetric = {
+    202: statusCounts.accepted,
+    400: statusCounts.badRequest,
+    401: statusCounts.unauthorized,
+    429: statusCounts.rateLimited,
+    500: statusCounts.serverError,
+    503: statusCounts.unavailable,
+  }[response.status] || statusCounts.other;
+  statusMetric.add(1);
 
   if (!ok) eventFailures.add(1);
 }

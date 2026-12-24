@@ -1,8 +1,18 @@
 import http from 'k6/http';
 import { check } from 'k6';
-import { Rate } from 'k6/metrics';
+import { Counter, Rate } from 'k6/metrics';
 
 const failures = new Rate('rates_failures');
+const statusCounts = {
+    http200: new Counter('rates_http_200'),
+    http400: new Counter('rates_http_400'),
+    http401: new Counter('rates_http_401'),
+    http403: new Counter('rates_http_403'),
+    http429: new Counter('rates_http_429'),
+    http500: new Counter('rates_http_500'),
+    http503: new Counter('rates_http_503'),
+    other: new Counter('rates_http_other'),
+};
 
 const profiles = {
     smoke: {
@@ -49,6 +59,8 @@ export function setup() {
             'Set BASE_URL, SELLER_TOKEN and ORDER_IDS before running this test.'
         );
     }
+
+    console.log('Day43 rates status counters enabled.');
 
     return {
         baseUrl: __ENV.BASE_URL,
@@ -114,6 +126,16 @@ export default function (data) {
             },
         }
     );
+    const statusMetric = {
+        200: statusCounts.http200,
+        400: statusCounts.http400,
+        401: statusCounts.http401,
+        403: statusCounts.http403,
+        429: statusCounts.http429,
+        500: statusCounts.http500,
+        503: statusCounts.http503,
+    }[response.status] || statusCounts.other;
+    statusMetric.add(1);
 
     let body;
 
@@ -133,4 +155,11 @@ export default function (data) {
     });
 
     failures.add(!successful);
+    if (!successful) {
+        console.error(JSON.stringify({
+            event: 'day43_rates_request_failed',
+            status: response.status,
+            graphqlErrors: body?.errors?.map((error) => error.message) || [],
+        }));
+    }
 }
