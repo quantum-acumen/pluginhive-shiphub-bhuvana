@@ -24,7 +24,7 @@ Estimated Fargate compute cost:
 
 These figures cover Fargate compute only. ALB, RDS, MongoDB, Redis, SQS, storage, networking, CloudWatch and data transfer are excluded.
 
-See `docs/day40/ADR-001-cloud-platform.md`.
+See `ADR-001-cloud-platform.md`.
 
 ## 2. ECS Task Definition Evidence
 
@@ -48,7 +48,7 @@ Production secrets are referenced through SSM Parameter Store by parameter name.
 
 ## 3. Environment Settings and Secrets
 
-Documented local and production configuration in `docs/day40/environment-settings.md`.
+Documented local and production configuration in `environment-settings.md`.
 
 Important production settings:
 
@@ -150,7 +150,7 @@ Application metrics routing and production trace destination remain open decisio
 - Production trace backend.
 - Create and configure the GitHub OIDC deployment role and required repository variables before enabling the gated deployment workflow.
 
-See `docs/day40/deployment-plan.md` and `docs/day40/ADR-001-cloud-platform.md`.
+See `deployment-plan.md` and `ADR-001-cloud-platform.md`.
 
 ## 8. Deployment Plan Validation Evidence
 

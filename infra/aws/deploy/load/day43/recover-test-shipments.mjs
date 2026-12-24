@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const fixturePath = 'load-tests/fixtures.json';
+const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
+const fixturePath = path.join(scriptDirectory, 'fixtures.json');
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
 
 if (!fixture.baseUrl || !fixture.sellerToken || !fixture.orderIds?.length) {

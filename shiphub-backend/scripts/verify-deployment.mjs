@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
+import { readFile, writeFile, chmod } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { io } from "socket.io-client";
 import {
     assertLogsPresent,
@@ -18,6 +21,10 @@ const BASE_URL = (
 const TRACKING_BASE_URL = (
     process.env.TRACKING_BASE_URL || ""
 ).replace(/\/$/, "");
+const VERIFY_SELLER_FILE = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../.verify-deploy-seller.json"
+);
 
 const SERVICES = [
     "shiphub-backend-api",
@@ -152,6 +159,172 @@ async function checkTaskHealth() {
     }
 }
 
+function readAwsJson(args) {
+    try {
+        const output = execFileSync("aws", [
+            ...args,
+            "--region", REGION,
+            "--output", "json"
+        ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        return JSON.parse(output);
+    } catch (error) {
+        return { error: error.stderr?.toString().trim() || error.message };
+    }
+}
+
+function validateTrackingReadiness(status, body) {
+    const requiredChecks = [
+        "trackingMongo",
+        "orderProjectionMongo",
+        "orderTrackingQueue"
+    ];
+    const failedChecks = requiredChecks.filter(
+        name => body?.checks?.[name] !== "connected"
+    );
+
+    if (status !== 200 || body?.status !== "ready" || failedChecks.length > 0) {
+        fail(
+            `Tracking readiness failed: HTTP ${status}; ` +
+            `failed checks=${failedChecks.join(",") || "status"}; ` +
+            JSON.stringify(body?.checks || body || {})
+        );
+    }
+
+    console.log(`PASS tracking readiness: ${JSON.stringify(body.checks)}`);
+}
+
+async function checkTrackingReadinessInVpc() {
+    console.log("Checking private tracking readiness from an ECS task in the VPC...");
+
+    const servicesResult = JSON.parse(aws([
+        "ecs", "describe-services",
+        "--cluster", CLUSTER,
+        "--services", "shiphub-backend-api", "shiphub-carrier-tracking-worker"
+    ]));
+    if (servicesResult.failures?.length || servicesResult.services?.length !== 2) {
+        fail(`Could not resolve ECS probe configuration: ${JSON.stringify(servicesResult.failures || [])}`);
+    }
+
+    const backendService = servicesResult.services.find(
+        service => service.serviceName === "shiphub-backend-api"
+    );
+    const workerService = servicesResult.services.find(
+        service => service.serviceName === "shiphub-carrier-tracking-worker"
+    );
+    const network = workerService?.networkConfiguration?.awsvpcConfiguration;
+    if (!backendService?.taskDefinition || !network?.subnets?.length || !network?.securityGroups?.length) {
+        fail("Could not find backend task definition and worker VPC networking for the tracking probe.");
+    }
+
+    const taskDefinition = JSON.parse(aws([
+        "ecs", "describe-task-definition",
+        "--task-definition", backendService.taskDefinition
+    ])).taskDefinition;
+    const appContainer = taskDefinition?.containerDefinitions?.find(
+        container => container.name !== "aws-otel-collector"
+    );
+    const logOptions = appContainer?.logConfiguration?.options || {};
+    const logGroup = logOptions["awslogs-group"];
+    const logPrefix = logOptions["awslogs-stream-prefix"];
+    if (!appContainer?.name || !logGroup || !logPrefix) {
+        fail("Backend task definition is missing the application container or CloudWatch log configuration.");
+    }
+
+    const probeCode = [
+        'fetch("http://tracking-service.shiphub.local:3001/health/ready",{signal:AbortSignal.timeout(8000)})',
+        '.then(async response=>{const body=await response.json().catch(()=>({}));',
+        'const names=["trackingMongo","orderProjectionMongo","orderTrackingQueue"];',
+        'const ready=response.status===200&&body.status==="ready"&&names.every(name=>body.checks?.[name]==="connected");',
+        'console.log("SHIPHUB_TRACKING_READINESS:"+JSON.stringify({status:response.status,body,ready}));',
+        'process.exitCode=ready?0:1;})',
+        '.catch(error=>{console.log("SHIPHUB_TRACKING_READINESS:"+JSON.stringify({ready:false,error:error.message}));process.exitCode=1;});'
+    ].join("");
+    const overrides = JSON.stringify({
+        containerOverrides: [{
+            name: appContainer.name,
+            command: ["node", "-e", probeCode]
+        }]
+    });
+    const networkConfiguration =
+        `awsvpcConfiguration={subnets=[${network.subnets.join(",")}],` +
+        `securityGroups=[${network.securityGroups.join(",")}],` +
+        `assignPublicIp=${network.assignPublicIp || "DISABLED"}}`;
+
+    const started = JSON.parse(aws([
+        "ecs", "run-task",
+        "--cluster", CLUSTER,
+        "--task-definition", backendService.taskDefinition,
+        "--launch-type", "FARGATE",
+        "--network-configuration", networkConfiguration,
+        "--overrides", overrides,
+        "--started-by", "tracking-readiness-check"
+    ]));
+    const task = started.tasks?.[0];
+    if (!task?.taskArn || started.failures?.length) {
+        fail(`Could not start private tracking probe task: ${JSON.stringify(started.failures || started)}`);
+    }
+
+    const taskId = task.taskArn.split("/").at(-1);
+    const deadline = Date.now() + 120000;
+    let stoppedTask;
+    while (Date.now() < deadline) {
+        const result = readAwsJson([
+            "ecs", "describe-tasks",
+            "--cluster", CLUSTER,
+            "--tasks", task.taskArn
+        ]);
+        stoppedTask = result.tasks?.[0];
+        if (stoppedTask?.lastStatus === "STOPPED") break;
+        await sleep(3000);
+    }
+
+    if (stoppedTask?.lastStatus !== "STOPPED") {
+        readAwsJson([
+            "ecs", "stop-task",
+            "--cluster", CLUSTER,
+            "--task", task.taskArn,
+            "--reason", "Tracking readiness probe timed out"
+        ]);
+        fail(`Tracking readiness probe task ${taskId} did not stop within 120 seconds.`);
+    }
+
+    const appResult = stoppedTask.containers?.find(
+        container => container.name === appContainer.name
+    );
+    if (appResult?.exitCode !== 0) {
+        fail(
+            `Private tracking readiness probe failed in task ${taskId}: ` +
+            `exit=${appResult?.exitCode ?? "missing"}, reason=${appResult?.reason || stoppedTask.stoppedReason || "unknown"}`
+        );
+    }
+
+    const logStream = `${logPrefix}/${appContainer.name}/${taskId}`;
+    const logDeadline = Date.now() + 30000;
+    let readinessResult;
+    while (Date.now() < logDeadline && !readinessResult) {
+        const logs = readAwsJson([
+            "logs", "get-log-events",
+            "--log-group-name", logGroup,
+            "--log-stream-name", logStream,
+            "--start-from-head"
+        ]);
+        for (const event of logs.events || []) {
+            const marker = event.message?.match(/SHIPHUB_TRACKING_READINESS:(\{.*\})/);
+            if (marker) {
+                readinessResult = JSON.parse(marker[1]);
+                break;
+            }
+        }
+        if (!readinessResult) await sleep(2000);
+    }
+
+    if (!readinessResult?.ready) {
+        fail(`Private tracking readiness probe task ${taskId} exited successfully without a ready response.`);
+    }
+
+    console.log(`PASS private tracking readiness via ECS task ${taskId}: ${JSON.stringify(readinessResult.body.checks)}`);
+}
+
 async function checkReadiness() {
     console.log("\n[3/4] Checking application readiness and dependencies...");
 
@@ -171,40 +344,54 @@ async function checkReadiness() {
 
     console.log(`PASS backend readiness: ${JSON.stringify(body.checks || body.status)}`);
 
-    if (!TRACKING_BASE_URL) {
-        fail("Tracking readiness cannot be checked: TRACKING_BASE_URL is not configured.");
+    if (TRACKING_BASE_URL) {
+        try {
+            const response = await fetch(`${TRACKING_BASE_URL}/health/ready`, {
+                signal: AbortSignal.timeout(10000)
+            });
+            const body = await response.json().catch(() => ({}));
+            validateTrackingReadiness(response.status, body);
+            return;
+        } catch (error) {
+            if (error.message?.startsWith("DEPLOYMENT VERIFICATION FAILED:")) throw error;
+            console.log(`Direct tracking URL is unreachable (${error.message}); checking through ECS networking.`);
+        }
+    } else {
+        console.log("TRACKING_BASE_URL is not set; checking the private service through ECS networking.");
     }
 
-    let trackingResponse;
-    try {
-        trackingResponse = await fetch(`${TRACKING_BASE_URL}/health/ready`, {
-            signal: AbortSignal.timeout(10000)
-        });
-    } catch (error) {
-        fail(`Tracking readiness request failed: ${error.message}`);
+    await checkTrackingReadinessInVpc();
+}
+
+function checkLabelStorageConfiguration() {
+    const service = JSON.parse(aws([
+        "ecs", "describe-services",
+        "--cluster", CLUSTER,
+        "--services", "shiphub-backend-api"
+    ])).services?.[0];
+    if (!service?.taskDefinition) {
+        fail("Could not inspect the backend task definition for label storage configuration.");
     }
 
-    const trackingBody = await trackingResponse.json().catch(() => ({}));
-
-    if (!trackingResponse.ok || trackingBody.status !== "ready") {
-        fail(`Tracking readiness failed: HTTP ${trackingResponse.status}; ${JSON.stringify(trackingBody)}`);
-    }
-
-    const requiredChecks = [
-        "trackingMongo",
-        "orderProjectionMongo",
-        "orderTrackingQueue"
-    ];
-
-    const failedChecks = requiredChecks.filter(
-        name => trackingBody.checks?.[name] !== "connected"
+    const taskDefinition = JSON.parse(aws([
+        "ecs", "describe-task-definition",
+        "--task-definition", service.taskDefinition
+    ])).taskDefinition;
+    const appContainer = taskDefinition?.containerDefinitions?.find(
+        container => container.name === "backend-api"
     );
+    const bucketName = appContainer?.environment?.find(
+        variable => variable.name === "S3_BUCKET_NAME"
+    )?.value;
 
-    if (failedChecks.length > 0) {
-        fail(`Tracking dependency readiness failed: ${failedChecks.join(", ")}; ${JSON.stringify(trackingBody.checks || {})}`);
+    if (!bucketName) {
+        fail(
+            `Backend task definition ${service.taskDefinition} does not set S3_BUCKET_NAME; ` +
+            "label generation would fail. Add the production labels bucket to the task definition and redeploy."
+        );
     }
 
-    console.log(`PASS tracking readiness: ${JSON.stringify(trackingBody.checks)}`);
+    console.log(`PASS label storage configuration: S3 bucket is set (${bucketName}).`);
 }
 
 async function checkInternalPaths() {
@@ -289,28 +476,68 @@ async function loginSeller() {
     }
 
     if (!email) {
-        const unique = randomUUID().replaceAll("-", "").slice(0, 16);
-        email = `shiphub-deploy-verify-${unique}@example.test`;
-        password = `Verify-${randomUUID()}-Aa9!`;
-
-        const registration = await api("/auth/register", {
-            method: "POST",
-            body: JSON.stringify({
-                seller_code: `VERIFY-${unique}`,
-                name: "ShipHub Deployment Verifier",
-                contact_email: email,
-                password,
-                city: "Bengaluru",
-                pickup_pincode: "560001"
-            })
-        });
-
-        const registered = await registration.json().catch(() => ({}));
-        if (!registration.ok) {
-            fail(`Verification seller registration failed: ${JSON.stringify(registered)}`);
+        let savedSeller;
+        try {
+            savedSeller = JSON.parse(
+                await readFile(VERIFY_SELLER_FILE, "utf8")
+            );
+            ({ email, password } = savedSeller);
+        } catch (error) {
+            if (error.code !== "ENOENT") {
+                fail(`Could not read saved verification seller credentials: ${error.message}`);
+            }
         }
 
-        console.log("Created a temporary-purpose verification seller account.");
+        const needsRegistration = !email || !password || savedSeller?.registered !== true;
+        let unique;
+        if (needsRegistration) {
+            if (!email || !password) {
+                unique = randomUUID().replaceAll("-", "").slice(0, 16);
+                email = `shiphub-deploy-verify-${unique}@example.test`;
+                password = `Verify-${randomUUID()}-Aa9!`;
+            } else {
+                unique = email.match(/^shiphub-deploy-verify-([a-f0-9]+)@example\.test$/)?.[1];
+            }
+            if (!unique) {
+                fail(`Saved verification seller file is invalid: ${VERIFY_SELLER_FILE}`);
+            }
+            // Persist before registering so a rate-limited retry uses the same
+            // seller instead of creating another account on every run.
+            await writeFile(VERIFY_SELLER_FILE, `${JSON.stringify({
+                email,
+                password,
+                registered: false
+            }, null, 2)}\n`, { mode: 0o600 });
+            await chmod(VERIFY_SELLER_FILE, 0o600);
+        }
+
+        if (needsRegistration) {
+            const registration = await api("/auth/register", {
+                method: "POST",
+                body: JSON.stringify({
+                    seller_code: `VERIFY-${unique}`,
+                    name: "ShipHub Deployment Verifier",
+                    contact_email: email,
+                    password,
+                    city: "Bengaluru",
+                    pickup_pincode: "560001"
+                })
+            });
+
+            const registered = await registration.json().catch(() => ({}));
+            if (!registration.ok) {
+                fail(`Verification seller registration failed: ${JSON.stringify(registered)}. Credentials were saved in ${VERIFY_SELLER_FILE}; retry after the registration limit clears.`);
+            }
+
+            await writeFile(VERIFY_SELLER_FILE, `${JSON.stringify({
+                email,
+                password,
+                registered: true
+            }, null, 2)}\n`, { mode: 0o600 });
+            await chmod(VERIFY_SELLER_FILE, 0o600);
+
+            console.log("Created and saved a reusable verification seller account.");
+        }
     }
 
     const response = await api("/auth/login", {
@@ -411,6 +638,8 @@ async function waitForDeliveredProjection(token, orderId, trackingNumber) {
 
 async function verifyShipmentJourney() {
     console.log("\n[5/5] Verifying complete shipment journey...");
+
+    checkLabelStorageConfiguration();
 
     const { token } = await loginSeller();
 
@@ -773,7 +1002,14 @@ async function verifyCorrelatedLogs(startTime) {
 async function verifyMetrics(startTime) {
     console.log("\n[8] Checking fresh CloudWatch application metrics...");
 
-    const start = startTime.toISOString();
+    // CloudWatch timestamps 60-second datapoints at the beginning of each
+    // period. Include the minute containing the verification journey so a
+    // datapoint from that same minute is not incorrectly treated as stale.
+    const metricPeriodMs = 60 * 1000;
+    const metricWindowStart = new Date(
+        Math.floor(startTime.getTime() / metricPeriodMs) * metricPeriodMs
+    );
+    const start = metricWindowStart.toISOString();
     const deadline = Date.now() + 180000;
     const found = new Set();
 
@@ -795,7 +1031,7 @@ async function verifyMetrics(startTime) {
             const result = JSON.parse(aws(args));
             const points = result.Datapoints || [];
             const fresh = points.filter(point =>
-                new Date(point.Timestamp).getTime() >= startTime.getTime()
+                new Date(point.Timestamp).getTime() >= metricWindowStart.getTime()
             );
 
             if (fresh.length && (

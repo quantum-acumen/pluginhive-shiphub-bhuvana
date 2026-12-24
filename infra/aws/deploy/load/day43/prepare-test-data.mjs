@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const { default: postgres } = await import('../../shiphub-backend/config/postgres.js');
-
+const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
 const orderCount = Number(process.env.ORDER_COUNT || 20);
-const email = process.env.TEST_SELLER_EMAIL;
-const password = process.env.TEST_SELLER_PASSWORD;
+const sellerId = randomUUID().replaceAll('-', '').slice(0, 12);
+const email = process.env.TEST_SELLER_EMAIL || `shiphub-day43-load-${sellerId}@example.test`;
+const password = process.env.TEST_SELLER_PASSWORD || `Load-${randomUUID()}-Aa9!`;
+const createManifest = process.env.CREATE_TEST_MANIFEST === 'true';
+const fixturePath = process.env.FIXTURE_OUTPUT || path.join(scriptDirectory, 'fixtures.json');
 
-if (!email || !password || password.length < 8) {
-  throw new Error('Set TEST_SELLER_EMAIL and TEST_SELLER_PASSWORD.');
-}
 if (!Number.isInteger(orderCount) || orderCount < 1 || orderCount > 30) {
   throw new Error('ORDER_COUNT must be between 1 and 30.');
 }
@@ -48,67 +48,30 @@ async function graphql(query, variables, token) {
   return result.data;
 }
 
+let login;
 try {
-  // Register the dedicated test seller if it does not already exist.
-  const existing = await postgres.query(
-    'SELECT id FROM sellers WHERE LOWER(contact_email) = LOWER($1)',
-    [email]
-  );
-
-  if (existing.rowCount === 0) {
-    const sellerCode = `LOAD-${randomUUID().slice(0, 8)}`;
-
-    await request(`${baseUrl}/auth/register`, {
-      seller_code: sellerCode,
-      name: 'ShipHub Day 43 Load Test',
-      contact_email: email,
-      password,
-      city: 'Bengaluru',
-      pickup_pincode: '560001',
-    });
-  }
-
-  // Log in to obtain the real seller JWT.
-  const login = await request(`${baseUrl}/auth/login`, {
+  login = await request(`${baseUrl}/auth/login`, {
     contact_email: email,
     password,
   });
+} catch {
+  const sellerCode = `LOAD-${randomUUID().slice(0, 8)}`;
+  await request(`${baseUrl}/auth/register`, {
+    seller_code: sellerCode,
+    name: 'ShipHub Day 43 Load Test',
+    contact_email: email,
+    password,
+    city: 'Bengaluru',
+    pickup_pincode: '560001',
+  });
+  login = await request(`${baseUrl}/auth/login`, {
+    contact_email: email,
+    password,
+  });
+}
 
-  const token = login.data?.token;
-  if (!token) throw new Error('Seller login did not return a token.');
-
-  const sellerResult = await postgres.query(
-    'SELECT id FROM sellers WHERE LOWER(contact_email) = LOWER($1) AND is_active = TRUE',
-    [email]
-  );
-
-  if (sellerResult.rowCount !== 1) {
-    throw new Error('Could not identify exactly one active test seller.');
-  }
-
-  const sellerId = sellerResult.rows[0].id;
-
-  // Explicitly assign only MOCK_EXPRESS to this seller.
-  const carrierResult = await postgres.query(
-    'SELECT id FROM carriers WHERE carrier_code = $1 AND is_active = TRUE',
-    ['MOCK_EXPRESS']
-  );
-
-  if (carrierResult.rowCount !== 1) {
-    throw new Error('Active MOCK_EXPRESS carrier not found.');
-  }
-
-  await postgres.query(
-    `INSERT INTO seller_carriers
-      (seller_id, carrier_id, account_reference, account_number, is_enabled)
-     VALUES ($1, $2, $3, $4, TRUE)
-     ON CONFLICT (seller_id, carrier_id)
-     DO UPDATE SET
-       account_reference = EXCLUDED.account_reference,
-       account_number = EXCLUDED.account_number,
-       is_enabled = TRUE`,
-    [sellerId, carrierResult.rows[0].id, 'DAY43-LOAD-TEST', 'DAY43-LOAD-TEST']
-  );
+const token = login.data?.token;
+if (!token) throw new Error('Seller login did not return a token.');
 
   // Create orders through the actual GraphQL API.
   const orderIds = [];
@@ -238,25 +201,37 @@ try {
   }
 
 
+  let manifest;
+  if (createManifest && shipmentFixtures.length > 0) {
+    const manifestData = await graphql(`
+      mutation CreateLoadTestManifest($shipmentIds: [ID!]!) {
+        createManifest(shipmentIds: $shipmentIds) {
+          id
+          manifestReference
+          shipmentIds
+        }
+      }
+    `, { shipmentIds: shipmentFixtures.map(shipment => shipment.shipmentId) }, token);
+    manifest = manifestData.createManifest;
+    console.log(`Created test manifest ${manifest.manifestReference}.`);
+  }
+
   const fixture = {
     baseUrl,
     sellerToken: token,
     orderIds,
     shipments: shipmentFixtures,
+    ...(manifest ? { manifest } : {}),
     createdAt: new Date().toISOString(),
   };
 
-  const fixtureDirectory = path.resolve('load-tests');
-  await mkdir(fixtureDirectory, { recursive: true });
+  await mkdir(path.dirname(fixturePath), { recursive: true });
   await writeFile(
-    path.join(fixtureDirectory, 'fixtures.json'),
+    fixturePath,
     JSON.stringify(fixture, null, 2),
     { mode: 0o600 }
   );
 
   console.log(`Prepared ${orderIds.length} test orders.`);
-  console.log('Fixture saved to load-tests/fixtures.json');
+  console.log(`Fixture saved to ${fixturePath}`);
   console.log('Do not commit or share this fixture file.');
-} finally {
-  await postgres.end();
-}

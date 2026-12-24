@@ -8,12 +8,8 @@ node_modules/
 # Keep example environment file
 !.env.example
 # Day-43 local load-test credentials and fixtures
-load-tests/.env
-load-tests/fixtures*.json
-load-tests/results/
-# Day-43 local load-test credentials and fixtures
-load-tests/.env
-load-tests/fixtures*.json
-load-tests/results/
-load-tests/fixtures.json
+infra/aws/deploy/load/day43/.env
+infra/aws/deploy/load/day43/fixtures*.json
+infra/aws/deploy/load/day43/results/
 shiphub-parameters.json
+shiphub-backend/.verify-deploy-seller.json

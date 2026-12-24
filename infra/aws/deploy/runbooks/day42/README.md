@@ -40,3 +40,13 @@ Scenario 3 had an observed interval of approximately 81.7 seconds between the re
 
 ## Final Status
 Complete deployment verification passed on 23 December 2026.
+# Shared ADOT Collector configuration
+
+The four application task definitions use the shared configuration at
+`infra/aws/deploy/observability/day42/otel-collector-config.yaml`. The CI task
+registration step injects this file into each collector's `AOT_CONFIG_CONTENT`
+environment variable. Each task definition supplies its own
+`OTEL_PROMETHEUS_JOB`, `OTEL_PROMETHEUS_TARGET`, and `OTEL_SERVICE_NAME`, so the
+collector scrapes only the application in its ECS task. Register these task
+definitions through the CI registration flow or provide the same configuration
+in `AOT_CONFIG_CONTENT` when registering manually.

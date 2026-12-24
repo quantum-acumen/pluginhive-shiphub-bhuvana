@@ -200,14 +200,14 @@ jobs:
       - name: Validate ECS task definition JSON
         run: |
           set -e
-          for file in docs/day42/task-definitions/*.json; do
+          for file in infra/aws/deploy/task-definitions/day42/*.json; do
             python3 -m json.tool "$file" > /dev/null
             echo "VALID: $file"
           done
 
       - name: Reject latest image tags
         run: |
-          if grep -R '"image".*:latest' docs/day42/task-definitions/; then
+          if grep -R '"image".*:latest' infra/aws/deploy/task-definitions/day42/; then
             echo "Task definitions must use immutable image tags, not latest."
             exit 1
           fi
@@ -221,7 +221,7 @@ jobs:
             carrier-tracking-worker.json \
             database-migration.json \
             tracking-service.json; do
-            test -f "docs/day42/task-definitions/$file"
+            test -f "infra/aws/deploy/task-definitions/day42/$file"
           done
 
           for file in \
@@ -239,7 +239,7 @@ jobs:
           import json
           from pathlib import Path
 
-          directory = Path("docs/day42/task-definitions")
+          directory = Path("infra/aws/deploy/task-definitions/day42")
           for path in sorted(directory.glob("*.json")):
               data = json.loads(path.read_text())
               container = data["containerDefinitions"][0]
@@ -419,11 +419,18 @@ jobs:
             local image="$2"
             local output="/tmp/$(basename "$file")"
             local account_id
+            local collector_config="infra/aws/deploy/observability/day42/otel-collector-config.yaml"
 
             account_id=$(aws sts get-caller-identity --query Account --output text)
 
-            jq --arg image "$image" --arg account_id "$account_id" '
+            jq --arg image "$image" \
+              --arg account_id "$account_id" \
+              --rawfile collector_config "$collector_config" '
               .containerDefinitions[0].image = $image
+              | (.containerDefinitions[] | select(.name == "aws-otel-collector").environment) |= (
+                  map(select(.name != "AOT_CONFIG_CONTENT"))
+                  + [{name: "AOT_CONFIG_CONTENT", value: $collector_config}]
+                )
               | walk(
                   if type == "string"
                   then gsub("<AWS_ACCOUNT_ID>"; $account_id)
@@ -438,19 +445,19 @@ jobs:
               --output text
           }
           BACKEND_TD=$(register_task \
-            docs/day42/task-definitions/backend-api.json "$BACKEND_IMAGE")
+            infra/aws/deploy/task-definitions/day42/backend-api.json "$BACKEND_IMAGE")
 
           CARRIER_TD=$(register_task \
-            docs/day42/task-definitions/carrier-mock.json "$CARRIER_IMAGE")
+            infra/aws/deploy/task-definitions/day42/carrier-mock.json "$CARRIER_IMAGE")
 
           WORKER_TD=$(register_task \
-            docs/day42/task-definitions/carrier-tracking-worker.json "$BACKEND_IMAGE")
+            infra/aws/deploy/task-definitions/day42/carrier-tracking-worker.json "$BACKEND_IMAGE")
 
           MIGRATION_TD=$(register_task \
-            docs/day42/task-definitions/database-migration.json "$BACKEND_IMAGE")
+            infra/aws/deploy/task-definitions/day42/database-migration.json "$BACKEND_IMAGE")
 
           TRACKING_TD=$(register_task \
-            docs/day42/task-definitions/tracking-service.json "$TRACKING_IMAGE")
+            infra/aws/deploy/task-definitions/day42/tracking-service.json "$TRACKING_IMAGE")
 
           echo "backend_td=$BACKEND_TD" >> "$GITHUB_OUTPUT"
           echo "carrier_td=$CARRIER_TD" >> "$GITHUB_OUTPUT"

@@ -106,6 +106,7 @@ export default function (data) {
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${data.sellerToken}`,
+                'x-correlation-id': __ENV.CORRELATION_ID || `day43-rates-${profileName}`,
             },
             tags: {
                 endpoint: 'shippingRates',

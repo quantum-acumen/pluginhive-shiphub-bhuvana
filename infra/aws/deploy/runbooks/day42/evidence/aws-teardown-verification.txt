@@ -52,7 +52,7 @@ Observed result:
 Command completed successfully.
 No ECR repositories returned in ap-south-1.
 
-cat > docs/day42/evidence/iam-timing.md <<'EOF'
+cat > infra/aws/deploy/runbooks/day42/evidence/iam-timing.md <<'EOF'
 # IAM Permission Timing Evidence
 
 ## CloudTrail policy attachment

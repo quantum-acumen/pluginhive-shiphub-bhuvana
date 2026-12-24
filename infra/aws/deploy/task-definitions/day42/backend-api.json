@@ -1,5 +1,5 @@
 {
-  "family": "shiphub-carrier-tracking-worker",
+  "family": "shiphub-backend-api",
   "networkMode": "awsvpc",
   "requiresCompatibilities": [
     "FARGATE"
@@ -7,20 +7,15 @@
   "cpu": "256",
   "memory": "1024",
   "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
-  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-CarrierWorkerRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-BackendTaskRole",
   "containerDefinitions": [
     {
-      "name": "carrier-tracking-worker",
+      "name": "backend-api",
       "image": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend:day43-metrics-20261222",
       "essential": true,
-      "command": [
-        "npm",
-        "run",
-        "worker"
-      ],
       "portMappings": [
         {
-          "containerPort": 9101,
+          "containerPort": 3000,
           "protocol": "tcp"
         }
       ],
@@ -30,16 +25,44 @@
           "value": "production"
         },
         {
+          "name": "S3_BUCKET_NAME",
+          "value": "shiphub-prod-labels-<AWS_ACCOUNT_ID>"
+        },
+        {
+          "name": "FRONTEND_URL",
+          "value": "https://shiphub.invalid"
+        },
+        {
+          "name": "PORT",
+          "value": "3000"
+        },
+        {
+          "name": "CARRIER_WEBHOOK_RATE_LIMIT",
+          "value": "600"
+        },
+        {
+          "name": "PG_PORT",
+          "value": "5432"
+        },
+        {
+          "name": "PG_DATABASE",
+          "value": "shiphub"
+        },
+        {
+          "name": "PG_USER",
+          "value": "shiphub"
+        },
+        {
           "name": "AWS_REGION",
           "value": "ap-south-1"
         },
         {
-          "name": "WORKER_METRICS_PORT",
-          "value": "9101"
+          "name": "PG_HOST",
+          "value": "shiphub-day41-postgres.clcqgyiiyeey.ap-south-1.rds.amazonaws.com"
         },
         {
-          "name": "REALTIME_BACKEND_URL",
-          "value": "http://backend-api.shiphub.local:3000"
+          "name": "CARRIER_API_URL",
+          "value": "http://carrier-mock.shiphub.local:4000"
         },
         {
           "name": "SQS_QUEUE_URL",
@@ -50,12 +73,12 @@
           "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
         },
         {
-          "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
-          "value": "http://localhost:4318/v1/traces"
+          "name": "ADMIN_EMAIL",
+          "value": "admin@shiphub.com"
         },
         {
-          "name": "OTEL_SERVICE_NAME",
-          "value": "shiphub-carrier-tracking-worker"
+          "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+          "value": "http://localhost:4318/v1/traces"
         }
       ],
       "secrets": [
@@ -64,14 +87,30 @@
           "valueFrom": "/shiphub/prod/backend/MONGO_URI"
         },
         {
+          "name": "PG_PASSWORD",
+          "valueFrom": "/shiphub/prod/database/PG_PASSWORD"
+        },
+        {
+          "name": "JWT_SECRET",
+          "valueFrom": "/shiphub/prod/backend/JWT_SECRET"
+        },
+        {
+          "name": "CARRIER_WEBHOOK_SECRET",
+          "valueFrom": "/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET"
+        },
+        {
           "name": "REALTIME_INTERNAL_SECRET",
           "valueFrom": "/shiphub/prod/backend/REALTIME_INTERNAL_SECRET"
+        },
+        {
+          "name": "ADMIN_PASSWORD_HASH",
+          "valueFrom": "/shiphub/prod/backend/ADMIN_PASSWORD_HASH"
         }
       ],
       "healthCheck": {
         "command": [
           "CMD-SHELL",
-          "node -e \"fetch('http://127.0.0.1:9101/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+          "node -e \"fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
         ],
         "interval": 30,
         "timeout": 5,
@@ -81,7 +120,7 @@
       "logConfiguration": {
         "logDriver": "awslogs",
         "options": {
-          "awslogs-group": "/ecs/shiphub/carrier-tracking-worker",
+          "awslogs-group": "/ecs/shiphub/backend-api",
           "awslogs-region": "ap-south-1",
           "awslogs-stream-prefix": "ecs"
         }
@@ -105,14 +144,22 @@
           "value": "ap-south-1"
         },
         {
-          "name": "AOT_CONFIG_CONTENT",
-          "value": "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n\n  prometheus:\n    config:\n      scrape_configs:\n        - job_name: shiphub-carrier-tracking-worker\n          scrape_interval: 30s\n          static_configs:\n            - targets: [\"127.0.0.1:9101\"]\n              labels:\n                service: carrier-tracking-worker\n\nprocessors:\n  batch:\n    timeout: 1s\n    send_batch_size: 50\n\nexporters:\n  awsxray:\n    region: ap-south-1\n    indexed_attributes:\n      - correlationId\n\n  awsemf:\n    region: ap-south-1\n    namespace: ShipHub/ApplicationMetrics\n    log_group_name: /aws/shiphub/application-metrics\n    log_stream_name: carrier-tracking-worker\n    dimension_rollup_option: NoDimensionRollup\n    metric_declarations:\n      - dimensions: [[service]]\n        metric_name_selectors:\n              - \"^shiphub_webhook_processing_errors_total$\"\n              - \"^shiphub_sqs_queue_depth$\"\n\nservice:\n  pipelines:\n    traces:\n      receivers: [otlp]\n      processors: [batch]\n      exporters: [awsxray]\n    metrics:\n      receivers: [prometheus]\n      processors: [batch]\n      exporters: [awsemf]\n"
+          "name": "OTEL_PROMETHEUS_JOB",
+          "value": "shiphub-backend-api"
+        },
+        {
+          "name": "OTEL_PROMETHEUS_TARGET",
+          "value": "127.0.0.1:3000"
+        },
+        {
+          "name": "OTEL_SERVICE_NAME",
+          "value": "backend-api"
         }
       ],
       "logConfiguration": {
         "logDriver": "awslogs",
         "options": {
-          "awslogs-group": "/ecs/shiphub/otel-carrier-tracking-worker",
+          "awslogs-group": "/ecs/shiphub/otel-backend-api",
           "awslogs-region": "ap-south-1",
           "awslogs-stream-prefix": "collector"
         }

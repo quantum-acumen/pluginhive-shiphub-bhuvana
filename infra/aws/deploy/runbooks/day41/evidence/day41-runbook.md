@@ -6,7 +6,7 @@
 - CloudFormation stack: ShipHub-Day41
 - ECS cluster: shiphub-day41-cluster
 - Deployment type: ECS Fargate
-- Infrastructure definition: infrastructure/day41/shiphub-day41.yaml
+- Infrastructure definition: infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml
 
 ## 2. Deployment Sequence
 

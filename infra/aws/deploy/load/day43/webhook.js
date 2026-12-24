@@ -5,10 +5,11 @@ import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
 
 const shipments = new SharedArray('test shipments', () =>
-  JSON.parse(open('./fixtures.json')).shipments
+  JSON.parse(open(__ENV.FIXTURE_FILE || './fixtures.json')).shipments
 );
 
 const eventFailures = new Counter('webhook_failures');
+const responseStatuses = new Counter('webhook_response_status');
 
 const profiles = {
   smoke:  { rate: 1,  duration: '30s', preAllocatedVUs: 2,  maxVUs: 5 },
@@ -59,7 +60,8 @@ export default function () {
   const response = http.post(
     `${__ENV.BASE_URL}/webhooks/carrier`,
     JSON.stringify({
-      eventId: `DAY43-${eventType}-${index}-${Date.now()}`,
+      // Reusing the same fixture after baseline makes retries idempotent.
+      eventId: `DAY43-${eventType}-${shipment.shipmentId}`,
       shipmentId: shipment.shipmentId,
       trackingNumber: shipment.trackingNumber,
       carrierCode: shipment.carrierCode,
@@ -70,7 +72,7 @@ export default function () {
       headers: {
         'Content-Type': 'application/json',
         'x-webhook-secret': __ENV.CARRIER_WEBHOOK_SECRET,
-        'x-correlation-id': `day43-webhook-${eventType}`,
+        'x-correlation-id': __ENV.CORRELATION_ID || `day43-webhook-${profileName}-${eventType}`,
       },
     }
   );
@@ -78,6 +80,7 @@ export default function () {
   const ok = check(response, {
     'backend accepted webhook (202)': (r) => r.status === 202,
   });
+  responseStatuses.add(1, { status: String(response.status) });
 
   if (!ok) eventFailures.add(1);
 }
