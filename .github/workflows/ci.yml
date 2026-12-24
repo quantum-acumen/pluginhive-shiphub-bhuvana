@@ -280,9 +280,7 @@ jobs:
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      AWS_ECS_CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
-      AWS_ECS_SUBNETS: ${{ vars.AWS_ECS_SUBNETS }}
-      AWS_MIGRATION_SECURITY_GROUP: ${{ vars.AWS_MIGRATION_SECURITY_GROUP }}
+      AWS_STACK_NAME: ShipHub-Day41
 
     steps:
       - name: Checkout repository
@@ -294,8 +292,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for name in AWS_ROLE_ARN AWS_REGION AWS_ECS_CLUSTER \
-                      AWS_ECS_SUBNETS AWS_MIGRATION_SECURITY_GROUP; do
+          for name in AWS_ROLE_ARN AWS_REGION; do
             if [ -z "${!name:-}" ]; then
               echo "ERROR: Required GitHub repository variable $name is missing."
               exit 1
@@ -325,6 +322,84 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy infrastructure from CloudFormation
+        run: |
+          set -euo pipefail
+
+          NAMESPACE_ID=$(aws servicediscovery list-namespaces \
+            --region "$AWS_REGION" \
+            --query 'Namespaces[?Name==`shiphub.local`].Id | [0]' \
+            --output text)
+          BACKEND_DISCOVERY_ARN=$(aws servicediscovery list-services \
+            --region "$AWS_REGION" \
+            --query 'Services[?Name==`backend-api`].Arn | [0]' \
+            --output text)
+          CARRIER_DISCOVERY_ARN=$(aws servicediscovery list-services \
+            --region "$AWS_REGION" \
+            --query 'Services[?Name==`carrier-mock`].Arn | [0]' \
+            --output text)
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          LABELS_BUCKET_NAME="shiphub-prod-labels-${ACCOUNT_ID}"
+          aws s3api head-bucket --bucket "$LABELS_BUCKET_NAME" --region "$AWS_REGION"
+
+          for value in "$NAMESPACE_ID" "$BACKEND_DISCOVERY_ARN" "$CARRIER_DISCOVERY_ARN"; do
+            if [ -z "$value" ] || [ "$value" = None ]; then
+              echo "ERROR: Required existing ShipHub Cloud Map namespace or service was not found."
+              exit 1
+            fi
+          done
+
+          aws cloudformation deploy \
+            --template-file infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml \
+            --stack-name "$AWS_STACK_NAME" \
+            --parameter-overrides \
+              ExistingPrivateNamespaceId="$NAMESPACE_ID" \
+              ExistingBackendDiscoveryServiceArn="$BACKEND_DISCOVERY_ARN" \
+              ExistingCarrierMockDiscoveryServiceArn="$CARRIER_DISCOVERY_ARN" \
+              ExistingProductionLabelsBucketName="$LABELS_BUCKET_NAME" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --region "$AWS_REGION"
+
+          stack_output() {
+            aws cloudformation describe-stacks \
+              --stack-name "$AWS_STACK_NAME" \
+              --region "$AWS_REGION" \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" \
+              --output text
+          }
+
+          PUBLIC_SUBNET_A=
+          PUBLIC_SUBNET_B=
+          for output_name in \
+            ECSClusterName PublicSubnetAId PublicSubnetBId MigrationSecurityGroupId \
+            BackendSecurityGroupId CarrierMockSecurityGroupId WorkerSecurityGroupId \
+            TrackingServiceSecurityGroupId BackendTargetGroupArn \
+            BackendDiscoveryServiceArn CarrierMockDiscoveryServiceArn TrackingDiscoveryServiceArn \
+            DatabaseEndpoint; do
+            output_value=$(stack_output "$output_name")
+            if [ -z "$output_value" ] || [ "$output_value" = None ]; then
+              echo "ERROR: CloudFormation output $output_name is missing."
+              exit 1
+            fi
+            case "$output_name" in
+              ECSClusterName) echo "AWS_ECS_CLUSTER=$output_value" >> "$GITHUB_ENV" ;;
+              PublicSubnetAId) PUBLIC_SUBNET_A=$output_value ;;
+              PublicSubnetBId) PUBLIC_SUBNET_B=$output_value ;;
+              MigrationSecurityGroupId) echo "AWS_MIGRATION_SECURITY_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              BackendSecurityGroupId) echo "AWS_BACKEND_SECURITY_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              CarrierMockSecurityGroupId) echo "AWS_CARRIER_SECURITY_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              WorkerSecurityGroupId) echo "AWS_WORKER_SECURITY_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              TrackingServiceSecurityGroupId) echo "AWS_TRACKING_SECURITY_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              BackendTargetGroupArn) echo "AWS_BACKEND_TARGET_GROUP=$output_value" >> "$GITHUB_ENV" ;;
+              BackendDiscoveryServiceArn) echo "AWS_BACKEND_DISCOVERY_SERVICE_ARN=$output_value" >> "$GITHUB_ENV" ;;
+              CarrierMockDiscoveryServiceArn) echo "AWS_CARRIER_DISCOVERY_SERVICE_ARN=$output_value" >> "$GITHUB_ENV" ;;
+              TrackingDiscoveryServiceArn) echo "AWS_TRACKING_DISCOVERY_SERVICE_ARN=$output_value" >> "$GITHUB_ENV" ;;
+              DatabaseEndpoint) echo "AWS_PG_HOST=$output_value" >> "$GITHUB_ENV" ;;
+            esac
+          done
+          echo "AWS_ECS_SUBNETS=$PUBLIC_SUBNET_A,$PUBLIC_SUBNET_B" >> "$GITHUB_ENV"
 
       - name: Verify AWS identity and ECS cluster
         run: |
@@ -425,8 +500,12 @@ jobs:
 
             jq --arg image "$image" \
               --arg account_id "$account_id" \
+              --arg pg_host "$AWS_PG_HOST" \
               --rawfile collector_config "$collector_config" '
               .containerDefinitions[0].image = $image
+              | (.containerDefinitions[] | .environment) |= map(
+                  if .name == "PG_HOST" then .value = $pg_host else . end
+                )
               | (.containerDefinitions[] | select(.name == "aws-otel-collector").environment) |= (
                   map(select(.name != "AOT_CONFIG_CONTENT"))
                   + [{name: "AOT_CONFIG_CONTENT", value: $collector_config}]
@@ -518,17 +597,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          BACKEND_SG="sg-02d7ef8f331870be4"
-          CARRIER_SG="sg-01448fcff6d0a3ba1"
-          TRACKING_SG="sg-06dcd199b824cf640"
-          WORKER_SG="sg-06c7ae0f60af293ee"
-
-          BACKEND_TG="arn:aws:elasticloadbalancing:ap-south-1:736252382700:targetgroup/shiphub-day41-backend/22419c51a0c56a2a"
-
-          BACKEND_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-h2a2lmwlde2hospk"
-          TRACKING_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-cainlz2wzftrtz73"
-          CARRIER_REGISTRY="arn:aws:servicediscovery:ap-south-1:736252382700:service/srv-ha5yrc72smennx5t"
-
           deploy_service() {
             local service="$1"
             local task_definition="$2"
@@ -596,15 +664,15 @@ jobs:
           }
 
           deploy_service shiphub-backend-api "$BACKEND_TD" \
-            "$BACKEND_SG" "$BACKEND_REGISTRY" backend-api 3000 "$BACKEND_TG"
+            "$AWS_BACKEND_SECURITY_GROUP" "$AWS_BACKEND_DISCOVERY_SERVICE_ARN" backend-api 3000 "$AWS_BACKEND_TARGET_GROUP"
 
           deploy_service shiphub-carrier-mock "$CARRIER_TD" \
-            "$CARRIER_SG" "$CARRIER_REGISTRY" carrier-mock 4000
+            "$AWS_CARRIER_SECURITY_GROUP" "$AWS_CARRIER_DISCOVERY_SERVICE_ARN" carrier-mock 4000
 
           deploy_service shiphub-tracking-service "$TRACKING_TD" \
-            "$TRACKING_SG" "$TRACKING_REGISTRY" tracking-service 3001
+            "$AWS_TRACKING_SECURITY_GROUP" "$AWS_TRACKING_DISCOVERY_SERVICE_ARN" tracking-service 3001
 
           deploy_service shiphub-carrier-tracking-worker "$WORKER_TD" \
-            "$WORKER_SG" "" "" ""
+            "$AWS_WORKER_SECURITY_GROUP" "" "" ""
 
           echo "All four ECS services are stable."

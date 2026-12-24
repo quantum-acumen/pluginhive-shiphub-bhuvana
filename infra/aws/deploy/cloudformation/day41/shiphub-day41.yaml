@@ -26,6 +26,10 @@ Parameters:
     Type: String
     Description: Existing carrier mock Cloud Map service ARN
 
+  ExistingProductionLabelsBucketName:
+    Type: String
+    Description: Existing encrypted ShipHub labels bucket retained from the previous deployment
+
 Resources:
 
   # Private subnet for PostgreSQL in Availability Zone 1a
@@ -295,24 +299,6 @@ Resources:
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt OrderTrackingDLQ.Arn
         maxReceiveCount: 5
-    # Production bucket for shipping labels
-  ShipHubProductionLabelsBucket:
-    Type: AWS::S3::Bucket
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      BucketName: !Sub shiphub-prod-labels-${AWS::AccountId}
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
-      VersioningConfiguration:
-        Status: Enabled
     # Backend API logs
   BackendLogGroup:
     Type: AWS::Logs::LogGroup
@@ -474,7 +460,7 @@ Resources:
                 Action:
                   - s3:PutObject
                   - s3:GetObject
-                Resource: !Sub "${ShipHubProductionLabelsBucket.Arn}/*"
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ExistingProductionLabelsBucketName}/*"
     # Carrier tracking worker task role
   CarrierTrackingWorkerTaskRole:
     Type: AWS::IAM::Role
@@ -681,6 +667,10 @@ Outputs:
     Description: Tracking service application task role
     Value: !GetAtt TrackingServiceTaskRole.Arn
 
+  TrackingServiceSecurityGroupId:
+    Description: Tracking service task security group
+    Value: !Ref TrackingServiceSecurityGroup
+
   MigrationTaskRoleArn:
     Description: Database migration task role
     Value: !GetAtt MigrationTaskRole.Arn
@@ -717,7 +707,7 @@ Outputs:
     Value: !Ref OrderTrackingQueue
 
   ProductionLabelsBucketName:
-    Value: !Ref ShipHubProductionLabelsBucket
+    Value: !Ref ExistingProductionLabelsBucketName
 
   ECSClusterName:
     Value: !Ref ShipHubECSCluster

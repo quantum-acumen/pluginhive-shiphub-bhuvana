@@ -18,7 +18,7 @@
 
 These are provisional test assumptions, not measured production traffic.
 
-## Execution status – 24 December 2026
+## Execution status – 24–25 December 2026
 
 This section records current execution evidence. Historical Day 42 results and
 local smoke output are not treated as current AWS load-test evidence.
@@ -37,19 +37,45 @@ local smoke output are not treated as current AWS load-test evidence.
 | Tracking readiness | `npm run verify:deploy` private ECS probe to `http://tracking-service.shiphub.local:3001/health/ready` | PASS, HTTP 200. `trackingMongo`, `orderProjectionMongo`, and `orderTrackingQueue` were connected. Latest probe task `70f5a5325712406da190449012f7ec71` exited 0 and is STOPPED. |
 | Representative authenticated business request | Deployment verifier shipment workflow | PASS. Latest order `ORD-55d159b4-ef81-48e8-8481-9dbf208f1cf5`, shipment `6b2d3894edd556e57af72f76`, and manifest `MAN-92D5F78E-4E1` completed through live delivery projection. |
 
-The stack is `ShipHub-Day41` (`UPDATE_COMPLETE`) and has an internet-facing
-ALB. CloudFormation outputs describe PostgreSQL, both SQS queues, and the
-labels bucket as production resources. The discovered load-test target is
-therefore treated as production. The recorded Day 43 tests sent synthetic
-load and stress traffic to it. The verification journey also wrote synthetic
-seller, order, shipment, and manifest records to the production-labelled
-stack.
+At the time of the load tests on 24 December, stack `ShipHub-Day41` was
+`UPDATE_COMPLETE` and had an internet-facing ALB. CloudFormation outputs
+described PostgreSQL, both SQS queues, and the labels bucket as production
+resources. The load tests therefore sent synthetic traffic to the
+production-labelled environment, and the verification journey wrote synthetic
+seller, order, shipment, and manifest records there. The stack was torn down
+after the tests; this is historical state, not the current AWS state.
 
-The Day 42 backend task definition includes
+The Day 42 backend task definition included
 `S3_BUCKET_NAME=shiphub-prod-labels-<AWS_ACCOUNT_ID>`, matching the
-CloudFormation output `ProductionLabelsBucketName`. ECS revision 35 is stable
-and the verifier confirms the setting before creating a synthetic seller or
-order.
+CloudFormation output `ProductionLabelsBucketName`. ECS revision 35 was stable
+during verification, and the verifier confirmed the setting before creating a
+synthetic seller or order.
+
+### Deployment check after teardown
+
+After the requested teardown, GitHub Actions run `51660203446` failed in
+`Verify AWS identity and ECS cluster` with `ERROR: ECS cluster is not ACTIVE.`
+The OIDC role assumption succeeded. The failure occurred before image builds,
+task-definition registration, database migration, or ECS service deployment.
+The cause is that teardown removed `shiphub-day41-cluster`; the workflow
+previously checked for an existing cluster but did not create infrastructure.
+
+The deployment workflow now runs the existing Day 41 CloudFormation template
+before checking the cluster. It reads the current Cloud Map namespace and
+backend/carrier service ARNs, passes the retained labels bucket into the
+template instead of trying to create a duplicate bucket, and reads subnet,
+security-group, target-group, service-registry, and database-endpoint values
+from stack outputs. It uses those outputs to deploy the task definitions and
+services, avoiding the infrastructure IDs removed during teardown. The
+CloudFormation template validates, the workflow YAML and bootstrap shell parse,
+and the Cloud Map lookup queries return the expected resources.
+
+The updated workflow has not yet run in GitHub Actions. The GitHub OIDC role
+must be allowed to deploy the CloudFormation resources (including named IAM
+roles), list Cloud Map namespaces/services, and inspect the retained S3 bucket.
+Until the workflow is pushed and completes, no AWS deployment or application
+verification is claimed. Recreating the stack starts billable resources; use
+the Day 43 teardown section after verification.
 
 ### Load-test and performance status
 
