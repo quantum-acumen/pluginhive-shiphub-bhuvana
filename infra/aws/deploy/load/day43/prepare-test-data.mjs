@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +11,11 @@ const email = process.env.TEST_SELLER_EMAIL || `shiphub-day43-load-${sellerId}@e
 const password = process.env.TEST_SELLER_PASSWORD || `Load-${randomUUID()}-Aa9!`;
 const createManifest = process.env.CREATE_TEST_MANIFEST === 'true';
 const fixturePath = process.env.FIXTURE_OUTPUT || path.join(scriptDirectory, 'fixtures.json');
+const refreshTokenOnly = process.env.REFRESH_TOKEN_ONLY === 'true';
+
+if (refreshTokenOnly && (!process.env.TEST_SELLER_EMAIL || !process.env.TEST_SELLER_PASSWORD)) {
+  throw new Error('REFRESH_TOKEN_ONLY requires TEST_SELLER_EMAIL and TEST_SELLER_PASSWORD for the fixture seller.');
+}
 
 if (!Number.isInteger(orderCount) || orderCount < 1 || orderCount > 30) {
   throw new Error('ORDER_COUNT must be between 1 and 30.');
@@ -54,7 +59,12 @@ try {
     contact_email: email,
     password,
   });
-} catch {
+} catch (error) {
+  if (refreshTokenOnly) {
+    throw new Error(
+      `Fixture seller login failed (${error.message}); refusing to register another seller in token-refresh mode.`
+    );
+  }
   const sellerCode = `LOAD-${randomUUID().slice(0, 8)}`;
   await request(`${baseUrl}/auth/register`, {
     seller_code: sellerCode,
@@ -72,6 +82,21 @@ try {
 
 const token = login.data?.token;
 if (!token) throw new Error('Seller login did not return a token.');
+
+if (refreshTokenOnly) {
+  const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
+  if (!Array.isArray(fixture.orderIds) || fixture.orderIds.length === 0) {
+    throw new Error(`Fixture ${fixturePath} has no orderIds; refusing to overwrite it.`);
+  }
+  fixture.sellerToken = token;
+  fixture.sellerEmail = email;
+  fixture.baseUrl = baseUrl;
+  fixture.tokenRefreshedAt = new Date().toISOString();
+  await writeFile(fixturePath, JSON.stringify(fixture, null, 2), { mode: 0o600 });
+  console.log(`Refreshed seller token for ${fixture.orderIds.length} existing orders.`);
+  console.log(`Fixture saved to ${fixturePath}`);
+  process.exit(0);
+}
 
   // Create orders through the actual GraphQL API.
   const orderIds = [];
@@ -218,6 +243,7 @@ if (!token) throw new Error('Seller login did not return a token.');
 
   const fixture = {
     baseUrl,
+    sellerEmail: email,
     sellerToken: token,
     orderIds,
     shipments: shipmentFixtures,
