@@ -345,6 +345,7 @@ jobs:
 
           echo "ECS cluster is ACTIVE. Initial service creation is allowed."
 
+
       - name: Build and push immutable Git SHA images
         id: images
         run: |
@@ -364,21 +365,45 @@ jobs:
           aws ecr get-login-password --region "$AWS_REGION" |
             docker login --username AWS --password-stdin "$REGISTRY"
 
-          BACKEND_IMAGE="$REGISTRY/shiphub-backend:$IMAGE_TAG"
-          TRACKING_IMAGE="$REGISTRY/shiphub-tracking:$IMAGE_TAG"
-          CARRIER_IMAGE="$REGISTRY/shiphub-carrier-mock:$IMAGE_TAG"
+          ensure_image() {
+            local repository="$1"
+            local dockerfile="$2"
+            local context="$3"
+            local image="$REGISTRY/$repository:$IMAGE_TAG"
 
-          docker build -t "$BACKEND_IMAGE" -f shiphub-backend/Dockerfile shiphub-backend
-          docker build -t "$TRACKING_IMAGE" -f shiphub-tracking/Dockerfile shiphub-tracking
-          docker build -t "$CARRIER_IMAGE" -f shiphub-carrier-mock/Dockerfile shiphub-carrier-mock
+            if aws ecr describe-images \
+              --repository-name "$repository" \
+              --image-ids imageTag="$IMAGE_TAG" \
+              --region "$AWS_REGION" >/dev/null 2>&1; then
+              echo "Reusing existing image: $repository:$IMAGE_TAG" >&2
+            else
+              echo "Building and pushing: $repository:$IMAGE_TAG" >&2
+              docker build -t "$image" -f "$dockerfile" "$context"
+              docker push "$image"
+            fi
 
-          docker push "$BACKEND_IMAGE"
-          docker push "$TRACKING_IMAGE"
-          docker push "$CARRIER_IMAGE"
+            printf '%s' "$image"
+          }
+
+          BACKEND_IMAGE=$(ensure_image \
+            shiphub-backend \
+            shiphub-backend/Dockerfile \
+            shiphub-backend)
+
+          TRACKING_IMAGE=$(ensure_image \
+            shiphub-tracking \
+            shiphub-tracking/Dockerfile \
+            shiphub-tracking)
+
+          CARRIER_IMAGE=$(ensure_image \
+            shiphub-carrier-mock \
+            shiphub-carrier-mock/Dockerfile \
+            shiphub-carrier-mock)
 
           echo "backend_image=$BACKEND_IMAGE" >> "$GITHUB_OUTPUT"
           echo "tracking_image=$TRACKING_IMAGE" >> "$GITHUB_OUTPUT"
           echo "carrier_image=$CARRIER_IMAGE" >> "$GITHUB_OUTPUT"
+
 
       - name: Register five ECS task definitions
         id: register
