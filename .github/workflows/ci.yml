@@ -352,7 +352,14 @@ jobs:
 
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-          IMAGE_TAG="$GITHUB_SHA"
+          IMAGE_TAG="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+
+          if [ -z "$IMAGE_TAG" ]; then
+            echo "ERROR: IMAGE_TAG is empty."
+            exit 1
+          fi
+
+          echo "Using immutable image tag: $IMAGE_TAG"
 
           aws ecr get-login-password --region "$AWS_REGION" |
             docker login --username AWS --password-stdin "$REGISTRY"
