@@ -378,8 +378,8 @@ jobs:
               echo "Reusing existing image: $repository:$IMAGE_TAG" >&2
             else
               echo "Building and pushing: $repository:$IMAGE_TAG" >&2
-              docker build -t "$image" -f "$dockerfile" "$context"
-              docker push "$image"
+              docker build -t "$image" -f "$dockerfile" "$context" >&2
+              docker push "$image" >&2
             fi
 
             printf '%s' "$image"
