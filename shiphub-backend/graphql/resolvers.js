@@ -103,7 +103,7 @@ const requireOwnedManifest = async (manifestId, sellerId) => {
     }
     return manifest;
 };
-const loadRatesForOrder = async (order) => {  // req shipping rates
+const loadRatesForOrder = async (order, authenticatedSeller) => {  // req shipping rates
     if (!order) {
         throw new GraphQLError("Order not found", {
             extensions: { code: "NOT_FOUND" }
@@ -115,10 +115,16 @@ const loadRatesForOrder = async (order) => {  // req shipping rates
         });
     }
     validateShipment(order);
-    const seller = await getSellerById(Number(order.sellerId));
+    const seller = authenticatedSeller ||
+        await getSellerById(Number(order.sellerId));
     if (!seller || !seller.is_active) {
         throw new GraphQLError("Seller not found or inactive", {
             extensions: { code: "BAD_USER_INPUT" }
+        });
+    }
+    if (Number(seller.id) !== Number(order.sellerId)) {
+        throw new GraphQLError("Order not found", {
+            extensions: { code: "NOT_FOUND" }
         });
     }
     if (
@@ -284,7 +290,7 @@ export const resolvers = {
 
             const order = await requireOwnedOrder(orderId, seller.id);
 
-            return await loadRatesForOrder(order);
+            return await loadRatesForOrder(order, seller);
         },
 
         shipment: async (_, { orderId }, context) => {
@@ -641,7 +647,7 @@ export const resolvers = {
                 );
             }
 
-           const ratesResult = await loadRatesForOrder(order);
+           const ratesResult = await loadRatesForOrder(order, seller);
             const rates = ratesResult.rates;
 
             const selectedRate = rates.find(
