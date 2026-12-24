@@ -557,7 +557,7 @@ jobs:
               )
 
               if [[ -n "$registry_arn" ]]; then
-                args+=(--service-registries "registryArn=$registry_arn"
+                args+=(--service-registries "registryArn=$registry_arn")
               fi
 
               if [[ -n "$target_group" ]]; then
