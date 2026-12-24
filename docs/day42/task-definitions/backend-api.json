@@ -26,7 +26,7 @@
         },
         {
           "name": "FRONTEND_URL",
-          "value": "http://shiphub-day41-alb-1263389736.ap-south-1.elb.amazonaws.com"
+          "value": "https://shiphub.invalid"
         },
         {
           "name": "PORT",

@@ -7,3 +7,13 @@ node_modules/
 
 # Keep example environment file
 !.env.example
+# Day-43 local load-test credentials and fixtures
+load-tests/.env
+load-tests/fixtures*.json
+load-tests/results/
+# Day-43 local load-test credentials and fixtures
+load-tests/.env
+load-tests/fixtures*.json
+load-tests/results/
+load-tests/fixtures.json
+shiphub-parameters.json

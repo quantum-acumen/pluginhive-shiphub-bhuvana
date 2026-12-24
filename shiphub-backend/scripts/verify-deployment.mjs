@@ -12,7 +12,7 @@ const REGION = process.env.AWS_REGION || "ap-south-1";
 const CLUSTER = process.env.ECS_CLUSTER || "shiphub-day41-cluster";
 const BASE_URL = (
     process.env.SHIPHUB_BASE_URL ||
-    "http://shiphub-day41-alb-1263389736.ap-south-1.elb.amazonaws.com"
+    "http://shiphub-day41-alb-718167611.ap-south-1.elb.amazonaws.com"
 ).replace(/\/$/, "");
 
 const TRACKING_BASE_URL = (

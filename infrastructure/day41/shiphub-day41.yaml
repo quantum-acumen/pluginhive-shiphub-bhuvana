@@ -123,6 +123,15 @@ Resources:
         - Key: Name
           Value: shiphub-day41-worker-sg
 
+  TrackingServiceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ShipHub tracking service access from worker
+      VpcId: !Ref VpcId
+      Tags:
+        - Key: Name
+          Value: shiphub-day41-tracking-sg
+
   MigrationSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -187,8 +196,8 @@ Resources:
     # Temporary PostgreSQL database for ShipHub
   ShipHubDatabase:
     Type: AWS::RDS::DBInstance
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       DBInstanceIdentifier: shiphub-day41-postgres
       Engine: postgres
@@ -289,8 +298,8 @@ Resources:
     # Production bucket for shipping labels
   ShipHubProductionLabelsBucket:
     Type: AWS::S3::Bucket
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub shiphub-prod-labels-${AWS::AccountId}
       PublicAccessBlockConfiguration:
@@ -336,12 +345,6 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /ecs/shiphub/carrier-mock
-      RetentionInDays: 30
-
-  ApplicationMetricsLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: /aws/shiphub/application-metrics
       RetentionInDays: 30
 
   ShipHubECSCluster:
@@ -417,13 +420,6 @@ Resources:
                 Action:
                   - ssm:GetParameters
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/shiphub/prod/*
-              - Effect: Allow
-                Action:
-                  - kms:Decrypt
-                Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/32e4a293-0d3f-4bd0-a071-53f1724d41ea
-                Condition:
-                  StringEquals:
-                    kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
     # Backend application task role
   BackendTaskRole:
     Type: AWS::IAM::Role
@@ -616,6 +612,25 @@ Resources:
             Principal:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
+  TrackingFromWorkerIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TrackingServiceSecurityGroup
+      IpProtocol: tcp
+      FromPort: 3001
+      ToPort: 3001
+      SourceSecurityGroupId: !Ref WorkerSecurityGroup
+
+  TrackingDiscoveryService:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: tracking-service
+      NamespaceId: !Ref ExistingPrivateNamespaceId
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
 
 Outputs:
   PublicSubnetAId:
@@ -715,3 +730,10 @@ Outputs:
 
   CarrierMockDiscoveryServiceArn:
     Value: !Ref ExistingCarrierMockDiscoveryServiceArn
+
+  TrackingDiscoveryServiceArn:
+    Description: Private Cloud Map service ARN for tracking
+    Value: !GetAtt TrackingDiscoveryService.Arn
+  BackendTargetGroupArn:
+    Description: Backend API ALB target group
+    Value: !Ref BackendTargetGroup
