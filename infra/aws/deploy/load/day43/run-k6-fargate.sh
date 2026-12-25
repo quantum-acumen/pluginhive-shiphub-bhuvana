@@ -22,9 +22,14 @@ case "$test_kind" in
 esac
 
 case "$profile_name" in
-  smoke|load|stress|spike) ;;
+  smoke|load|stress|spike|capacity) ;;
   *) echo "Unknown profile: $profile_name" >&2; exit 2 ;;
 esac
+
+if [[ "$profile_name" == capacity && "$test_kind" != rates ]]; then
+  echo "The capacity profile is currently defined for rates tests only." >&2
+  exit 2
+fi
 
 if [[ ! -f "$fixture_file" ]]; then
   echo "Fixture file not found: $fixture_file" >&2
@@ -66,9 +71,12 @@ jq -n \
   --arg command "$task_command" \
   --arg baseUrl "$base_url" \
   --arg profile "$profile_name" \
+  --arg capacityRate "${CAPACITY_RATE:-20}" \
+  --arg capacityMaxVUs "${CAPACITY_MAX_VUS:-50}" \
+  --arg capacityPreAllocatedVUs "${CAPACITY_PREALLOCATED_VUS:-25}" \
   --arg correlationId "day43-${test_kind}-${run_name}" \
   --arg kind "$test_kind" \
-  '{containerOverrides:[{name:"day43-load-runner",command:["/bin/sh","-c",$command],environment:[{name:"K6_BUNDLE",value:$bundle},{name:"BASE_URL",value:$baseUrl},{name:"PROFILE",value:$profile},{name:"CORRELATION_ID",value:$correlationId},{name:"TEST_KIND",value:$kind}]}]}' \
+  '{containerOverrides:[{name:"day43-load-runner",command:["/bin/sh","-c",$command],environment:[{name:"K6_BUNDLE",value:$bundle},{name:"BASE_URL",value:$baseUrl},{name:"PROFILE",value:$profile},{name:"CAPACITY_RATE",value:$capacityRate},{name:"CAPACITY_MAX_VUS",value:$capacityMaxVUs},{name:"CAPACITY_PREALLOCATED_VUS",value:$capacityPreAllocatedVUs},{name:"CORRELATION_ID",value:$correlationId},{name:"TEST_KIND",value:$kind}]}]}' \
   > "$temp_dir/overrides.json"
 
 network_json=$(aws ecs describe-services \

@@ -39,6 +39,12 @@ const profiles = {
         preAllocatedVUs: 15,
         maxVUs: 30,
     },
+    capacity: {
+        rate: 20,
+        duration: '2m',
+        preAllocatedVUs: 25,
+        maxVUs: 50,
+    },
 };
 
 const profileName = __ENV.PROFILE || 'smoke';
@@ -46,6 +52,24 @@ const profile = profiles[profileName];
 
 if (!profile) {
     throw new Error(`Unknown PROFILE: ${profileName}`);
+}
+
+const requestedRate = profileName === 'capacity'
+    ? Number(__ENV.CAPACITY_RATE || profile.rate)
+    : profile.rate;
+const capacityMaxVUs = profileName === 'capacity'
+    ? Number(__ENV.CAPACITY_MAX_VUS || profile.maxVUs)
+    : profile.maxVUs;
+const capacityPreAllocatedVUs = profileName === 'capacity'
+    ? Number(__ENV.CAPACITY_PREALLOCATED_VUS || profile.preAllocatedVUs)
+    : profile.preAllocatedVUs;
+
+if (!Number.isFinite(requestedRate) || requestedRate < 1) {
+    throw new Error(`Invalid capacity rate: ${__ENV.CAPACITY_RATE}`);
+}
+if (!Number.isInteger(capacityMaxVUs) || !Number.isInteger(capacityPreAllocatedVUs) ||
+    capacityPreAllocatedVUs < 1 || capacityMaxVUs < capacityPreAllocatedVUs) {
+    throw new Error('Capacity VUs must be positive integers, with max VUs >= preallocated VUs.');
 }
 
 const orderIds = (__ENV.ORDER_IDS || '')
@@ -73,11 +97,11 @@ export const options = {
     scenarios: {
         rates: {
             executor: 'constant-arrival-rate',
-            rate: profile.rate,
+            rate: requestedRate,
             timeUnit: '1s',
             duration: profile.duration,
-            preAllocatedVUs: profile.preAllocatedVUs,
-            maxVUs: profile.maxVUs,
+            preAllocatedVUs: capacityPreAllocatedVUs,
+            maxVUs: capacityMaxVUs,
         },
     },
     thresholds: {
