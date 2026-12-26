@@ -6,6 +6,10 @@ set -euo pipefail
 : "${EXISTING_LABELS_BUCKET_NAME:?EXISTING_LABELS_BUCKET_NAME is required}"
 template="infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml"
 change_set="shiphub-day44-$(date -u +%Y%m%d%H%M%S)"
+bootstrap_template=""
+create_without_dlq_alarms=false
+template_body="file://$template"
+trap '[[ -z "$bootstrap_template" ]] || rm -f "$bootstrap_template"' EXIT
 
 parameters=(
   "ParameterKey=ExistingPrivateNamespaceId,ParameterValue=${EXISTING_PRIVATE_NAMESPACE_ID:-}"
@@ -38,7 +42,7 @@ if stack_info=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME
       type=UPDATE
       resources=$(aws cloudformation list-stack-resources --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" --query 'StackResourceSummaries[].LogicalResourceId' --output text)
       if ! grep -qw 'CarrierTrackingDLQAlarm' <<<"$resources" || ! grep -qw 'OrderTrackingDLQAlarm' <<<"$resources"; then
-        bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
+        IMPORT_TEMPLATE_FILE="$template" bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
       fi
       ;;
     *)
@@ -53,13 +57,43 @@ else
   printf '%s\n' "$stack_info" >&2
   exit 1
 fi
+
+if [[ "$type" == CREATE ]]; then
+  existing_dlq_alarm_count=$(aws cloudwatch describe-alarms \
+    --alarm-names ShipHub-Carrier-Tracking-DLQ-NotEmpty ShipHub-Order-Tracking-DLQ-NotEmpty \
+    --region "$AWS_REGION" --query 'length(MetricAlarms)' --output text)
+  if [[ "$existing_dlq_alarm_count" == "2" ]]; then
+    bootstrap_template=$(mktemp /tmp/shiphub-day41-bootstrap-XXXXXX.yaml)
+    python3 - "$template" "$bootstrap_template" <<'PY'
+from pathlib import Path
+import sys
+
+source, destination = map(Path, sys.argv[1:])
+text = source.read_text()
+start_marker = '\n  CarrierTrackingDLQAlarm:\n'
+end_marker = '\n  OrderTrackingQueueAgeAlarm:\n'
+if text.count(start_marker) != 1 or text.count(end_marker) != 1:
+    raise SystemExit('Could not isolate the two retained DLQ alarms for bootstrap.')
+start = text.index(start_marker)
+end = text.index(end_marker, start)
+if '  OrderTrackingDLQAlarm:\n' not in text[start:end]:
+    raise SystemExit('The retained DLQ alarm block was incomplete; refusing bootstrap.')
+destination.write_text(text[:start] + text[end:])
+PY
+    template_body="file://$bootstrap_template"
+    create_without_dlq_alarms=true
+  elif [[ "$existing_dlq_alarm_count" != "0" ]]; then
+    echo "ERROR: found $existing_dlq_alarm_count of the two retained DLQ alarms; refusing to create a partial alarm inventory." >&2
+    exit 1
+  fi
+fi
 import_args=()
 
 aws cloudformation create-change-set \
   --stack-name "$AWS_STACK_NAME" \
   --change-set-name "$change_set" \
   --change-set-type "$type" \
-  --template-body "file://$template" \
+  --template-body "$template_body" \
   --parameters "${parameters[@]}" \
   --capabilities CAPABILITY_NAMED_IAM \
   "${import_args[@]}" \
@@ -88,6 +122,9 @@ aws cloudformation execute-change-set \
   --stack-name "$AWS_STACK_NAME" --change-set-name "$change_set" --region "$AWS_REGION"
 if [[ "$type" == CREATE ]]; then
   aws cloudformation wait stack-create-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
+  if [[ "$create_without_dlq_alarms" == true ]]; then
+    IMPORT_TEMPLATE_FILE="$template" bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
+  fi
 else
   aws cloudformation wait stack-update-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
 fi

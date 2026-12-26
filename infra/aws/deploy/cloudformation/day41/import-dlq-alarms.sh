@@ -14,16 +14,20 @@ parameters=(
   ParameterKey=ExistingBackendDiscoveryServiceArn,UsePreviousValue=true
   ParameterKey=ExistingCarrierMockDiscoveryServiceArn,UsePreviousValue=true
   ParameterKey=ExistingProductionLabelsBucketName,UsePreviousValue=true
+  ParameterKey=AlarmNotificationEmail,UsePreviousValue=true
 )
 trap 'rm -f "$template_file" "$resources_file"' EXIT
 
-aws cloudformation get-template \
-  --stack-name "$AWS_STACK_NAME" \
-  --template-stage Original \
-  --region "$AWS_REGION" \
-  --query TemplateBody --output text > "$template_file"
+if [[ -n "${IMPORT_TEMPLATE_FILE:-}" ]]; then
+  cp "$IMPORT_TEMPLATE_FILE" "$template_file"
+else
+  aws cloudformation get-template \
+    --stack-name "$AWS_STACK_NAME" \
+    --template-stage Original \
+    --region "$AWS_REGION" \
+    --query TemplateBody --output text > "$template_file"
 
-python3 - "$template_file" <<'PY'
+  python3 - "$template_file" <<'PY'
 from pathlib import Path
 import sys
 
@@ -73,6 +77,7 @@ resources = '''  CarrierTrackingDLQAlarm:
 '''
 path.write_text(template.replace('\nOutputs:\n', '\n' + resources + 'Outputs:\n', 1))
 PY
+fi
 
 cat > "$resources_file" <<'JSON'
 [
