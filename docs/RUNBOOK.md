@@ -202,7 +202,7 @@ Expected: all four services stable, desired=1 and running=1. Verify backend read
 
 ### 2. Deploy the application
 
-Purpose: deploy reviewed source using the repository’s existing GitHub Actions workflow. Prerequisites: reviewed changes, passing CI, approved OIDC role and CloudFormation permissions. The deploy workflow builds immutable SHA images, updates CloudFormation, registers task definitions, runs the database migration, and updates services. Review the change set and alarm import operations in the workflow output. Once the workflow has registered the task definitions, the service update portion can be run explicitly as follows:
+Purpose: deploy reviewed source using the repository’s existing GitHub Actions workflow. Prerequisites: reviewed changes, passing CI, approved OIDC role and CloudFormation permissions. The deploy workflow reuses the retained ECR repositories, builds immutable SHA images, updates CloudFormation, registers task definitions, runs the database migration, and updates services. The stack creates the `shiphub-day44-operations` SNS topic; use the `AlarmTopicArn` stack output to inspect it. Review the change set and alarm import operations in the workflow output. Once the workflow has registered the task definitions, the service update portion can be run explicitly as follows:
 
 ```bash
 : "${BACKEND_TD:?Use the backend task-definition ARN printed by the register step}"

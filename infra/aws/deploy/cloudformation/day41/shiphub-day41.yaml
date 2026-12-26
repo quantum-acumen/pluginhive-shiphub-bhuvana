@@ -273,45 +273,10 @@ Resources:
       Tags:
         - Key: Name
           Value: shiphub-day41-postgres
-    # Backend Docker image repository
-  BackendECRRepository:
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Type: AWS::ECR::Repository
-    Properties:
-      RepositoryName: shiphub-backend
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration:
-        ScanOnPush: true
-      EncryptionConfiguration:
-        EncryptionType: AES256
-
-  # Tracking service Docker image repository
-  TrackingECRRepository:
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Type: AWS::ECR::Repository
-    Properties:
-      RepositoryName: shiphub-tracking
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration:
-        ScanOnPush: true
-      EncryptionConfiguration:
-        EncryptionType: AES256
-
-  # Carrier mock Docker image repository
-  CarrierMockECRRepository:
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Type: AWS::ECR::Repository
-    Properties:
-      RepositoryName: shiphub-carrier-mock
-      ImageTagMutability: IMMUTABLE
-      ImageScanningConfiguration:
-        ScanOnPush: true
-      EncryptionConfiguration:
-        EncryptionType: AES256
-    # Dead-letter queue for carrier tracking events
+  # ECR repositories are retained across stack teardown and reused by CI.
+  # Keep them outside this stack so a fresh stack does not try to recreate
+  # repository names that already contain the immutable build images.
+  # Dead-letter queue for carrier tracking events
   CarrierTrackingDLQ:
     Type: AWS::SQS::Queue
     Properties:
@@ -1045,13 +1010,13 @@ Outputs:
     Value: !GetAtt ShipHubLoadBalancer.LoadBalancerFullName
 
   BackendECRRepositoryURI:
-    Value: !GetAtt BackendECRRepository.RepositoryUri
+    Value: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/shiphub-backend"
 
   TrackingECRRepositoryURI:
-    Value: !GetAtt TrackingECRRepository.RepositoryUri
+    Value: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/shiphub-tracking"
 
   CarrierMockECRRepositoryURI:
-    Value: !GetAtt CarrierMockECRRepository.RepositoryUri
+    Value: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/shiphub-carrier-mock"
 
   CarrierTrackingQueueURL:
     Value: !Ref CarrierTrackingQueue
