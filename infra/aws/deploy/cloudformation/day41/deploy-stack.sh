@@ -20,15 +20,16 @@ fi
 if stack_info=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" 2>&1); then
   status=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" --query 'Stacks[0].StackStatus' --output text)
   case "$status" in
-    REVIEW_IN_PROGRESS)
-      resource_count=$(aws cloudformation list-stack-resources \
+    REVIEW_IN_PROGRESS|ROLLBACK_COMPLETE)
+      active_resource_count=$(aws cloudformation list-stack-resources \
         --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" \
-        --query 'length(StackResourceSummaries)' --output text)
-      if [[ "$resource_count" != "0" ]]; then
-        echo "ERROR: stack $AWS_STACK_NAME is REVIEW_IN_PROGRESS and contains $resource_count resources; refusing to delete it automatically." >&2
+        --query "length(StackResourceSummaries[?ResourceStatus!='DELETE_COMPLETE' && ResourceStatus!='DELETE_SKIPPED' && ResourceStatus!='CREATE_FAILED'])" \
+        --output text)
+      if [[ "$active_resource_count" != "0" ]]; then
+        echo "ERROR: stack $AWS_STACK_NAME is $status and has $active_resource_count resources not fully rolled back; refusing to delete it automatically." >&2
         exit 1
       fi
-      echo "Removing empty REVIEW_IN_PROGRESS stack $AWS_STACK_NAME left by a failed initial change-set validation."
+      echo "Removing empty or fully rolled-back $status stack $AWS_STACK_NAME before a fresh create."
       aws cloudformation delete-stack --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
       aws cloudformation wait stack-delete-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
       type=CREATE
