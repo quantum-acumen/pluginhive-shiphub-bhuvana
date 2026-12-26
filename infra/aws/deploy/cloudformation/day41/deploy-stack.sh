@@ -20,6 +20,19 @@ fi
 if stack_info=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" 2>&1); then
   status=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" --query 'Stacks[0].StackStatus' --output text)
   case "$status" in
+    REVIEW_IN_PROGRESS)
+      resource_count=$(aws cloudformation list-stack-resources \
+        --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" \
+        --query 'length(StackResourceSummaries)' --output text)
+      if [[ "$resource_count" != "0" ]]; then
+        echo "ERROR: stack $AWS_STACK_NAME is REVIEW_IN_PROGRESS and contains $resource_count resources; refusing to delete it automatically." >&2
+        exit 1
+      fi
+      echo "Removing empty REVIEW_IN_PROGRESS stack $AWS_STACK_NAME left by a failed initial change-set validation."
+      aws cloudformation delete-stack --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
+      aws cloudformation wait stack-delete-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
+      type=CREATE
+      ;;
     CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
       type=UPDATE
       resources=$(aws cloudformation list-stack-resources --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" --query 'StackResourceSummaries[].LogicalResourceId' --output text)
