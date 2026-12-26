@@ -46,3 +46,19 @@ Not yet verified
 - Secret rotation was not executed. The recipe is documented; the AWS
   environment was torn down and the recipe's shared production-labelled SSM
   parameter was not changed.
+
+Fresh local smoke check — 2026-12-27
+------------------------------------
+- Started the local Compose application after Docker Desktop became available.
+- The first backend readiness request returned HTTP 503 because the disposable
+  LocalStack instance had not yet been initialized with its two configured
+  SQS queues. Created `shiphub-day43-carrier-tracking-events` and
+  `shiphub-day43-order-to-tracking` in LocalStack; no AWS resources were used.
+- Backend `GET /health/live`: passed (`alive`).
+- Backend `GET /health/ready`: passed (`ready`; MongoDB, PostgreSQL, and both
+  SQS queues connected).
+- Carrier mock `GET /health`: passed (HTTP 200, `healthy`).
+- Tracking service `GET /health/ready`: passed (HTTP 200, `ready`; both MongoDB
+  checks and the order-tracking queue connected).
+- The local smoke check passed. It does not claim an application smoke test
+  against the AWS deployment, which was torn down after verification.

@@ -56,7 +56,8 @@ subscription confirmation state for this latest deployment was not captured.
 
 - Counts: **1 Ready, 7 Partial, 0 Not yet**.
 - Blockers: peer validation and ownership; a live application smoke-test
-  transcript; end-to-end alert delivery;
+  transcript against the final AWS deployment (the fresh local smoke test
+  passed; see `local-validation.txt`); end-to-end alert delivery;
   review of the 126-message order
   DLQ; and production-scale/MongoDB Atlas evidence.
 - Verdict: The evidence shows useful functionality and operational controls in
