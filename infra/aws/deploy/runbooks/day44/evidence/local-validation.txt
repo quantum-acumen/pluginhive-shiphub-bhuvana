@@ -1,0 +1,39 @@
+ShipHub Day 44 local validation
+Date: 2026-12-26
+Scope: local-only Docker Compose, test databases, and LocalStack; no AWS
+resources were changed by these checks.
+
+Documentation and alarm mapping
+-------------------------------
+- npm run docs:validate: PASS (12 alarms, 12 mapped runbook sections, five
+  recipes, dashboard JSON valid).
+- npm run docs:test: PASS (7/7 tests).
+- git diff --check: PASS.
+
+Application and existing test suites
+------------------------------------
+- Docker Compose local application readiness: PASS. `/health/ready` returned
+  `ready`; MongoDB, PostgreSQL, carrier-tracking queue, and order-tracking
+  queue were connected.
+- Local carrier mock health: PASS (`/health` returned `healthy`).
+- Backend lint: PASS, with four existing warnings and no errors.
+- Backend unit/integration: PASS (16/16 suites, 156/156 tests).
+- Backend E2E: PASS (1/1 suite, 1/1 test). The temporary E2E S3 bucket was
+  deleted by test cleanup.
+- Carrier mock tests: PASS (4/4).
+- Frontend lint and production build: PASS.
+- Seller-password migration/idempotency: PASS; migration ran twice against
+  the isolated local `shiphub_migration_test` database and
+  `password_hash` was verified as `text`.
+- Deployment-plan checks: PASS for five task-definition JSON files, immutable
+  image tags, required roles/health checks, and secret-reference paths.
+
+Not yet verified
+----------------
+- GitHub Actions for the current Day44 working-tree changes has not run; the
+  changes have not yet been pushed to the existing Day43 PR branch.
+- Peer runbook validation has not happened because no colleague was available
+  during this work. No peer findings are claimed.
+- Secret rotation was not executed. The recipe is documented; the AWS
+  environment was torn down and the recipe's shared production-labelled SSM
+  parameter was not changed.

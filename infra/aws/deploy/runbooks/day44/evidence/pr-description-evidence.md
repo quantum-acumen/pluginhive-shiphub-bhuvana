@@ -1,0 +1,67 @@
+# Day 44 PR evidence
+
+## Alarm-to-runbook mapping
+
+All twelve CloudFormation alarms have both ALARM and OK actions to
+`ShipHubAlarmTopic`. Each alarm description starts with its runbook anchor and
+first command; `npm run docs:validate` checks the mapping.
+
+| Alarm | Runbook section |
+|---|---|
+| `ShipHub-Backend-RunningTasks-Zero` | [`#shiphub-alarm-backend-running-tasks-zero`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-backend-running-tasks-zero) |
+| `ShipHub-Tracking-RunningTasks-Zero` | [`#shiphub-alarm-tracking-running-tasks-zero`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-tracking-running-tasks-zero) |
+| `ShipHub-Carrier-Mock-RunningTasks-Zero` | [`#shiphub-alarm-carrier-mock-running-tasks-zero`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-carrier-mock-running-tasks-zero) |
+| `ShipHub-Carrier-Worker-RunningTasks-Zero` | [`#shiphub-alarm-carrier-worker-running-tasks-zero`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-carrier-worker-running-tasks-zero) |
+| `ShipHub-Carrier-Tracking-DLQ-NotEmpty` | [`#shiphub-alarm-carrier-tracking-dlq-not-empty`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-carrier-tracking-dlq-not-empty) |
+| `ShipHub-Order-Tracking-DLQ-NotEmpty` | [`#shiphub-alarm-order-tracking-dlq-not-empty`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-order-tracking-dlq-not-empty) |
+| `ShipHub-Order-Tracking-Message-Age` | [`#shiphub-alarm-order-tracking-message-age`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-order-tracking-message-age) |
+| `ShipHub-Carrier-Tracking-Message-Age` | [`#shiphub-alarm-carrier-tracking-message-age`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-carrier-tracking-message-age) |
+| `ShipHub-Backend-Target-5XX` | [`#shiphub-alarm-backend-target-5xx`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-backend-target-5xx) |
+| `ShipHub-Backend-Unhealthy-Targets` | [`#shiphub-alarm-backend-unhealthy-targets`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-backend-unhealthy-targets) |
+| `ShipHub-Backend-CPU-High` | [`#shiphub-alarm-backend-cpu-high`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-backend-cpu-high) |
+| `ShipHub-Postgres-CPU-High` | [`#shiphub-alarm-postgres-cpu-high`](../../../../../../docs/RUNBOOK.md#shiphub-alarm-postgres-cpu-high) |
+
+## No-running-task alarm check
+
+`ShipHub-Backend-RunningTasks-Zero` was tested by scaling the backend to zero.
+Test began at 08:36:50 UTC; ECS reported desired/running `0/0` at 08:37:08 UTC.
+The alarm changed from OK to ALARM at 08:38:16.744 UTC, about 69 seconds after
+ECS reached zero. The backend was restored to `1/1` at 08:39:12 UTC; the alarm
+returned to OK at 08:40:16.742 UTC, about 65 seconds after restoration.
+The test caused a brief backend interruption.
+
+## Peer runbook check
+
+**Not completed.** No colleague was available to follow a section during this
+work. No peer findings or peer-led runbook changes are claimed; this assignment
+item remains outstanding.
+
+## Secret rotation and SNS email
+
+The secret-rotation recipe is in [`docs/RUNBOOK.md`](../../../../../../docs/RUNBOOK.md#4-rotate-one-secret). It includes execution and rollback steps, a 10–20 minute estimate, and expected alarms. It was documented but not executed; the assignment requires the recipe, not a rotation rehearsal.
+
+The latest stack operation reported `IMPORT_COMPLETE`. The CloudFormation-managed email subscription was confirmed in the SNS console; its subscription ID suffix matches the stack resource. A second duplicate subscription remained pending and inactive. Both subscriptions and the topic were removed during final teardown. See [`sns-confirmation-evidence.txt`](sns-confirmation-evidence.txt).
+
+## Production-readiness checklist
+
+- Counts: **1 Ready, 7 Partial, 0 Not yet**.
+- Blockers: peer validation and ownership; final GitHub Actions result for the
+  current changes; end-to-end alert delivery; review of the 126-message order
+  DLQ; and production-scale/MongoDB Atlas evidence.
+- Verdict: The evidence shows useful functionality and operational controls in
+  a small, single-region test setup. The stack-managed SNS email subscription
+  was confirmed before teardown; the final encrypted snapshot is available and
+  the live stack has been removed. ShipHub is not ready for real users until
+  the listed peer, CI, alerting, data, and capacity blockers are closed and
+  verified.
+
+Latest teardown evidence: [`aws-teardown-verification.txt`](aws-teardown-verification.txt).
+
+## Local validation
+
+See [`local-validation.txt`](local-validation.txt) for detailed command results.
+Documentation checks passed (12 alarms, 12 mappings, five recipes; 7/7 tests),
+backend tests passed (16/16 suites, 156/156 tests), E2E passed (1/1), carrier
+tests passed (4/4), frontend lint/build passed, backend lint passed with four
+existing warnings, migration idempotency passed, and local readiness passed.
+GitHub Actions for this unpushed working tree has not run.

@@ -14,7 +14,7 @@ const SUPPORTED_AWS = new Set([
   'sqs get-queue-url', 'sqs get-queue-attributes', 'cloudformation describe-stacks',
   'cloudformation describe-stack-resources', 'cloudformation delete-stack', 'cloudformation wait',
   'rds create-db-snapshot', 'rds describe-db-snapshots', 'rds delete-db-instance', 'rds wait',
-  'ssm put-parameter',
+  'ssm get-parameter', 'ssm put-parameter',
 ]);
 const REQUIRED_RECIPES = [
   '### 1. Start the environment', '### 2. Deploy the application',

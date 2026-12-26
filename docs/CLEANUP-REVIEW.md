@@ -39,3 +39,68 @@ request charges: two order SQS queues (including the 124-message DLQ backlog),
 three ECR repositories, the encrypted RDS snapshot, the shared labels S3 bucket,
 and CloudWatch log storage. No claim is made about unrelated resources outside
 this ShipHub environment or outside `ap-south-1`.
+
+## Later redeployment and post-Day44 teardown status — 2026-12-26
+
+The environment was redeployed after the 2026-12-25 teardown. Read-only AWS
+inventory found a new `ShipHub-Day41` stack created at 09:29 UTC, an ALB created
+at 09:30 UTC, and the RDS instance created at 09:33 UTC. Four ECS services were
+active at desired/running 1/1. The stack included the Day44 alarms and
+`shiphub-day44-operations` SNS topic. The separate `ShipHub-Day42` dashboard was
+present. The Day23 and Day41 budgets and their 80% actual-spend email
+notifications remained present.
+
+After the tests, teardown was started again on 2026-12-26. All four ECS services
+were scaled to desired count zero and deleted. Verification found no ECS
+services or running tasks. The `ShipHub-Day42` dashboard was deleted. The order
+DLQ contained 126 visible messages before the services stopped; the order queue
+and DLQ were preserved, and no messages were purged. ECR repositories, the
+shared labels bucket, existing snapshots, and both budgets were preserved.
+
+The snapshot permission was subsequently added to the active IAM user. The
+final snapshot `shiphub-day44-final-20261226` was created at 12:55 UTC and
+reached `available`; AWS reported it as encrypted and 20 GiB. The PostgreSQL
+instance was deleted after that verification, with automated backups removed.
+The `ShipHub-Day41` CloudFormation stack then reached `DELETE_COMPLETE` and no
+longer appears in `describe-stacks`. The ALB, stack SNS topic, ECS cluster and
+network resources owned by the stack were removed. The two retained DLQ alarms
+were deleted after the topic and stack were gone. The `ShipHub-Day42` dashboard
+was already absent.
+
+Post-teardown read-only checks returned no ECS clusters, RDS instances, load
+balancers, dashboards, ShipHub alarms, running NAT Gateways, or allocated
+public IPv4 addresses. The final encrypted 20 GiB snapshot is `available`.
+Both order queues remain: the main queue has 0 visible, 0 in-flight, and 0
+delayed messages; the DLQ has 126 visible, 0 in-flight, and 0 delayed messages.
+No messages were purged. All three ECR repositories and both AWS Budgets remain.
+After the user added the two read-only EC2 permissions, direct checks at
+2026-12-26 13:52 UTC returned empty lists for all EC2 instances and all VPC
+endpoints in `ap-south-1`. Combined with the preceding empty checks for RDS,
+ALB, ECS cluster, NAT gateways, and allocated public IPv4 addresses, no known
+ShipHub hourly-priced resource remains in the region. The surviving snapshot,
+queues, ECR repositories, shared labels bucket, and any retained log storage
+may incur storage or request charges. This is a ShipHub resource check in
+`ap-south-1`, not an account-wide claim about unrelated resources.
+
+Command-level post-teardown evidence is in
+[`day44/evidence/aws-teardown-verification.txt`](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
+
+## Latest redeployment and SNS confirmation — 2026-12-26
+
+After the earlier teardown, the user redeployed `ShipHub-Day41` to configure
+alarm email delivery. The deployment reused the existing `shiphub.local`
+namespace and its `backend-api` and `carrier-mock` services. CloudFormation
+reported `IMPORT_COMPLETE` after importing both retained DLQ alarms. The
+CloudFormation-managed SNS subscription for `shiphub-day44-operations` was
+confirmed before teardown; one additional subscription to the same endpoint
+was pending at the time. Both subscriptions were removed with the topic.
+The final encrypted 20 GiB snapshot
+`shiphub-day41-snapshot-shiphubdatabase-day44-final-20261226` is available.
+The RDS instance and CloudFormation stack were deleted, followed by the two
+retained DLQ alarms. Direct checks found no RDS instance, ALB, ECS cluster,
+ShipHub alarms, active EC2 instance, VPC endpoint, NAT gateway, or allocated
+public IPv4 address in `ap-south-1`. The stack-owned SNS topic and both email
+subscriptions were removed by teardown. The main order queue, DLQ, three ECR
+repositories, shared labels bucket, budgets, and prior snapshots remain; the
+DLQ still has 126 visible messages. See the [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
+See the [SNS confirmation evidence](../infra/aws/deploy/runbooks/day44/evidence/sns-confirmation-evidence.txt).

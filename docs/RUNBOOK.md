@@ -15,7 +15,7 @@ The public Application Load Balancer routes HTTP traffic to the `shiphub-backend
 | PostgreSQL | `shiphub-day41-postgres` | 5432 | RDS status, CPU, connections, free memory, and latency |
 | SQS | `shiphub-prod-order-to-tracking`, `shiphub-prod-carrier-tracking-events` | — | visible/in-flight count, oldest age, and DLQ |
 
-The AWS account ID is intentionally omitted from this runbook and must be masked in evidence. The observed region is `ap-south-1`. MongoDB Atlas is external to this AWS account; its CPU/IOPS metrics were not available to this runbook validation session.
+The AWS account ID is intentionally omitted from this runbook and must be masked in evidence. The observed region is `ap-south-1`. MongoDB Atlas is external to this AWS account. App readiness confirmed MongoDB connectivity on 2026-12-26, but it does not measure saturation. The Atlas Metrics screenshot showed a `Connections` chart option but no numerical connection values; its selected dates did not match the chart timestamp. CPU/IOPS charts were not shown, and Atlas documents that Free/Flex metrics views omit CPU while Disk IOPS is available on M10+ clusters. The screenshot did not expose the cluster tier name. See the [Day 43 runbook](../infra/aws/deploy/runbooks/day43/runbook.md) for details.
 
 ## Access prerequisites
 
@@ -233,40 +233,92 @@ Repeat for other affected services only after verifying their own prior revision
 
 ### 4. Rotate one secret
 
-Purpose: rotate a credential only in an isolated, approved environment. Candidate parameter name: `/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET` (SSM SecureString). This parameter is shared production configuration; it was inspected by name only and was not rotated. Do not run the write below against the shared production parameter without explicit authorization, coordinated consumer updates, and a rollback value stored in the approved secret manager.
+Purpose: rotate `CARRIER_WEBHOOK_SECRET`, which is read by both `shiphub-backend-api` (validates carrier webhooks) and `shiphub-carrier-mock` (sends them). ECS injects an SSM `SecureString` when a task starts, so changing SSM alone does not update running tasks.
 
-For an isolated test parameter, keep the new value out of shell history and command output. This example prepares both the backend and carrier-mock task definitions to reference the isolated parameter; it does not change the shared `/shiphub/prod/...` parameter:
+Prerequisites: an approved isolated ShipHub environment with both services at desired/running 1/1; AWS CLI, `jq`, Python 3, and `k6`; the exact SSM parameter path already referenced by both active task definitions; a maintenance window; and the prior secret available in the approved secret manager for rollback. Confirm the AWS identity and save the current task-definition ARNs and SSM parameter version without retrieving or printing the secret. Pause all carrier webhook sends until both services have finished rolling, because old and new tasks must not exchange webhook requests during the cutover. Do not rotate the shared `/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET` without explicit change approval. For an isolated rehearsal, use an isolated stack and the test parameter path already configured in both task definitions.
+
+The environment was torn down earlier on 2026-12-26 and redeployed later to configure alarm email, then torn down again. The rotation recipe was not executed against the shared parameter or live services. The Day 44 assignment requires a complete written recipe; it does not require rehearsing secret rotation. Use an approved isolated parameter and environment for any future exercise.
 
 ```bash
 set -euo pipefail
-read -r -s -p 'New test webhook secret: ' NEW_SECRET; printf '\n'
+export AWS_REGION=ap-south-1
+export ECS_CLUSTER=shiphub-day41-cluster
+# Use the same parameter path shown in both active task definitions. The
+# recorded shared deployment uses this production-labelled path; do not run
+# against it without explicit change approval.
+SECRET_PARAMETER=/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET
+SERVICES=(shiphub-backend-api shiphub-carrier-mock)
+
+aws sts get-caller-identity --region "$AWS_REGION"
+aws ecs describe-services --cluster "$ECS_CLUSTER" --services "${SERVICES[@]}" --region "$AWS_REGION" \
+  --query 'services[].{Service:serviceName,Desired:desiredCount,Running:runningCount,TaskDefinition:taskDefinition}' --output table
+```
+
+Before writing the parameter, confirm both active task definitions reference the same `SECRET_PARAMETER`. Record the task-definition ARNs from the service output. Record the parameter version without asking AWS to decrypt or display its value:
+
+```bash
+aws ssm get-parameter --name "$SECRET_PARAMETER" --region "$AWS_REGION" \
+  --query 'Parameter.{Name:Name,Type:Type,Version:Version}' --output json
+```
+
+Generate the new value in the approved password manager, then enter it at the hidden prompt below. The temporary payload file is created with owner-only permissions, is removed by the exit trap, and the AWS response prints only the parameter name and version.
+
+```bash
+read -r -s -p 'New webhook secret: ' NEW_SECRET; printf '\n'
+test -n "$NEW_SECRET"
 export NEW_SECRET
-SECRET_PARAMETER=/shiphub/test/backend/CARRIER_WEBHOOK_SECRET
 secret_file=$(mktemp)
-backend_file=$(mktemp)
-carrier_file=$(mktemp)
-trap 'rm -f "$secret_file" "$backend_file" "$carrier_file"; unset NEW_SECRET' EXIT
+chmod 600 "$secret_file"
+trap 'rm -f "$secret_file"; unset NEW_SECRET CARRIER_WEBHOOK_SECRET' EXIT
 python3 - "$secret_file" "$SECRET_PARAMETER" <<'PY'
 import json, os, sys
 with open(sys.argv[1], 'w') as f:
-    json.dump({'Name': sys.argv[2], 'Type': 'SecureString', 'Overwrite': True, 'Value': os.environ['NEW_SECRET']}, f)
+    json.dump({'Name': sys.argv[2], 'Type': 'SecureString', 'Overwrite': True,
+               'Value': os.environ['NEW_SECRET']}, f)
 PY
-aws ssm put-parameter --cli-input-json "file://$secret_file" --region "$AWS_REGION" --query '{Name:Name,Version:Version}' --output json
-for family in shiphub-backend-api shiphub-carrier-mock; do
-  if [ "$family" = shiphub-backend-api ]; then task_file="$backend_file"; service=shiphub-backend-api; else task_file="$carrier_file"; service=shiphub-carrier-mock; fi
-  aws ecs describe-task-definition --task-definition "$family" --region "$AWS_REGION" --query taskDefinition --output json > "$task_file"
-  jq --arg secret "$SECRET_PARAMETER" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | (.containerDefinitions[].secrets[] | select(.name == "CARRIER_WEBHOOK_SECRET").valueFrom) = $secret' "$task_file" > "$task_file.next"
-  mv "$task_file.next" "$task_file"
-  task_arn=$(aws ecs register-task-definition --cli-input-json "file://$task_file" --region "$AWS_REGION" --query 'taskDefinition.taskDefinitionArn' --output text)
-  aws ecs update-service --cluster "$ECS_CLUSTER" --service "$service" --task-definition "$task_arn" --region "$AWS_REGION"
-done
-aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services shiphub-backend-api shiphub-carrier-mock --region "$AWS_REGION"
-curl -fsS "http://${BASE_URL}/health/ready"
-test -n "${VERIFY_SELLER_EMAIL:-}" && test -n "${VERIFY_SELLER_PASSWORD:-}"
-cd shiphub-backend && npm run verify:deploy
+aws ssm put-parameter --cli-input-json "file://$secret_file" --region "$AWS_REGION" \
+  --query '{Name:Name,Version:Version}' --output json
 ```
 
-The verification command needs the project’s dedicated verification seller credentials configured through its supported environment variables; do not place those values in the command history. Expected duration: 10–20 minutes. Expected: the two services stabilize, readiness passes, and the deployment verification completes its shipment journey. Expected alarms: none if coordinated; service or target errors may fire if consumers disagree. Recovery: return both services to their recorded prior task-definition ARNs and restore the previous test parameter version through an approved secure path. Actual shared-secret rotation: **BLOCKED / not performed**.
+With webhook traffic still paused, force both services to replace their tasks. New tasks fetch the current SecureString version at startup. Keep both update calls together, then wait for both deployments to settle:
+
+```bash
+aws ecs update-service --cluster "$ECS_CLUSTER" --service shiphub-backend-api \
+  --force-new-deployment --region "$AWS_REGION" --query 'service.{Name:serviceName,TaskDefinition:taskDefinition}' --output json
+aws ecs update-service --cluster "$ECS_CLUSTER" --service shiphub-carrier-mock \
+  --force-new-deployment --region "$AWS_REGION" --query 'service.{Name:serviceName,TaskDefinition:taskDefinition}' --output json
+aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "${SERVICES[@]}" --region "$AWS_REGION"
+aws ecs describe-services --cluster "$ECS_CLUSTER" --services "${SERVICES[@]}" --region "$AWS_REGION" \
+  --query 'services[].{Service:serviceName,Desired:desiredCount,Running:runningCount,Pending:pendingCount,TaskDefinition:taskDefinition}' --output table
+```
+
+Verify the backend readiness endpoint and target health, then exercise one authenticated webhook with the `smoke` profile. Run k6 from the directory containing `webhook.js` and `fixtures.json`; pass the secret through the process environment, not a command-line argument. A successful run must show accepted HTTP 202 responses and zero webhook failures.
+
+```bash
+export BASE_URL="http://${BASE_URL}"
+export CARRIER_WEBHOOK_SECRET="$NEW_SECRET"
+curl -fsS "$BASE_URL/health/ready"
+aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --region "$AWS_REGION" \
+  --query 'TargetHealthDescriptions[].TargetHealth.State' --output table
+(cd infra/aws/deploy/load/day43 && PROFILE=smoke CORRELATION_ID=day44-secret-rotation k6 run webhook.js)
+```
+
+If the deployment verifier is part of the approved change, run it after the webhook smoke check with its dedicated verification seller credentials already configured securely; use `SHIPHUB_BASE_URL="$BASE_URL" npm run verify:deploy` from `shiphub-backend`. Never place seller credentials or the webhook secret in shell history, runbook output, or tickets. Resume webhook traffic only after the new secret succeeds and both services are stable.
+
+Expected duration: 10–20 minutes, including the two ECS rolling deployments, readiness/target checks, and the 30-second k6 smoke profile; allow extra time for the optional full deployment verifier. Expected alarms: **none** during a healthy rolling update. The zero-task alarms for backend and carrier mock should stay OK because at least one task remains running; the backend unhealthy-target alarm should stay OK. If tasks fail to fetch the parameter or pass health checks, `ShipHub-Backend-RunningTasks-Zero` or `ShipHub-Carrier-Mock-RunningTasks-Zero` can fire after a 60-second period, and `ShipHub-Backend-Unhealthy-Targets` can fire after two 60-second periods. `ShipHub-Backend-Target-5XX` requires at least five target 5XX responses in each of two periods; a webhook secret mismatch returns HTTP 401, so it is a failed request but does not by itself satisfy that 5XX alarm. Sustained backend CPU at or above 85% for three periods can also trigger `ShipHub-Backend-CPU-High`. Check the alarm states before resuming traffic.
+
+Rollback: keep webhook traffic paused; restore the prior secret from the approved secret manager to the same SSM parameter without printing it; force new deployments of both services again; wait for stability; rerun readiness, target-health, and authenticated webhook checks; then resume traffic. Rolling back task definitions alone is insufficient because they reference the same SSM parameter path and newly started tasks would still fetch its current value. Record only the parameter version, task-definition ARNs, test result, and alarm transitions.
+
+SNS status: the latest redeployment on 2026-12-26 supplied `AlarmNotificationEmail`; the CloudFormation-managed subscription was confirmed before teardown. One extra subscription for the same endpoint remained pending. The final teardown deleted the stack-owned topic and both subscriptions, so the email endpoint is not currently subscribed to a live ShipHub topic. The AWS Budgets’ email subscribers are separate from this SNS alarm topic. For a future deployment, enter the approved address locally, export it for the deployment script, run the stack deployment, and confirm the subscription from that mailbox:
+
+```bash
+read -r -p 'Approved operations email: ' ALARM_NOTIFICATION_EMAIL
+export ALARM_NOTIFICATION_EMAIL
+bash infra/aws/deploy/cloudformation/day41/deploy-stack.sh
+unset ALARM_NOTIFICATION_EMAIL
+```
+
+The template creates an `email` subscription when `AlarmNotificationEmail` is non-empty. In the AWS email, open **Confirm subscription**. Until the recipient confirms, SNS reports `PendingConfirmation` and will not deliver alarm notifications. Verify the subscription in **SNS → Topics → `shiphub-day44-operations` → Subscriptions** after deployment. On 2026-12-26 the CloudFormation-managed subscription was confirmed; a manually created duplicate remained pending. Both entries were removed when the topic was deleted during final teardown. Do not add the email address to Git or evidence; mask it in screenshots. The CLI can read the known subscription attributes after `sns:GetSubscriptionAttributes` is granted; `sns:ListTopics` remains denied.
 
 ### 5. Tear down the environment
 
@@ -281,25 +333,29 @@ aws rds describe-db-instances --db-instance-identifier shiphub-day41-postgres --
 With the services at zero and queues protected by `DeletionPolicy: Retain`, create the snapshot, wait for it to become available, and only then delete the retained DB instance. The snapshot name must be unique.
 
 ```bash
-SNAPSHOT_ID=shiphub-day41-final-20261225
+SNAPSHOT_ID="shiphub-day41-snapshot-shiphubdatabase-$(date -u +%Y%m%dT%H%M%S)"
 aws rds create-db-snapshot --db-instance-identifier shiphub-day41-postgres --db-snapshot-identifier "$SNAPSHOT_ID" --region "$AWS_REGION"
 aws rds wait db-snapshot-available --db-snapshot-identifier "$SNAPSHOT_ID" --region "$AWS_REGION"
 aws rds describe-db-snapshots --db-snapshot-identifier "$SNAPSHOT_ID" --region "$AWS_REGION" --query 'DBSnapshots[0].{Status:Status,Encrypted:Encrypted,Size:AllocatedStorage}' --output table
-aws rds delete-db-instance --db-instance-identifier shiphub-day41-postgres --skip-final-snapshot --region "$AWS_REGION"
+aws rds delete-db-instance --db-instance-identifier shiphub-day41-postgres --skip-final-snapshot --delete-automated-backups --region "$AWS_REGION"
 aws rds wait db-instance-deleted --db-instance-identifier shiphub-day41-postgres --region "$AWS_REGION"
 aws cloudformation delete-stack --stack-name ShipHub-Day41 --region "$AWS_REGION"
 aws cloudformation wait stack-delete-complete --stack-name ShipHub-Day41 --region "$AWS_REGION"
 ```
 
-Then verify that the RDS instance, ALB, ECS cluster/services, and allocated public IPv4 addresses are absent. Check that both budgets remain, and that retained order queues and ECR repositories remain. If stack deletion fails, inspect stack events and remove only the specifically reported dependency; do not purge queues or delete the retained snapshot. Expected duration: 10–30 minutes plus snapshot creation. Expected alarms: service/target alarms may transition while services stop. Recovery: use the snapshot and retained images/queues under an approved restore plan. **Teardown completed on 2026-12-25:** the encrypted RDS snapshot is available; the RDS instance, stack, ALB, ECS cluster/services, and stack SNS topic are deleted. Final checks found no active ShipHub EC2 instance, NAT gateway, VPC endpoint, public IPv4 address, or alarm. Both budgets remain. Retained queues, ECR repositories, snapshot, shared S3 bucket, and log storage may incur storage/request charges. See [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md) for evidence.
+Then verify that the RDS instance, ALB, ECS cluster/services, and allocated public IPv4 addresses are absent. Check that both budgets remain, and that retained order queues and ECR repositories remain. If stack deletion fails, inspect stack events and remove only the specifically reported dependency; do not purge queues or delete the retained snapshot. Expected duration: 10–30 minutes plus snapshot creation. Expected alarms: service/target alarms may transition while services stop. Recovery: use the snapshot and retained images/queues under an approved restore plan.
+
+**Day43 teardown completed on 2026-12-25.** The encrypted RDS snapshot became available; the RDS instance, stack, ALB, ECS cluster/services, and stack SNS topic were deleted.
+
+**Later redeployment and Day44 teardown completed on 2026-12-26.** The first later deployment was removed after snapshot `shiphub-day44-final-20261226` became available. A subsequent deployment reused the existing `shiphub.local` namespace and Cloud Map services; CloudFormation reported `IMPORT_COMPLETE`. Its CloudFormation-managed SNS email subscription was confirmed before teardown; one manually created duplicate was pending. Snapshot `shiphub-day41-snapshot-shiphubdatabase-day44-final-20261226` became available, encrypted, and 20 GiB. RDS and the stack were deleted, then the two retained DLQ alarms were removed. Direct checks returned no RDS instance, ALB, ECS cluster, ShipHub alarm, active EC2 instance, VPC endpoint, NAT gateway, or allocated public IPv4 address in `ap-south-1`. The topic and both subscriptions were removed by teardown. The main order queue, DLQ (126 visible messages), ECR repositories, both budgets, labels bucket, and snapshots remain; no messages were purged. See the [Day 43 runbook](../infra/aws/deploy/runbooks/day43/runbook.md), [Day44 teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt), and [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md).
 
 ## Validation and rehearsal record
 
-- CloudFormation deployment completed with all twelve CloudWatch alarms owned by the stack, each with both ALARM and OK actions pointing to `ShipHubAlarmTopic`. The dashboard update returned no validation messages. The alarm topic has no email subscription from this deployment because no `AlarmNotificationEmail` value was supplied; mailbox delivery remains unverified.
+- CloudFormation deployment completed with all twelve CloudWatch alarms owned by the stack, each with both ALARM and OK actions pointing to `ShipHubAlarmTopic`. The dashboard update returned no validation messages. The initial deployment had no email subscription; the later redeployment supplied `AlarmNotificationEmail` and its stack-managed subscription was confirmed before final teardown. No end-to-end alarm email test is recorded; the topic was deleted with the stack.
 - Zero-task detection was exercised on the backend. ECS reached zero at 08:37:08 UTC; the alarm entered ALARM at 08:38:16.744 UTC, then after restoration to 1/1 at 08:39:12 UTC it returned to OK at 08:40:16.742 UTC. Detection took about 69 seconds after ECS reached zero. This is one backend alarm-path test, not a test of all alarms.
 - Rollback rehearsal passed: backend task definition 40 → 39 → 40; both revisions passed ALB readiness. Start 08:48:58 UTC, revision 39 stable 08:51:32 UTC, revision 40 restored 08:54:07 UTC.
-- Teardown completed: the dashboard, stack, ALB, RDS instance, ECS cluster/services, and stack SNS topic are removed. The encrypted RDS snapshot is available. Queues and ECR repositories were intentionally retained, and both AWS Budgets remain. See [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md) for final inventory evidence.
+- Day43 teardown completed on 2026-12-25. The latest Day44 deployment was torn down on 2026-12-26 after an encrypted 20 GiB snapshot was verified. RDS, stack, ALB, ECS cluster, ShipHub alarms, SNS topic, and subscriptions are gone. Order queues, ECR repositories, budgets, and snapshots remain. Current command-level results are in [Day44 teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
 - Peer test instructions: ask a peer to use only “First five minutes” to triage a non-production simulated tracking-service outage. Record the peer’s permission, time, hesitations, missing commands, and changes here. No peer was available in this session, so peer validation is **BLOCKED** and no feedback is claimed.
-- Local validation after these changes: `npm run docs:validate` passed and `npm run docs:test` passed 7/7. Backend unit/integration tests passed 16/16 suites and 156/156 tests against temporary local MongoDB/PostgreSQL instances, which were stopped and removed afterward. The E2E suite passed using LocalStack, the local PostgreSQL service, and a temporary MongoDB instance; the E2E bucket and queues were removed, including leftovers from an initial setup failure. The CI migration and idempotency check passed and its temporary database was dropped. Backend lint passed with four existing warnings. Frontend lint/build passed; carrier mock tests passed 4/4. GitHub Actions itself was not run from this session.
-- The order DLQ contained 124 visible messages and its main queue had 2 in-flight messages before teardown, so both order queues and all ECR repositories were retained. After the final encrypted RDS snapshot became available, the DB instance and stack were deleted. The two retained imported DLQ alarms were removed as orphaned resources. See [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md) for final inventory and remaining storage/request costs.
+- Day44 local validation on 2026-12-26: `npm run docs:validate` passed (12 alarms, 12 mapped sections, five recipes) and `npm run docs:test` passed 7/7. Backend unit/integration passed 16/16 suites and 156/156 tests; E2E passed 1/1; carrier mock tests passed 4/4. Backend lint passed with four existing warnings; frontend lint and production build passed. The seller-password migration passed twice against an isolated local database. Docker Compose readiness returned `ready` with MongoDB, PostgreSQL, and both LocalStack queues connected; carrier `/health` returned healthy. The E2E test’s temporary S3 bucket was deleted. These local results are recorded in [Day44 local validation evidence](../infra/aws/deploy/runbooks/day44/evidence/local-validation.txt). GitHub Actions for the current unpushed Day44 changes has not run yet.
+- Historical state before the 2026-12-25 teardown: the order DLQ contained 124 visible messages and its main queue had 2 in-flight messages, so both order queues and all ECR repositories were retained. After the final encrypted RDS snapshot became available, the DB instance and stack were deleted and the two retained imported DLQ alarms were removed as orphaned resources. The stack was later redeployed; these details do not describe the current AWS state. See [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md) for historical inventory and remaining storage/request costs.
 

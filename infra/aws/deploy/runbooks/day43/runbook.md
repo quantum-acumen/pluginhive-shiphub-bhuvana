@@ -1,4 +1,136 @@
 
+## Trainer review corrections – 26 December 2026
+
+### HTTP 502 investigation
+
+The available load-test evidence confirms that the affected responses were
+ALB-generated: the matched 10 req/s task `99f54dd1e255415a9f5db01f971b5911`
+has one `HTTPCode_ELB_5XX_Count` and no target 5XX datapoint in its request
+window. Its correlated X-Ray trace was recovered, but it does not contain the
+ALB-to-target connection outcome. A separate 21 req/s run
+(`b81c1b8c745e4556b7359850d353d0c6`) likewise had one ELB 5XX and no target
+5XX datapoint. These facts identify the ALB as the 502 responder; they do not
+identify why the ALB could not return a successful target response.
+
+The old load balancer's access logs were not retained, and the backend log
+stream for the matched 10 req/s event is no longer present. The supplied log
+excerpt for earlier 502s ended before their timestamps. The retained trace
+does not show a target-side error that establishes a reset, refused
+connection, timeout, task shutdown, deregistration race, or network
+interruption. The exact connection/reset cause is therefore **unresolved**;
+no application or infrastructure defect has been established and no fix is
+claimed. To classify a future occurrence, enable and retain ALB access logs
+with `elb_status_code`, `target_status_code`, `error_reason`, target address,
+and request/trace correlation fields, and collect timestamp-aligned ECS task
+state/service events plus backend startup/shutdown logs. Preserve the full
+request trace and enough log retention to join the request timestamp to the
+target lifecycle. The current IAM identity could not read ALB attributes, so
+the current access-log setting was not independently verified in this review.
+
+The test history does not show a verified fix. A later 15 req/s run and the
+21 req/s run also returned one ALB-generated 502 each. Other later samples had
+none: the current 10 and 20 req/s runs had zero errors, and the 22 and 25
+req/s runs had no HTTP errors. This is intermittent behavior in the observed
+samples, not proof that the cause was fixed. The 25 req/s run did drop seven
+k6 iterations, which is separate from HTTP 502 responses.
+
+### MongoDB Atlas monitoring limitations
+
+The Day 43 captures include application-side MongoDB span durations, including
+a 2,602 ms `findOne orders` span in the slow 25 req/s trace. A live readiness
+check on 2026-12-26 at 12:12:10 UTC returned `mongo: connected`. This confirms
+the deployed application could reach MongoDB at that time. Neither query
+latency nor a successful connection measures Atlas host utilization or
+connection-limit utilization. The AWS collector queried
+ECS, PostgreSQL/RDS, and SQS only; no Atlas monitoring export or Atlas API
+measurement was present in the preserved evidence. PostgreSQL connection
+counts in the saturation tables are not MongoDB connection measurements.
+
+An Atlas Metrics page screenshot was then reviewed. The page was accessible,
+but it did not provide usable Day 43 measurements: `Opcounters` was the only
+open chart, `Connections` was listed but not opened, and no CPU or IOPS values
+were shown. The displayed range was Dec 25, 11:36 a.m.–12:39 p.m., while the
+chart still showed a Dec 26 point. Therefore the screenshot does not establish
+that the Day 43 historical range was applied. The page offered a Flex cluster
+upgrade. Atlas documents that Free and Flex cluster Metrics views expose only
+Connections, Logical Size, Network, and Opcounters; CPU charts are not
+included, and Disk IOPS is available only on M10+ clusters. See [Free cluster
+limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/),
+[Flex limitations](https://www.mongodb.com/docs/atlas/reference/flex-limitations/),
+and [available metrics](https://www.mongodb.com/docs/atlas/review-available-metrics/).
+The screenshot does not show the cluster tier name, so the tier is not
+independently identified here. No cluster upgrade was performed. Connection
+utilization could still be measured from the visible `Connections` chart, but
+that chart was not opened and no values were captured.
+
+| Metric | Availability | Evidence | Limitation |
+|---|---|---|---|
+| MongoDB Atlas CPU | Unavailable on the Free/Flex metrics view shown | No CPU chart or datapoints appeared in the screenshot. Atlas documents CPU charts for dedicated tiers, not the Free/Flex Metrics view. | CPU saturation cannot be verified at the tier shown; do not infer either saturation or headroom. |
+| MongoDB Atlas IOPS | Unavailable on the tier shown | No IOPS chart or datapoints appeared in the screenshot. Atlas documents Disk IOPS for M10+ clusters. | Disk I/O saturation cannot be verified at the tier shown. |
+| MongoDB Atlas connection utilization | Not measured; chart available | The `Connections` option was visible but not opened; no connection counts or pool utilization were captured. App readiness returned `mongo: connected` at 2026-12-26 12:12:10 UTC. | App connectivity is confirmed at that time, but connection saturation and headroom versus the Atlas limit remain unknown until the chart is captured. |
+
+The 25 req/s trace supports a finding that MongoDB order lookup was the
+largest observed latency component in that trace. It does not establish Atlas
+CPU, IOPS, or connection saturation, nor an Atlas hardware or tier ceiling.
+Capacity conclusions below are limited to the measured request path, ECS,
+PostgreSQL, and queues; Atlas resource saturation remains unverified.
+
+### AWS environment teardown – teardown and later redeployment
+
+The Day 43 environment teardown **completed on 2026-12-25**, as recorded in
+[`docs/CLEANUP-REVIEW.md`](../../../../../docs/CLEANUP-REVIEW.md). That evidence
+records an available encrypted final RDS snapshot, deletion of the RDS
+instance and `ShipHub-Day41` stack, removal of the ALB and ECS cluster/services,
+and post-delete checks showing no ShipHub ECS cluster, RDS instance, load
+balancer, active EC2 instance, available NAT Gateway, VPC endpoint, public
+IPv4 address, or ShipHub alarm. The order queues/DLQ, ECR repositories, shared
+labels bucket, snapshot, and both budgets were intentionally preserved.
+
+A later redeployment is confirmed by read-only AWS inventory in
+`ap-south-1` on 2026-12-26 at 12:01:42 UTC. A new `ShipHub-Day41` stack was
+created at 09:29 UTC and was `IMPORT_COMPLETE` in that inventory; the ALB was
+created at 09:30 UTC and RDS at 09:33 UTC. The four ECS services were active at
+desired/running 1/1. The live stack contains the shared cluster, ALB and target group, RDS,
+queues/DLQs, network and Cloud Map resources, and the Day44 alarms and
+`shiphub-day44-operations` SNS topic. The separate `ShipHub-Day42` dashboard
+is present. The AWS state confirms redeployment after teardown; the stack
+name remains `ShipHub-Day41`, so AWS resource naming alone does not identify
+the deployment as a Day44 workflow run.
+
+Two public IPv4 addresses are attached to ALB-managed network interfaces; no
+running NAT Gateway was returned. Both AWS Budgets
+(`ShipHub-Day23-AWS-Budget` and `ShipHub-Day41-Budget`), their actual-spend
+80% notifications, and email subscriber configurations remain present. The
+IAM identity denied `ec2:DescribeInstances` and
+`elasticloadbalancing:DescribeLoadBalancerAttributes`, so EC2 instance
+absence and the current ALB access-log setting could not be rechecked.
+After the teardown, the user granted the two EC2 read permissions; the
+follow-up `DescribeInstances` and `DescribeVpcEndpoints` checks both returned
+empty lists at 2026-12-26 13:52 UTC.
+
+The Day43 teardown completed on 2026-12-25. After the later deployment, a
+post-test teardown was started on 2026-12-26: all four ECS services were
+scaled to zero and deleted, and the `ShipHub-Day42` dashboard was deleted.
+Verification found no ECS services or running tasks and no dashboard. The
+order DLQ still held 126 visible messages at inventory; both order queues
+remain protected and were not purged. ECR repositories, snapshots, shared
+labels bucket, and both Budgets were preserved.
+
+The post-Day44 teardown **completed on 2026-12-26** after the active IAM user
+received `rds:CreateDBSnapshot`. Snapshot `shiphub-day44-final-20261226`
+reached `available` and AWS reported it as encrypted and 20 GiB. The PostgreSQL
+instance was deleted after snapshot verification; the `ShipHub-Day41` stack
+then reached `DELETE_COMPLETE`. The ALB, ECS cluster and stack resources were
+removed, and the two retained DLQ alarms were deleted. Final checks found no
+ECS clusters, RDS instances, load balancers, dashboards, ShipHub alarms,
+running NAT Gateways, allocated public IPv4 addresses, EC2 instances, or VPC
+endpoints. The direct EC2 inventory checks returned empty lists at 13:52 UTC.
+The main order queue remains empty; its DLQ retains 126 visible messages. Both
+queues, all three ECR repositories, both budgets, and the final snapshot
+remain. See the dated
+[`Day44 teardown evidence`](../day44/evidence/aws-teardown-verification.txt)
+and [`docs/CLEANUP-REVIEW.md`](../../../../../docs/CLEANUP-REVIEW.md).
+
 ## Day-43 Performance Targets
 
 | Metric | Rates endpoint | Carrier webhook |
@@ -48,13 +180,14 @@ the slowest successful trace took 4.699 s overall and its `findOne orders`
 span took 2.602 s of own time; another slow trace had a 3.100 s `findOne
 orders` span. At the 25 req/s busiest backend-CPU minute, backend CPU averaged
 62.00% (max 69.34%) and memory 27.72%/27.78%; PostgreSQL CPU was 5.84%, with
-10 connections and 175,689,728 B free. Both active queues were empty. This
-points to the MongoDB order-read path, rather than Fargate CPU, PostgreSQL, or
-SQS, as the limiting request resource. Atlas CPU/IOPS/connection metrics are
-not available, so the exact Atlas tier limit is not proven. The cost decision
-is to keep the backend at 0.25 vCPU / 1 GiB; doubling its CPU is not supported
-by the measured saturation and would add about $7.77/month per always-on
-backend task without addressing the observed MongoDB lookup delay.
+10 connections and 175,689,728 B free. Both active queues were empty. The
+MongoDB order-read path was the largest observed latency component in this
+trace, but these data do not establish Atlas resource saturation. Atlas
+CPU/IOPS/connection metrics were unavailable, so the exact Atlas tier limit
+is not proven. The cost decision is to keep the backend at 0.25 vCPU / 1 GiB;
+the captured backend CPU and memory do not support doubling its CPU and that
+would add about $7.77/month per always-on backend task without addressing the
+observed MongoDB lookup delay.
 
 The matched after-change 10 req/s task `99f54dd1e255415a9f5db01f971b5911`
 returned one HTTP 502. Its exact window had one `HTTPCode_ELB_5XX_Count` and
@@ -509,9 +642,9 @@ limit; after that limit clears, retrying uses the same saved account.
 
 The authenticated capacity sequence used the same `rates.js` script, fresh 20-order fixture, region, and Fargate execution location. At 20 req/s it passed all thresholds: 2,400 HTTP 200 responses, no drops, p95 375.54 ms, p99 724.4 ms. At 21 req/s, p99 reached 1.01 s and one ALB-generated 502 occurred; at 22 req/s p95 reached 501.08 ms. At 25 req/s, p95/p99 reached 2.71/3.45 s and seven iterations dropped, while k6 used 82 of 150 VUs. Thus 20 req/s is the highest tested rate meeting the SLO; the measured boundary is 20–21 req/s for this short, small-fixture workload. This is a tested SLO boundary, not a universal maximum-throughput claim.
 
-The strongest actual request-path bottleneck evidence is MongoDB order lookup at 25 req/s: the slowest successful trace lasted 4.699 s and `findOne orders` consumed 2.602 s of own time (another trace showed 3.100 s). At 25 req/s, backend CPU was 62.00% average / 69.34% maximum and memory stayed below 28%; PostgreSQL CPU was 5.84%, its busiest-minute connection count was 10, and both active queues were empty. Service CPU and memory, RDS, and queues do not show saturation at the measured boundary. MongoDB Atlas CPU, IOPS, connection pool, and query-plan metrics were not captured, so the evidence identifies the Mongo order-read path as the latency bottleneck but does not prove the Atlas tier itself is saturated or establish its hardware ceiling. The separate order DLQ backlog is not part of the active rates request path and should be investigated independently.
+The strongest actual request-path latency evidence is MongoDB order lookup at 25 req/s: the slowest successful trace lasted 4.699 s and `findOne orders` consumed 2.602 s of own time (another trace showed 3.100 s). At 25 req/s, backend CPU was 62.00% average / 69.34% maximum and memory stayed below 28%; PostgreSQL CPU was 5.84%, its busiest-minute connection count was 10, and both active queues were empty. Service CPU and memory, RDS, and queues do not show saturation at the measured boundary. MongoDB Atlas CPU, IOPS, and connection utilization were not captured, so the evidence identifies the Mongo order-read path as the largest observed latency component but does not prove Atlas resource saturation or establish its hardware ceiling. The separate order DLQ backlog is not part of the active rates request path and should be investigated independently.
 
-The corrected 20 req/s run used a fresh authenticated fixture and completed successfully; the previous 20 req/s invalid-token run remains excluded from capacity conclusions. Keep the backend at 0.25 vCPU / 1 GiB for now. Doubling it would add an estimated $7.77/month per always-on backend task, but measured backend CPU and memory do not justify that spend and it would not directly address the Mongo order lookup span. Next optimization should measure Atlas query/index/connection behavior before changing its tier. Atlas pricing was not captured, so no database upgrade cost or tier decision is claimed.
+The corrected 20 req/s run used a fresh authenticated fixture and completed successfully; the previous 20 req/s invalid-token run remains excluded from capacity conclusions. Keep the backend at 0.25 vCPU / 1 GiB for now. Doubling it would add an estimated $7.77/month per always-on backend task, but the captured backend CPU and memory do not justify that spend and it would not directly address the Mongo order lookup span. Next optimization should measure Atlas query/index/connection behavior before changing its tier. Atlas pricing was not captured, so no database upgrade cost or tier decision is claimed.
 
 Cost reference for Linux/x86 Fargate in `ap-south-1` (price list rates checked
 2026-12-20): approximately $0.04256 per vCPU-hour and $0.004655 per GB-hour.
@@ -534,7 +667,7 @@ multi-region, long-duration, larger-dataset, or production-traffic capacity.
 Account free-tier credits were not verified; do not treat them as evidence
 of zero cost.
 
-Historical teardown completed in `ap-south-1`: CloudFormation stack `ShipHub-Day41` was
+Historical teardown completed on 2026-12-25 in `ap-south-1`: CloudFormation stack `ShipHub-Day41` was
 deleted, the retained RDS instance `shiphub-day41-postgres` was deleted without
 a final snapshot, all four ECS services and the cluster were removed, the ALB
 was removed, the Cloud Map service was removed, and all three ShipHub ECR
@@ -548,10 +681,11 @@ is made about unrelated resources in the region.
 
 | Requirement | Status | Evidence / remaining limit |
 |---|---|---|
-| Before/after trace and 502 analysis | Completed with caveat | The old 2.811 s pre-change trace is compared with current 845 ms trace and 25 req/s slow trace. The 99f matched-run 502 is ALB-generated (ELB 5XX, no target 5XX); precise reset reason and same-task trace are unavailable. The before/after pair is not controlled because its fixture differs. |
-| Per-service and dependency saturation, including 15 req/s | Captured | The tables record four ECS services, PostgreSQL CPU/memory/connections/latencies, both active queues and DLQs for the 15, 20, 21, 22, and 25 req/s windows. MongoDB Atlas metrics are unavailable; the order DLQ backlog is separate from the active rates path. |
+| Before/after trace and 502 analysis | Unresolved limitation documented | The matched 10 req/s and separate 21 req/s results identify ALB-generated 502s from ELB 5XX metrics with no target 5XX datapoint. Missing ALB access logs and the expired backend log stream prevent establishing a connection/reset cause. |
+| Per-service and dependency measurements | Partial | The tables record four ECS services, PostgreSQL CPU/memory/connections/latencies, and both active queues and DLQs for the test windows. MongoDB Atlas CPU, IOPS, and connection utilization were not captured; the order DLQ backlog is separate from the active rates path. |
 | Authenticated stress/capacity rerun | Completed | The fresh-fixture 20 req/s run passed; 21 and 22 req/s failed latency/error SLOs; 25 req/s failed latency with no VU-cap hit. Highest tested passing rate is 20 req/s; observed SLO boundary is 20–21 req/s for this test workload. |
-| Limiting resource and cost decision | Evidence-backed request-path bottleneck | MongoDB order lookup dominates the 25 req/s slow trace. AWS service CPU/memory, RDS, and active queues do not show saturation, so Atlas tier saturation is not proven. Keep backend size; a +$7.77/month CPU increase is not justified and would not directly address the measured Mongo lookup. |
-| Teardown/current hourly resources | Not part of this request | Previous teardown was superseded by redeployment. The current stack is live; no claim of zero current hourly billing is made. |
+| Performance conclusion | Evidence-backed request-path latency finding | MongoDB order lookup is the largest measured span in the slow 25 req/s trace. AWS service CPU/memory, RDS, and active queues did not show saturation in the cited window. Atlas tier saturation remains unverified. |
+| Day43 teardown | PASS | Completed on 2026-12-25 with snapshot and post-delete evidence in `docs/CLEANUP-REVIEW.md`. |
+| Post-Day44 teardown of later deployment | PASS | The encrypted final snapshot is available; RDS and the stack are deleted; direct checks found no ECS cluster, ALB, dashboard, ShipHub alarms, EC2 instances, VPC endpoints, running NAT Gateway, or allocated public IPv4 addresses. Queues and ECR are retained. |
 
-The webhook limiter and Day 42 label-bucket changes remain recorded above. Current Day 43 evidence now includes the authenticated 20 req/s pass, the 21/22/25 req/s boundary checks, service and dependency saturation for those windows and the separate 15 req/s run, and correlated before/current-after/25 req/s traces. Historical teardown evidence remains historical because the stack was redeployed. The test limitations are the two-minute duration for most rates tests, 20 synthetic orders, one AWS region, in-stack carrier mock, unavailable Atlas metrics, and the unclassified precise ALB reset cause for the old 99f 502.
+The webhook limiter and Day 42 label-bucket changes remain recorded above. Current Day 43 evidence includes the authenticated 20 req/s pass, the 21/22/25 req/s boundary checks, AWS service and dependency measurements for those windows and the separate 15 req/s run, and correlated before/current-after/25 req/s traces. The Day43 teardown completed on 2026-12-25; later deployments and teardowns completed on 2026-12-26. The latest teardown followed SNS email confirmation and preserved encrypted snapshot `shiphub-day41-snapshot-shiphubdatabase-day44-final-20261226`; see the Day44 teardown evidence. The test limitations are the two-minute duration for most rates tests, 20 synthetic orders, one AWS region, in-stack carrier mock, unavailable Atlas saturation metrics, and the unresolved ALB connection/reset cause. The 13:52 UTC follow-up also verified no EC2 instances or VPC endpoints in `ap-south-1`.

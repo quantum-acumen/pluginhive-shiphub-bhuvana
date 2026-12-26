@@ -1,0 +1,85 @@
+ShipHub post-Day44 AWS teardown verification
+Date: 2026-12-26
+Region: ap-south-1
+Identity: IAM user shiphub-sqs-app (account ID omitted)
+
+Final RDS snapshot
+------------------
+Snapshot: shiphub-day44-final-20261226
+Created: 2026-12-26 12:55:27 UTC
+Status after waiter: available
+Encrypted: true
+Allocated storage: 20 GiB
+The RDS instance was deleted only after this snapshot was verified. Automated
+backups were deleted with the instance. The named manual snapshot remains.
+
+Teardown actions and verification
+---------------------------------
+- Deleted DB instance shiphub-day41-postgres after snapshot verification.
+- Deleted CloudFormation stack ShipHub-Day41; stack-delete-complete returned
+  successfully and a subsequent describe-stacks reported that the stack does
+  not exist.
+- Deleted the two retained DLQ alarms after stack/SNS topic deletion:
+  ShipHub-Carrier-Tracking-DLQ-NotEmpty and
+  ShipHub-Order-Tracking-DLQ-NotEmpty.
+- ECS cluster list: empty.
+- RDS DB instance list: empty.
+- ELB load balancer list: empty.
+- CloudWatch dashboard list: empty.
+- ShipHub alarm list: empty.
+- Running/pending NAT Gateway list: empty.
+- Allocated public IPv4 address list: empty.
+- CloudFormation stack: absent.
+
+Intentionally retained resources
+--------------------------------
+- SQS queues:
+  shiphub-prod-order-to-tracking: 0 visible, 0 in-flight, 0 delayed messages.
+  shiphub-prod-order-to-tracking-dlq: 126 visible, 0 in-flight, 0 delayed.
+  No queue messages were purged.
+- ECR repositories: shiphub-tracking, shiphub-carrier-mock, shiphub-backend.
+- AWS Budgets: ShipHub-Day23-AWS-Budget and ShipHub-Day41-Budget.
+- Snapshot: shiphub-day44-final-20261226, encrypted, available, 20 GiB.
+- Shared labels S3 bucket is outside this stack and was preserved. Current
+  CloudWatch log-group retention was not independently inventoried.
+
+Direct verification after permission update
+-------------------------------------------
+After the two read-only EC2 describe permissions were added, follow-up checks
+at 2026-12-26 13:52:32 UTC returned:
+- `aws ec2 describe-instances --region ap-south-1 ... --output json`: `[]`.
+- `aws ec2 describe-vpc-endpoints --region ap-south-1 ... --output json`: `[]`.
+- These checks cover the queried resources in `ap-south-1`, not unrelated
+  account resources or other regions.
+
+Cost note
+---------
+The ALB and RDS instance are gone, and direct checks found no EC2 instances,
+VPC endpoints, or running NAT Gateways in `ap-south-1`. The retained snapshot,
+SQS queues, ECR images, shared S3 bucket, and any retained CloudWatch logs may
+still incur storage or request charges. Both monthly budgets remain configured.
+
+Latest redeployment teardown — 2026-12-26
+----------------------------------------
+- Before teardown, the CloudFormation-managed SNS email subscription was
+  confirmed. Its subscription ID suffix was
+  9c42f4a7-6cb1-4431-b48c-c3bbd2b64ec2. A second duplicate subscription was
+  pending confirmation. The stack-owned topic and both subscriptions were
+  removed with the stack; the endpoint is not currently subscribed to a live
+  ShipHub topic.
+- No ECS services or running tasks were present.
+- Created and waited for snapshot
+  shiphub-day41-snapshot-shiphubdatabase-day44-final-20261226. It is available,
+  encrypted, and 20 GiB (created 2026-12-26 14:52:33 UTC).
+- Deleted RDS instance shiphub-day41-postgres after verifying the snapshot;
+  automated backups were deleted.
+- CloudFormation stack-delete-complete returned successfully. A subsequent
+  describe-stacks reported that ShipHub-Day41 no longer exists.
+- Deleted the two retained DLQ alarms after stack deletion.
+- Follow-up checks returned empty results for the ShipHub RDS instance, ECS
+  clusters, load balancers, ShipHub alarms, active EC2 instances, VPC
+  endpoints, NAT gateways, and allocated public IPv4 addresses in
+  ap-south-1. These checks cover queried resources in that region.
+- The main order queue and DLQ, three ECR repositories, both AWS Budgets,
+  shared labels bucket, and prior snapshots remain. No queue messages were
+  purged. Retained storage and requests may still incur charges.
