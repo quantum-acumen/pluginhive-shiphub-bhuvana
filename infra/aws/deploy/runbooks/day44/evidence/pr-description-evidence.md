@@ -43,11 +43,13 @@ The secret-rotation recipe is in [`docs/RUNBOOK.md`](../../../../../../docs/RUNB
 The earlier Day 44 stack operation reported `IMPORT_COMPLETE`. The
 CloudFormation-managed email subscription was confirmed in the SNS console; a
 second duplicate subscription remained pending. Both subscriptions and the
-topic were removed during teardown. A later GitHub Actions deployment passed
-the alarm-inventory check but CloudFormation rolled back because
-`172.31.49.0/24` was already allocated. The template was corrected to
-`172.31.50.0/24`, but that correction has not yet passed a pushed CI run. The
-latest rollback and cleanup are recorded in
+topic were removed during teardown. The template subnet was corrected from
+the already allocated `172.31.49.0/24` to `172.31.50.0/24`. A later GitHub
+Actions deployment reached CloudFormation but two target-group alarms failed
+because the OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`.
+An encrypted manual RDS snapshot became available, and the failed stack and DB
+were removed. A successful deployment is still outstanding. The latest
+rollback and cleanup are recorded in
 [`aws-teardown-verification.txt`](aws-teardown-verification.txt).
 
 ## Production-readiness checklist

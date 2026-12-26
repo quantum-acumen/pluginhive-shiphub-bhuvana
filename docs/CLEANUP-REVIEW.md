@@ -123,3 +123,16 @@ stack, ECS cluster, ALB, ShipHub alarm, active EC2 instance, VPC endpoint, NAT
 gateway, or allocated public IPv4 address in `ap-south-1`. The corrected
 template has not yet had a successful pushed CI deployment, so the deploy
 status remains a blocker. See the [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
+
+## Cleanup after corrected-template deployment failure — 2026-12-26
+
+The corrected deployment reached CloudFormation. Creation of
+`BackendTarget5xxAlarm` and `BackendUnhealthyTargetAlarm` failed because the
+GitHub OIDC role was missing `elasticloadbalancing:DescribeTargetGroupAttributes`.
+RDS creation was cancelled and rollback first failed to snapshot the DB because
+it was not yet `available`. After RDS reported `available` with deletion
+protection off, an encrypted manual snapshot was created and its availability
+waiter completed. Retrying stack deletion succeeded; a follow-up RDS lookup
+returned `DBInstanceNotFound`. The stack and DB are removed. Add the missing
+read permission to the OIDC deployment role before another deployment. See the
+[latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).

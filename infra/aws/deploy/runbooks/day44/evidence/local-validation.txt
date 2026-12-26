@@ -30,10 +30,11 @@ Application and existing test suites
 
 Not yet verified
 ----------------
-- Latest GitHub Actions run: test/build and AWS deployment-plan jobs passed;
-  deploy rolled back because `DatabasePrivateSubnetB` used the existing
-  `172.31.49.0/24` CIDR. The local template now uses `172.31.50.0/24`; that
-  correction and the workflow's GitHub email-secret change need a pushed rerun.
+- Latest GitHub Actions run: test/build and AWS deployment-plan jobs passed.
+  CloudFormation then failed to create two target-group alarms because the
+  GitHub OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`.
+  The failed stack and DB were removed after an encrypted manual snapshot was
+  verified available. The missing role permission blocks a successful deploy.
 - Peer runbook validation has not happened because no colleague was available
   during this work. No peer findings are claimed.
 - Secret rotation was not executed. The recipe is documented; the AWS

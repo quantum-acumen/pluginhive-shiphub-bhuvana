@@ -103,3 +103,28 @@ Cleanup after the later CI deployment rollback — 2026-12-26
 - The subnet `172.31.49.0/24` was not deleted. The template now assigns
   `172.31.50.0/24` to `DatabasePrivateSubnetB` to avoid the collision on a
   future deployment.
+
+Cleanup after the corrected-template CI deployment — 2026-12-26
+----------------------------------------------------------------
+- CloudFormation used the corrected subnet template, but creation of
+  `BackendTarget5xxAlarm` and `BackendUnhealthyTargetAlarm` failed because the
+  GitHub OIDC role lacked `elasticloadbalancing:DescribeTargetGroupAttributes`.
+- Rollback initially failed to snapshot `shiphub-day41-postgres` while RDS
+  reported it was not in the `available` state. A later check reported the DB
+  `available` and deletion protection `false`.
+- Created manual encrypted snapshot
+  `shiphub-day41-snapshot-shiphubdatabase-rollback-20261226-2315`; the
+  `db-snapshot-available` waiter completed successfully.
+- Retried CloudFormation stack deletion. The `stack-delete-complete` waiter
+  completed successfully, and a follow-up DB lookup returned
+  `DBInstanceNotFound` for `shiphub-day41-postgres`.
+- The database and failed CloudFormation stack are confirmed removed. The
+  retained recovery snapshot and previously retained queues, ECR repositories,
+  budgets, labels bucket, and other snapshots remain and may incur storage or
+  request charges. The missing target-group permission still blocks a future
+  successful deployment; no successful Day44 deployment is claimed.
+- On 2026-12-27, a subsequent stack deletion was accepted from
+  `ROLLBACK_FAILED`; the stack reached `DELETE_IN_PROGRESS`, and
+  `aws cloudformation wait stack-delete-complete` returned without error.
+  This final attempt removed the residual failed stack record. No deployment
+  was run after this cleanup.
