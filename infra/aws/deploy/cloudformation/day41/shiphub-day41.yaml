@@ -97,7 +97,7 @@ Resources:
     Properties:
       VpcId: !Ref VpcId
       AvailabilityZone: ap-south-1b
-      CidrBlock: 172.31.49.0/24
+      CidrBlock: 172.31.50.0/24
       MapPublicIpOnLaunch: false
       Tags:
         - Key: Name

@@ -104,3 +104,22 @@ subscriptions were removed by teardown. The main order queue, DLQ, three ECR
 repositories, shared labels bucket, budgets, and prior snapshots remain; the
 DLQ still has 126 visible messages. See the [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
 See the [SNS confirmation evidence](../infra/aws/deploy/runbooks/day44/evidence/sns-confirmation-evidence.txt).
+
+## Cleanup after later CI deployment rollback — 2026-12-26
+
+The latest GitHub Actions deployment passed the alarm-inventory check, then
+CloudFormation rolled back because `DatabasePrivateSubnetB` attempted to use
+the already allocated `172.31.49.0/24` range. The failed stack did not own the
+existing `shiphub-day41-postgres` RDS instance; it was available with deletion
+protection enabled and used the existing subnet. Before removing that separate
+instance, an encrypted 20 GiB recovery snapshot was created and verified
+available as `shiphub-day41-snapshot-shiphubdatabase-cirollback-20261226-1720`.
+Deletion protection was disabled, the DB and automated backups were deleted,
+then the `ROLLBACK_COMPLETE` stack and two retained DLQ alarms were removed.
+
+The template now assigns `172.31.50.0/24` to `DatabasePrivateSubnetB`; the
+existing subnet was left intact. Final checks found no ShipHub RDS instance,
+stack, ECS cluster, ALB, ShipHub alarm, active EC2 instance, VPC endpoint, NAT
+gateway, or allocated public IPv4 address in `ap-south-1`. The corrected
+template has not yet had a successful pushed CI deployment, so the deploy
+status remains a blocker. See the [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).

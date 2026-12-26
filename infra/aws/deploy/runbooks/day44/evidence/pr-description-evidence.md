@@ -40,13 +40,22 @@ item remains outstanding.
 
 The secret-rotation recipe is in [`docs/RUNBOOK.md`](../../../../../../docs/RUNBOOK.md#4-rotate-one-secret). It includes execution and rollback steps, a 10–20 minute estimate, and expected alarms. It was documented but not executed; the assignment requires the recipe, not a rotation rehearsal.
 
-The latest stack operation reported `IMPORT_COMPLETE`. The CloudFormation-managed email subscription was confirmed in the SNS console; its subscription ID suffix matches the stack resource. A second duplicate subscription remained pending and inactive. Both subscriptions and the topic were removed during final teardown. See [`sns-confirmation-evidence.txt`](sns-confirmation-evidence.txt).
+The earlier Day 44 stack operation reported `IMPORT_COMPLETE`. The
+CloudFormation-managed email subscription was confirmed in the SNS console; a
+second duplicate subscription remained pending. Both subscriptions and the
+topic were removed during teardown. A later GitHub Actions deployment passed
+the alarm-inventory check but CloudFormation rolled back because
+`172.31.49.0/24` was already allocated. The template was corrected to
+`172.31.50.0/24`, but that correction has not yet passed a pushed CI run. The
+latest rollback and cleanup are recorded in
+[`aws-teardown-verification.txt`](aws-teardown-verification.txt).
 
 ## Production-readiness checklist
 
 - Counts: **1 Ready, 7 Partial, 0 Not yet**.
-- Blockers: peer validation and ownership; final GitHub Actions result for the
-  current changes; end-to-end alert delivery; review of the 126-message order
+- Blockers: peer validation and ownership; a successful GitHub Actions deploy
+  with the corrected subnet and email secret; end-to-end alert delivery;
+  review of the 126-message order
   DLQ; and production-scale/MongoDB Atlas evidence.
 - Verdict: The evidence shows useful functionality and operational controls in
   a small, single-region test setup. The stack-managed SNS email subscription

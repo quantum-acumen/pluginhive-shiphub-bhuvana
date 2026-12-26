@@ -285,7 +285,7 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_STACK_NAME: ShipHub-Day41
-      ALARM_NOTIFICATION_EMAIL: ${{ vars.ALARM_NOTIFICATION_EMAIL }}
+      ALARM_NOTIFICATION_EMAIL: ${{ secrets.ALARM_NOTIFICATION_EMAIL }}
 
     steps:
       - name: Checkout repository
@@ -294,12 +294,13 @@ jobs:
       - name: Validate deployment configuration
         env:
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          ALARM_NOTIFICATION_EMAIL: ${{ secrets.ALARM_NOTIFICATION_EMAIL }}
         run: |
           set -euo pipefail
 
-          for name in AWS_ROLE_ARN AWS_REGION; do
+          for name in AWS_ROLE_ARN AWS_REGION ALARM_NOTIFICATION_EMAIL; do
             if [ -z "${!name:-}" ]; then
-              echo "ERROR: Required GitHub repository variable $name is missing."
+              echo "ERROR: Required GitHub Actions setting $name is missing."
               exit 1
             fi
           done

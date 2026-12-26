@@ -30,8 +30,10 @@ Application and existing test suites
 
 Not yet verified
 ----------------
-- GitHub Actions for the current Day44 working-tree changes has not run; the
-  changes have not yet been pushed to the existing Day43 PR branch.
+- Latest GitHub Actions run: test/build and AWS deployment-plan jobs passed;
+  deploy rolled back because `DatabasePrivateSubnetB` used the existing
+  `172.31.49.0/24` CIDR. The local template now uses `172.31.50.0/24`; that
+  correction and the workflow's GitHub email-secret change need a pushed rerun.
 - Peer runbook validation has not happened because no colleague was available
   during this work. No peer findings are claimed.
 - Secret rotation was not executed. The recipe is documented; the AWS
