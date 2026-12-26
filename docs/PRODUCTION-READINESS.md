@@ -7,25 +7,25 @@ work that still needs a person, an external system, or an AWS permission.
 
 ## Teardown status
 
-The latest redeployment was torn down on 2026-12-26 after the SNS subscription
-was confirmed. The final encrypted 20 GiB snapshot
-`shiphub-day41-snapshot-shiphubdatabase-day44-final-20261226` is available;
-the RDS instance, stack, ALB, ECS cluster, stack SNS topic, and retained DLQ
+The latest deployment reached CloudFormation `IMPORT_COMPLETE` and was torn
+down on 2026-12-27. The final encrypted 20 GiB snapshot
+`shiphub-day41-snapshot-shiphubdatabase-final-20261227` is available; the RDS
+instance, stack, ALB, ECS services/cluster, stack SNS topic, and ShipHub DLQ
 alarms are gone. Direct checks found no active EC2 instances, VPC endpoints,
 NAT gateways, or allocated public IPv4 addresses in `ap-south-1`. Retained
 queues, images, snapshots, S3 and log storage can still incur charges. The
-historical teardown evidence is in
+teardown evidence is in
 [`CLEANUP-REVIEW.md`](CLEANUP-REVIEW.md) and the
 [Day 44 teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
 
 | Area | Status | Evidence another engineer can check | Blocks real users? |
 |---|---|---|---|
 | Ownership and documentation | Partial | [`RUNBOOK.md`](RUNBOOK.md) has first-five-minute triage, dashboard-widget guidance, twelve alarm sections, and five routine recipes, including secret rotation. No colleague was available for the required peer follow, so no peer findings are claimed; an owner/escalation rota is not recorded. | Yes: peer usability and operational ownership are unproven. |
-| Build, deploy and roll back | Partial | Local checks are in [Day44 validation evidence](../infra/aws/deploy/runbooks/day44/evidence/local-validation.txt). The subnet conflict was corrected to `172.31.50.0/24`; a later deployment reached CloudFormation but failed to create two target-group alarms because the GitHub OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`. The failed stack and DB were subsequently removed after an encrypted snapshot became available. AWS rollback 40 → 39 → 40 passed readiness. | Yes: add the missing role permission and get a successful pushed CI deployment. |
+| Build, deploy and roll back | Partial | Local checks are in [Day44 validation evidence](../infra/aws/deploy/runbooks/day44/evidence/local-validation.txt). The latest deployment reached CloudFormation `IMPORT_COMPLETE`; it was then torn down after a fresh encrypted snapshot was verified. AWS rollback 40 → 39 → 40 passed readiness. The final teardown evidence is in the linked command record. | Yes: a live-application smoke-test transcript and peer walkthrough are not recorded for the latest deployment. |
 | Observability | Partial | Twelve CloudFormation alarms had ALARM and OK actions; the zero-task alarm transitioned ALARM and back to OK. Dashboard definition is versioned. The dashboard was removed during teardown; Atlas CPU/IOPS and numeric connection utilization were not captured. | Yes: external database saturation and an active dashboard are not proven. |
-| Alerting | Partial | All twelve alarms targeted `ShipHubAlarmTopic`; backend zero-task detection took about 69 seconds. The CloudFormation-managed email subscription was confirmed before teardown. The topic and both subscriptions were removed during teardown. See [SNS confirmation evidence](../infra/aws/deploy/runbooks/day44/evidence/sns-confirmation-evidence.txt). No end-to-end alarm email test is recorded. The order DLQ retains 126 visible messages. | Yes: verify email delivery after a future deployment and review the DLQ backlog. |
+| Alerting | Partial | All twelve alarms targeted `ShipHubAlarmTopic`; backend zero-task detection took about 69 seconds. An earlier CloudFormation-managed email subscription was confirmed. The latest topic was deleted at teardown, but its subscription confirmation state was not captured before teardown. See [SNS confirmation evidence](../infra/aws/deploy/runbooks/day44/evidence/sns-confirmation-evidence.txt) and [final teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt). No end-to-end alarm email test is recorded. The order DLQ retains 126 visible messages. | Yes: verify email delivery on a future deployment and review the DLQ backlog. |
 | Capacity and reliability | Partial | Day 43 authenticated test: highest tested passing rate 20 req/s; 21–22 req/s crossed latency/error limits. At 25 req/s the slow path included Mongo order lookup; AWS service CPU/memory, PostgreSQL and active queues did not establish a saturated limit. One region, short runs and a 20-order fixture. | Yes: production-scale duration/data/region and Atlas limits are not demonstrated. |
-| Data | Partial | PostgreSQL was encrypted and private. The latest manual encrypted snapshot `shiphub-day41-snapshot-shiphubdatabase-rollback-20261226-2315` became available before the DB was removed. The main order queue is empty; its DLQ has 126 visible messages and zero in-flight messages. Both queues and the backlog were retained without purging. | Yes: the order DLQ backlog still needs investigation and disposition. |
+| Data | Partial | PostgreSQL was encrypted and private. The latest encrypted 20 GiB snapshot `shiphub-day41-snapshot-shiphubdatabase-final-20261227` is available and the DB is removed. The main order queue is empty; its DLQ has 126 visible messages and zero in-flight messages. Both queues and the backlog were retained without purging. | Yes: the order DLQ backlog still needs investigation and disposition. |
 | Security | Partial | Secrets remain in SSM SecureString and are not printed by the runbook. Deployment uses GitHub OIDC. The runbook gives the rotation execution steps, 10–20 minute estimate, expected alarms, and rollback procedure. Rotation was not rehearsed; the assignment requires writing this recipe, not executing it. | Yes: the operational rotation has not been exercised in an isolated live stack. |
 | Cost | Ready | The latest [teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt) records the final encrypted snapshot and empty checks for the RDS instance, ALB, ECS cluster, EC2 instances, VPC endpoints, NAT gateways, public IPs, and ShipHub alarms in `ap-south-1`. Both budgets remain. Retained SQS, ECR, snapshots, S3, and logs may incur storage/request charges. | No known ShipHub hourly-priced resource remains in the checked region; unrelated account resources and other regions were not assessed. |
 

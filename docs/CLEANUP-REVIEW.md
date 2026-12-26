@@ -117,12 +117,10 @@ available as `shiphub-day41-snapshot-shiphubdatabase-cirollback-20261226-1720`.
 Deletion protection was disabled, the DB and automated backups were deleted,
 then the `ROLLBACK_COMPLETE` stack and two retained DLQ alarms were removed.
 
-The template now assigns `172.31.50.0/24` to `DatabasePrivateSubnetB`; the
-existing subnet was left intact. Final checks found no ShipHub RDS instance,
-stack, ECS cluster, ALB, ShipHub alarm, active EC2 instance, VPC endpoint, NAT
-gateway, or allocated public IPv4 address in `ap-south-1`. The corrected
-template has not yet had a successful pushed CI deployment, so the deploy
-status remains a blocker. See the [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
+The template assigns `172.31.50.0/24` to `DatabasePrivateSubnetB`; the existing
+subnet was left intact. The target-group role permission was added before the
+subsequent successful deployment and teardown recorded below. See the [latest
+teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
 
 ## Cleanup after corrected-template deployment failure — 2026-12-26
 
@@ -136,3 +134,22 @@ waiter completed. Retrying stack deletion succeeded; a follow-up RDS lookup
 returned `DBInstanceNotFound`. The stack and DB are removed. Add the missing
 read permission to the OIDC deployment role before another deployment. See the
 [latest teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).
+
+## Final successful deployment and teardown — 2026-12-27
+
+The deployment subsequently reached `IMPORT_COMPLETE`. Before teardown, the
+RDS instance was `available`; an encrypted 20 GiB snapshot
+`shiphub-day41-snapshot-shiphubdatabase-final-20261227` was created and
+verified available. The first stack deletion found four active ECS services
+and one registered Cloud Map instance. All four services were scaled to zero
+and deleted, and the Cloud Map registration was removed. Retrying stack
+deletion completed successfully.
+
+Post-teardown checks confirmed the stack and RDS instance are absent, the ALB
+list is empty, the ECS cluster is `INACTIVE` with zero services and running
+tasks, and no running ECS tasks, EC2 instances, VPC endpoints, NAT gateways,
+allocated public IPs, ShipHub DLQ alarms, or SNS topic remain. The final
+encrypted snapshot, order queues, ECR repositories, budgets, labels bucket,
+and older snapshots remain and may incur storage or request charges. This
+supersedes the earlier note that the target-group permission still blocked
+deployment. See the [final teardown evidence](../infra/aws/deploy/runbooks/day44/evidence/aws-teardown-verification.txt).

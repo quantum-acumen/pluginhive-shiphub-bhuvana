@@ -30,11 +30,17 @@ Application and existing test suites
 
 Not yet verified
 ----------------
-- Latest GitHub Actions run: test/build and AWS deployment-plan jobs passed.
+- Earlier GitHub Actions run: test/build and AWS deployment-plan jobs passed.
   CloudFormation then failed to create two target-group alarms because the
   GitHub OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`.
   The failed stack and DB were removed after an encrypted manual snapshot was
-  verified available. The missing role permission blocks a successful deploy.
+  verified available. The target-group describe permission was subsequently
+  added to the GitHub OIDC deployment role.
+- On 2026-12-27, a subsequent deployment reached CloudFormation
+  `IMPORT_COMPLETE`. The final encrypted snapshot became available before
+  teardown. ECS dependency cleanup and final resource checks are recorded in
+  `aws-teardown-verification.txt`. No live-application smoke-test transcript
+  was captured for that deployment.
 - Peer runbook validation has not happened because no colleague was available
   during this work. No peer findings are claimed.
 - Secret rotation was not executed. The recipe is documented; the AWS

@@ -40,23 +40,23 @@ item remains outstanding.
 
 The secret-rotation recipe is in [`docs/RUNBOOK.md`](../../../../../../docs/RUNBOOK.md#4-rotate-one-secret). It includes execution and rollback steps, a 10–20 minute estimate, and expected alarms. It was documented but not executed; the assignment requires the recipe, not a rotation rehearsal.
 
-The earlier Day 44 stack operation reported `IMPORT_COMPLETE`. The
-CloudFormation-managed email subscription was confirmed in the SNS console; a
-second duplicate subscription remained pending. Both subscriptions and the
-topic were removed during teardown. The template subnet was corrected from
-the already allocated `172.31.49.0/24` to `172.31.50.0/24`. A later GitHub
-Actions deployment reached CloudFormation but two target-group alarms failed
-because the OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`.
-An encrypted manual RDS snapshot became available, and the failed stack and DB
-were removed. A successful deployment is still outstanding. The latest
-rollback and cleanup are recorded in
-[`aws-teardown-verification.txt`](aws-teardown-verification.txt).
+An earlier Day 44 CloudFormation-managed SNS email subscription was confirmed;
+a duplicate remained pending. Both subscriptions and that topic were removed
+during teardown. The subnet conflict was corrected from the already allocated
+`172.31.49.0/24` to `172.31.50.0/24`; the OIDC role was then given the missing
+`elasticloadbalancing:DescribeTargetGroupAttributes` action. The subsequent
+deployment reached CloudFormation `IMPORT_COMPLETE`. A fresh encrypted 20 GiB
+snapshot was verified before teardown. Four ECS services and a Cloud Map
+registration initially blocked stack deletion; they were removed, and a retry
+completed. Post-teardown evidence is in
+[`aws-teardown-verification.txt`](aws-teardown-verification.txt). The SNS
+subscription confirmation state for this latest deployment was not captured.
 
 ## Production-readiness checklist
 
 - Counts: **1 Ready, 7 Partial, 0 Not yet**.
-- Blockers: peer validation and ownership; a successful GitHub Actions deploy
-  with the corrected subnet and email secret; end-to-end alert delivery;
+- Blockers: peer validation and ownership; a live application smoke-test
+  transcript; end-to-end alert delivery;
   review of the 126-message order
   DLQ; and production-scale/MongoDB Atlas evidence.
 - Verdict: The evidence shows useful functionality and operational controls in

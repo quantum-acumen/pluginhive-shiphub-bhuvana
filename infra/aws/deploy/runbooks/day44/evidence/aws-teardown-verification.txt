@@ -126,5 +126,29 @@ Cleanup after the corrected-template CI deployment — 2026-12-26
 - On 2026-12-27, a subsequent stack deletion was accepted from
   `ROLLBACK_FAILED`; the stack reached `DELETE_IN_PROGRESS`, and
   `aws cloudformation wait stack-delete-complete` returned without error.
-  This final attempt removed the residual failed stack record. No deployment
-  was run after this cleanup.
+  This removed that failed stack record. A later deployment recreated the
+  stack; its final deployment and teardown are recorded below.
+
+Final successful deployment teardown — 2026-12-27
+--------------------------------------------------
+- Before teardown, `describe-stacks` reported `IMPORT_COMPLETE`; the stack
+  and its database were live. RDS reported `shiphub-day41-postgres` as
+  `available`.
+- Created and waited for encrypted 20 GiB snapshot
+  `shiphub-day41-snapshot-shiphubdatabase-final-20261227`; its status is
+  `available`.
+- The first stack delete failed because four ECS services were active and the
+  tracking Cloud Map service had a registered instance. Scaled all four ECS
+  services to zero, deleted them, and verified no running ECS tasks or
+  Cloud Map instances remained. Retried stack deletion; the waiter returned
+  successfully.
+- Final checks: CloudFormation stack not found; RDS DB list empty; ALB list
+  empty; ECS cluster `INACTIVE` with 0 active services and 0 running tasks;
+  running task list empty; EC2 instances empty; VPC endpoints empty; NAT
+  gateways empty; allocated public IPv4 addresses empty; the two orphaned
+  ShipHub DLQ alarms deleted and then absent; SNS topic lookup returned
+  `NotFound`.
+- The encrypted final snapshot is retained. Order queues, ECR repositories,
+  budgets, shared labels bucket, and prior snapshots remain and may incur
+  storage or request charges. These are regional ShipHub checks, not an
+  account-wide inventory of unrelated resources or other regions.
