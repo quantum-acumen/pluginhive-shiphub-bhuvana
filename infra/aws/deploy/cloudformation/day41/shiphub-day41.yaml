@@ -247,7 +247,7 @@ Resources:
     # Temporary PostgreSQL database for ShipHub
   ShipHubDatabase:
     Type: AWS::RDS::DBInstance
-    DeletionPolicy: Retain
+    DeletionPolicy: Snapshot
     UpdateReplacePolicy: Retain
     Properties:
       DBInstanceIdentifier: shiphub-day41-postgres
