@@ -1,0 +1,128 @@
+{
+    "Stacks": [
+        {
+            "StackId": "arn:aws:cloudformation:ap-south-1:<AWS_ACCOUNT_ID>:stack/ShipHub-Day41/6b324c10-fc8e-11f1-b9cc-02ffe57d820b",
+            "StackName": "ShipHub-Day41",
+            "ChangeSetId": "arn:aws:cloudformation:ap-south-1:<AWS_ACCOUNT_ID>:changeSet/day41-final-review/90b8ac0a-f8df-45da-8cf3-3455cf442a1f",
+            "Description": "ShipHub Day 41 - ECS Fargate deployment in ap-south-1",
+            "Parameters": [
+                {
+                    "ParameterKey": "VpcId",
+                    "ParameterValue": "vpc-04d9b197ada0fa551"
+                },
+                {
+                    "ParameterKey": "PublicSubnetB",
+                    "ParameterValue": "subnet-023c1a8e218e6aed5"
+                },
+                {
+                    "ParameterKey": "PublicSubnetA",
+                    "ParameterValue": "subnet-0e06b078029df14fd"
+                }
+            ],
+            "CreationTime": "2026-12-20T16:00:04.102000+00:00",
+            "LastUpdatedTime": "2026-12-20T16:00:18.165000+00:00",
+            "RollbackConfiguration": {},
+            "StackStatus": "CREATE_COMPLETE",
+            "DisableRollback": false,
+            "DeploymentConfig": {
+                "Mode": "STANDARD",
+                "DisableRollback": false
+            },
+            "NotificationARNs": [],
+            "Capabilities": [
+                "CAPABILITY_NAMED_IAM"
+            ],
+            "Outputs": [
+                {
+                    "OutputKey": "OrderTrackingQueueURL",
+                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
+                },
+                {
+                    "OutputKey": "DatabasePrivateSubnetBId",
+                    "OutputValue": "subnet-0a1a96d3847a6b0db",
+                    "Description": "Private database subnet in ap-south-1b"
+                },
+                {
+                    "OutputKey": "BackendTaskRoleArn",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-BackendTaskRole",
+                    "Description": "Backend API application task role"
+                },
+                {
+                    "OutputKey": "CarrierTrackingQueueURL",
+                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-carrier-tracking-events"
+                },
+                {
+                    "OutputKey": "ECSExecutionRoleArn",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
+                    "Description": "Shared ECS task execution role"
+                },
+                {
+                    "OutputKey": "MigrationTaskRoleArn",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-MigrationTaskRole",
+                    "Description": "Database migration task role"
+                },
+                {
+                    "OutputKey": "DatabasePrivateSubnetAId",
+                    "OutputValue": "subnet-0e08d114bb6f52b96",
+                    "Description": "Private database subnet in ap-south-1a"
+                },
+                {
+                    "OutputKey": "TrackingECRRepositoryURI",
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking"
+                },
+                {
+                    "OutputKey": "TrackingServiceTaskRoleArn",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-TrackingTaskRole",
+                    "Description": "Tracking service application task role"
+                },
+                {
+                    "OutputKey": "DatabasePort",
+                    "OutputValue": "5432",
+                    "Description": "PostgreSQL port"
+                },
+                {
+                    "OutputKey": "CarrierMockECRRepositoryURI",
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock"
+                },
+                {
+                    "OutputKey": "CarrierTrackingWorkerTaskRoleArn",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-CarrierWorkerRole",
+                    "Description": "Carrier tracking worker task role"
+                },
+                {
+                    "OutputKey": "BackendECRRepositoryURI",
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend"
+                },
+                {
+                    "OutputKey": "ECSClusterName",
+                    "OutputValue": "shiphub-day41-cluster"
+                },
+                {
+                    "OutputKey": "LoadBalancerDNS",
+                    "OutputValue": "shiphub-day41-alb-1263389736.ap-south-1.elb.amazonaws.com",
+                    "Description": "Public ALB DNS name"
+                },
+                {
+                    "OutputKey": "ProductionLabelsBucketName",
+                    "OutputValue": "shiphub-prod-labels-<AWS_ACCOUNT_ID>"
+                },
+                {
+                    "OutputKey": "DatabaseEndpoint",
+                    "OutputValue": "shiphub-day41-postgres.clcqgyiiyeey.ap-south-1.rds.amazonaws.com",
+                    "Description": "Production PostgreSQL endpoint"
+                }
+            ],
+            "Tags": [],
+            "EnableTerminationProtection": false,
+            "DriftInformation": {
+                "StackDriftStatus": "NOT_CHECKED"
+            },
+            "LastOperations": [
+                {
+                    "OperationType": "CREATE_STACK",
+                    "OperationId": "731a9ca9-4af6-4666-939e-71154ac1b5fe"
+                }
+            ]
+        }
+    ]
+}

@@ -1,4 +1,5 @@
-services:  
+
+services:
   redis:
     image: redis:7-alpine
     container_name: shiphub-redis
@@ -8,6 +9,7 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+
   mongodb:
     image: mongo:7.0
     volumes:
@@ -18,12 +20,15 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: shiphub
       POSTGRES_USER: shiphub
       POSTGRES_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -33,6 +38,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
   carrier-api:
     build:
       context: ../shiphub-carrier-mock
@@ -45,6 +51,7 @@ services:
       SWIFT_POST_FAILURE_MODE: ${SWIFT_POST_FAILURE_MODE:-off}
       SHIPHUB_WEBHOOK_URL: http://backend:3000/webhooks/carrier
       CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
+      DISABLE_AUTO_TRACKING_EVENTS: "true"
     expose:
       - "4000"
     healthcheck:
@@ -59,6 +66,21 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  localstack:
+    image: localstack/localstack:3
+    environment:
+      SERVICES: sqs,s3
+      DEFAULT_REGION: us-east-1
+    ports:
+      - "127.0.0.1:4566:4566"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "awslocal sqs list-queues"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     ports:
       - "127.0.0.1:3000:3000"
@@ -78,12 +100,15 @@ services:
       REDIS_URL: redis://redis:6379
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
       CARRIER_API_TIMEOUT_MS: 2500
-      AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
-      SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT: http://localstack:4566
+      S3_ENDPOINT: http://localstack:4566
+      S3_REGION: us-east-1
+      SQS_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-carrier-tracking-events
+      ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-order-to-tracking
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
-      ORDER_TO_TRACKING_QUEUE_URL: ${ORDER_TO_TRACKING_QUEUE_URL}
       OPENSEARCH_URL: http://opensearch:9200
     depends_on:
       mongodb:
@@ -91,6 +116,8 @@ services:
       postgres:
         condition: service_healthy
       carrier-api:
+        condition: service_healthy
+      localstack:
         condition: service_healthy
     restart: unless-stopped
 
@@ -104,15 +131,19 @@ services:
       REALTIME_BACKEND_URL: http://backend:3000
       METRICS_ALLOW_REMOTE: "true"
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
-      AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
-      SQS_QUEUE_URL: ${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT: http://localstack:4566
+      SQS_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-carrier-tracking-events
+      ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-order-to-tracking
     depends_on:
       mongodb:
         condition: service_healthy
       backend:
         condition: service_started
+      localstack:
+        condition: service_healthy
     restart: unless-stopped
 
   tracking-service:
@@ -125,17 +156,21 @@ services:
       PORT: 3001
       METRICS_ALLOW_REMOTE: "true"
       MONGO_URI: ${TRACKING_MONGO_URI:-mongodb://mongodb:27017/shiphub_tracking}
-      AWS_REGION: ap-south-2
+      AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
-      ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-tracking-day39-test
+      ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-order-to-tracking
       SQS_ENDPOINT: http://localstack:4566
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub
       PROJECTION_DELAY_MS: ${PROJECTION_DELAY_MS:-0}
       OPENSEARCH_URL: http://opensearch:9200
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+
   jaeger:
     ports:
       - "127.0.0.1:16686:16686"
@@ -145,6 +180,7 @@ services:
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:latest
     volumes:
@@ -165,6 +201,7 @@ services:
     depends_on:
       - prometheus
     restart: unless-stopped
+
   opensearch:
     image: opensearchproject/opensearch:2.19.0
     container_name: shiphub-opensearch
@@ -178,6 +215,7 @@ services:
     volumes:
       - opensearch_data:/usr/share/opensearch/data
     restart: unless-stopped
+
 volumes:
   mongo_data:
     name: shiphub-capstone_shiphub-mongo-data

@@ -4,9 +4,18 @@ import { timingSafeEqual } from "node:crypto";
 import { sendCarrierTrackingEvent } from "../services/sqsService.js";
 import { validateCarrierTrackingEvent } from "../services/webhookService.js";
 const router = express.Router();
+const webhookRateLimit = Number.parseInt(
+    process.env.CARRIER_WEBHOOK_RATE_LIMIT || "600",
+    10
+);
+if (!Number.isSafeInteger(webhookRateLimit) || webhookRateLimit < 1) {
+    throw new Error("CARRIER_WEBHOOK_RATE_LIMIT must be a positive integer.");
+}
 const webhookLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 120,
+    // Day 43's sustained load profile is 5 requests/second. Keep a 2x
+    // allowance for that workload while retaining a configurable guardrail.
+    limit: webhookRateLimit,
     standardHeaders: true,
     legacyHeaders: false,
     message: {

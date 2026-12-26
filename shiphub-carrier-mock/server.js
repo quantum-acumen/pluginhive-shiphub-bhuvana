@@ -662,12 +662,14 @@ app.post("/api/manifests", async (req, res) => {
             ])
         };
         generatedManifests.set(existingKey, manifest);
-        shipmentIds.forEach((shipmentId) => {
-            const label = generatedLabels.get(shipmentId);
-            if (label) {
-                scheduleAutomaticTrackingEvents(label);
-            }
-        });
+        if (process.env.DISABLE_AUTO_TRACKING_EVENTS !== "true") {
+            shipmentIds.forEach((shipmentId) => {
+                const label = generatedLabels.get(shipmentId);
+                if (label) {
+                    scheduleAutomaticTrackingEvents(label);
+                }
+            });
+        }
         return res.status(201).json({
             success: true,
             manifest,

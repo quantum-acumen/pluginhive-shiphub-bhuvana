@@ -1,0 +1,857 @@
+{
+    "services": [
+        {
+            "serviceArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service/shiphub-day41-cluster/shiphub-backend-api",
+            "serviceName": "shiphub-backend-api",
+            "clusterArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:cluster/shiphub-day41-cluster",
+            "loadBalancers": [
+                {
+                    "targetGroupArn": "arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413",
+                    "containerName": "backend-api",
+                    "containerPort": 3000
+                }
+            ],
+            "serviceRegistries": [
+                {
+                    "registryArn": "arn:aws:servicediscovery:ap-south-1:<AWS_ACCOUNT_ID>:service/srv-h2a2lmwlde2hospk"
+                }
+            ],
+            "status": "ACTIVE",
+            "desiredCount": 1,
+            "runningCount": 1,
+            "pendingCount": 0,
+            "launchType": "FARGATE",
+            "platformVersion": "LATEST",
+            "platformFamily": "Linux",
+            "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-backend-api:2",
+            "deploymentConfiguration": {
+                "deploymentCircuitBreaker": {
+                    "enable": true,
+                    "rollback": true,
+                    "resetOnHealthyTask": true,
+                    "thresholdConfiguration": {
+                        "type": "BOUNDED_PERCENT",
+                        "value": 50
+                    }
+                },
+                "maximumPercent": 200,
+                "minimumHealthyPercent": 100,
+                "strategy": "ROLLING",
+                "bakeTimeInMinutes": 0
+            },
+            "deployments": [
+                {
+                    "id": "ecs-svc/6586117005035140677",
+                    "status": "PRIMARY",
+                    "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-backend-api:2",
+                    "desiredCount": 1,
+                    "pendingCount": 0,
+                    "runningCount": 1,
+                    "failedTasks": 0,
+                    "createdAt": "2026-12-21T08:05:50.016000+05:30",
+                    "updatedAt": "2026-12-21T08:07:12.849000+05:30",
+                    "launchType": "FARGATE",
+                    "platformVersion": "1.4.0",
+                    "platformFamily": "Linux",
+                    "networkConfiguration": {
+                        "awsvpcConfiguration": {
+                            "subnets": [
+                                "subnet-0e06b078029df14fd",
+                                "subnet-023c1a8e218e6aed5"
+                            ],
+                            "securityGroups": [
+                                "sg-0c8629606462b14df"
+                            ],
+                            "assignPublicIp": "ENABLED"
+                        }
+                    },
+                    "rolloutState": "COMPLETED",
+                    "rolloutStateReason": "ECS deployment ecs-svc/6586117005035140677 completed."
+                }
+            ],
+            "roleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+            "events": [
+                {
+                    "id": "bbc39fdc-6727-4771-8b95-f0bb7dc5637d",
+                    "createdAt": "2026-12-21T08:07:12.911000+05:30",
+                    "message": "(service shiphub-backend-api) has reached a steady state."
+                },
+                {
+                    "id": "5f925929-ea68-4662-9ccc-71f580a4beb3",
+                    "createdAt": "2026-12-21T08:07:12.910000+05:30",
+                    "message": "(service shiphub-backend-api) (deployment ecs-svc/6586117005035140677) deployment completed."
+                },
+                {
+                    "id": "fec3b3f3-b26d-47c7-838c-09dbc55595b4",
+                    "createdAt": "2026-12-21T08:06:32.718000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "6748f234-d9df-4286-a99e-414b610b1c9d",
+                    "createdAt": "2026-12-21T08:06:01.839000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task f6ec752264a443979a64dbe43295c9ce)."
+                },
+                {
+                    "id": "c0c7f6f3-0b6b-4874-b1e2-c422a3f7e655",
+                    "createdAt": "2026-12-21T00:02:47.917000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2262647820655068362) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "7605c09e-5861-4344-9568-3a453c4035de",
+                    "createdAt": "2026-12-21T00:02:38.256000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "c6f55b53-5e2a-4eb8-bf1d-52b7a7d971a2",
+                    "createdAt": "2026-12-21T00:02:06.290000+05:30",
+                    "message": "(service shiphub-backend-api) (deployment ecs-svc/2262647820655068362) deployment failed: tasks failed to start."
+                },
+                {
+                    "id": "f955e304-bd70-495e-9ace-c46e3a558dfd",
+                    "createdAt": "2026-12-21T00:01:36.276000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "80327d86-722a-4540-82ae-d93c5b452be4",
+                    "createdAt": "2026-12-21T00:01:06.719000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task a1dfe779ef6a43d285f4696b33f539ef)."
+                },
+                {
+                    "id": "c63f3251-0db0-4d50-b305-8188a944eabd",
+                    "createdAt": "2026-12-20T23:57:00.967000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2262647820655068362) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "e27721f9-a0c0-40ae-bb13-dc8ededd54bd",
+                    "createdAt": "2026-12-20T23:57:00.963000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "2ad16b67-f5f6-411a-a567-10446dbd2b1f",
+                    "createdAt": "2026-12-20T23:56:19.350000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "595af3a3-9077-49b1-8fb0-481a2eba9623",
+                    "createdAt": "2026-12-20T23:55:50.074000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task e0b670abdeae47ce8f35a39fb8655a7a)."
+                },
+                {
+                    "id": "c15fed71-e8c5-4fea-b600-d64b929edb99",
+                    "createdAt": "2026-12-20T23:55:48.474000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "0e654952-bbe6-4bab-92cb-588f0d6febb1",
+                    "createdAt": "2026-12-20T23:55:48.397000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2262647820655068362) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "ea52c5bf-5cae-40b2-bfb0-9b5a84d30e41",
+                    "createdAt": "2026-12-20T23:55:48.393000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "79167e0c-b286-4a1e-9c96-47057577d2e2",
+                    "createdAt": "2026-12-20T23:54:36.823000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "ea587e0b-ae7c-45f4-a20f-51fd6dc71e6d",
+                    "createdAt": "2026-12-20T23:54:06.896000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task d58788082adb4d2ca586b0920c27146a)."
+                },
+                {
+                    "id": "98ed5d2c-b60a-4998-8374-827dde743269",
+                    "createdAt": "2026-12-20T23:50:42.726000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2262647820655068362) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "af753e6c-ce18-4d58-b615-a7f73b706f44",
+                    "createdAt": "2026-12-20T23:50:32.641000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "afcfbf2d-7045-497e-9c16-54521146b6b5",
+                    "createdAt": "2026-12-20T23:49:30.645000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "bdd643e0-a78b-490c-8aa9-810b7ee894e6",
+                    "createdAt": "2026-12-20T23:49:00.712000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 29be5bf3e12344bbb67dfaeb88246c68)."
+                },
+                {
+                    "id": "8c7bd9ef-c9e8-4b85-9cd8-163ee41ce5f0",
+                    "createdAt": "2026-12-20T23:48:59.757000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2262647820655068362) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "87f4e6e1-a8f6-4678-b962-bca04891e4ac",
+                    "createdAt": "2026-12-20T23:48:50.473000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "92769e62-5a40-4a70-ad87-1af6f8ef17be",
+                    "createdAt": "2026-12-20T23:47:47.723000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "ca27189d-48c2-4a1a-a1bf-e58d82e4a19d",
+                    "createdAt": "2026-12-20T23:47:18.043000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 00bbf61d24894de097f6aef62f584591)."
+                },
+                {
+                    "id": "ee442fa7-3956-490d-a494-1b7c3c805117",
+                    "createdAt": "2026-12-20T23:43:42.838000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/1275844036487670619) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "2f5d5cf8-cfa6-4ed9-a86d-aab9c99348fc",
+                    "createdAt": "2026-12-20T23:43:33.360000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "93cc0964-93e4-4efb-9784-a3406052e9b6",
+                    "createdAt": "2026-12-20T23:42:31.268000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "e51f5939-e460-4edb-bd63-1d28ffd55699",
+                    "createdAt": "2026-12-20T23:42:02.170000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task af7506ab58864218a36ffdfc757f67b4)."
+                },
+                {
+                    "id": "38976a56-78d0-4097-9b34-81ef5e197186",
+                    "createdAt": "2026-12-20T23:42:01.383000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/1275844036487670619) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "318edbe7-9432-45f5-9463-df71de902149",
+                    "createdAt": "2026-12-20T23:42:01.379000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "cb1369fb-27df-4764-b1a4-3eaac4b7bc6e",
+                    "createdAt": "2026-12-20T23:41:00.240000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "19478aeb-7eb6-4aef-855f-6ed45f57ae5e",
+                    "createdAt": "2026-12-20T23:40:28.962000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 85ca2aefb1ae467191f2c4c82cb818b6)."
+                },
+                {
+                    "id": "bac76621-ba50-4bcf-bbfe-3236e3eeaaf6",
+                    "createdAt": "2026-12-20T23:36:54.094000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/1275844036487670619) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "857ce50e-be34-489a-b4df-f12ba54e07ce",
+                    "createdAt": "2026-12-20T23:36:44.513000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "1191539f-a51c-487a-a400-0e6785ccc3f2",
+                    "createdAt": "2026-12-20T23:35:42.310000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "8b40bd3d-358d-444b-8509-0148e1eb97b7",
+                    "createdAt": "2026-12-20T23:35:12.516000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 4169f8418a5945b7a5f846617c3b05bd)."
+                },
+                {
+                    "id": "7843aaaa-d318-422d-a12c-be8ca87c6111",
+                    "createdAt": "2026-12-20T23:35:11.735000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/1275844036487670619) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "61b6da07-bae9-414f-8170-47656464522e",
+                    "createdAt": "2026-12-20T23:35:11.731000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "36e3b211-52f4-45bc-9140-43ce9c677bde",
+                    "createdAt": "2026-12-20T23:34:21.331000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "20b818e9-28cb-4842-8e5b-1782b05fce2a",
+                    "createdAt": "2026-12-20T23:34:01.103000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 8de656b27b2f4ddeb7248ed1052e4fe3)."
+                },
+                {
+                    "id": "df0cb30e-31bc-4ec6-b0aa-09796678cb8c",
+                    "createdAt": "2026-12-20T22:47:40.066000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2215154791367523065) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "6698267c-dad2-4fc2-b54c-05633ce6148b",
+                    "createdAt": "2026-12-20T22:47:40.062000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "43002856-b027-475b-acbe-17fbd51fcd6d",
+                    "createdAt": "2026-12-20T22:47:06.826000+05:30",
+                    "message": "(service shiphub-backend-api) (deployment ecs-svc/2215154791367523065) deployment failed: tasks failed to start."
+                },
+                {
+                    "id": "75e2744c-ea95-4526-8342-7d416cf89e58",
+                    "createdAt": "2026-12-20T22:46:38.720000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "f2d0dd46-e99e-4b4a-9f8e-4cb89bfd7a3c",
+                    "createdAt": "2026-12-20T22:46:07.894000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 92bbbff3a43e49d0af2ea27365051fab)."
+                },
+                {
+                    "id": "47409048-1199-41ec-aaf7-a370e29b0f67",
+                    "createdAt": "2026-12-20T22:42:02.371000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2215154791367523065) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "d23016e8-8325-4be5-b542-6eacf380ebb9",
+                    "createdAt": "2026-12-20T22:42:02.367000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "02746b4b-ef9c-489a-b5cf-0d9a7fbb1ae4",
+                    "createdAt": "2026-12-20T22:41:12.455000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "96c789c0-6cc4-4293-b110-ba9ccd3fe490",
+                    "createdAt": "2026-12-20T22:40:51.299000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 22633379ec31451bbd22da2d04410f6b)."
+                },
+                {
+                    "id": "e9d5508a-78af-48a4-9fab-6edcf2e055a4",
+                    "createdAt": "2026-12-20T22:40:50.583000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2215154791367523065) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "c919367b-a3cc-48cd-a97b-4c7946932f69",
+                    "createdAt": "2026-12-20T22:40:50.579000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "2bffdfe8-180e-46dd-b887-90adaf3b3814",
+                    "createdAt": "2026-12-20T22:39:50.309000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "5295f78f-c55c-4769-97ee-2263be8c7e18",
+                    "createdAt": "2026-12-20T22:39:18.852000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 959eb57dd5e748d59cf6352432689edc)."
+                },
+                {
+                    "id": "0b51c0df-c53e-468b-97da-7f9b9522051b",
+                    "createdAt": "2026-12-20T22:35:34.696000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2215154791367523065) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "4eabb3a6-ec51-4faf-8dfb-43844c14cfd6",
+                    "createdAt": "2026-12-20T22:35:24.706000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "aed99ba4-1dd1-40ef-9ca7-8b18198dbb13",
+                    "createdAt": "2026-12-20T22:34:22.549000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "fe1cc651-d01f-44cf-bf96-230603fc9cbc",
+                    "createdAt": "2026-12-20T22:34:02.760000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "0f0cc93d-c4de-4aad-8783-6786e3e372b6",
+                    "createdAt": "2026-12-20T22:34:02.685000+05:30",
+                    "message": "(service shiphub-backend-api, taskSet ecs-svc/2215154791367523065) has begun draining connections on 1 tasks."
+                },
+                {
+                    "id": "bc761005-b6a7-4a92-99f1-8ac9e9f64f5f",
+                    "createdAt": "2026-12-20T22:34:02.681000+05:30",
+                    "message": "(service shiphub-backend-api) deregistered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "655f949d-597b-4534-8c65-2ba88b10c4f4",
+                    "createdAt": "2026-12-20T22:33:53.316000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task 1406a5e4214e4581b0b40b4153a0bd04)."
+                },
+                {
+                    "id": "13be8146-e8cb-4411-98c6-2b0606e61f31",
+                    "createdAt": "2026-12-20T22:32:51.318000+05:30",
+                    "message": "(service shiphub-backend-api) registered 1 targets in (target-group arn:aws:elasticloadbalancing:ap-south-1:<AWS_ACCOUNT_ID>:targetgroup/shiphub-day41-backend/a5a8324c61e11413)"
+                },
+                {
+                    "id": "fe855b7e-1847-47bb-9b9e-e0db1ad31dde",
+                    "createdAt": "2026-12-20T22:32:21.083000+05:30",
+                    "message": "(service shiphub-backend-api) has started 1 tasks: (task f9865347ace3413196a0cd37c842dcca)."
+                }
+            ],
+            "createdAt": "2026-12-20T22:32:01.688000+05:30",
+            "currentServiceRevisions": [
+                {
+                    "arn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service-revision/shiphub-day41-cluster/shiphub-backend-api/6586117005035140677",
+                    "requestedTaskCount": 1,
+                    "runningTaskCount": 1,
+                    "pendingTaskCount": 0
+                }
+            ],
+            "placementConstraints": [],
+            "placementStrategy": [],
+            "networkConfiguration": {
+                "awsvpcConfiguration": {
+                    "subnets": [
+                        "subnet-0e06b078029df14fd",
+                        "subnet-023c1a8e218e6aed5"
+                    ],
+                    "securityGroups": [
+                        "sg-0c8629606462b14df"
+                    ],
+                    "assignPublicIp": "ENABLED"
+                }
+            },
+            "healthCheckGracePeriodSeconds": 90,
+            "schedulingStrategy": "REPLICA",
+            "deploymentController": {
+                "type": "ECS"
+            },
+            "createdBy": "arn:aws:iam::<AWS_ACCOUNT_ID>:user/shiphub-sqs-app",
+            "enableECSManagedTags": false,
+            "propagateTags": "NONE",
+            "enableExecuteCommand": false,
+            "availabilityZoneRebalancing": "ENABLED",
+            "resourceManagementType": "CUSTOMER"
+        },
+        {
+            "serviceArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service/shiphub-day41-cluster/shiphub-carrier-mock",
+            "serviceName": "shiphub-carrier-mock",
+            "clusterArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:cluster/shiphub-day41-cluster",
+            "loadBalancers": [],
+            "serviceRegistries": [
+                {
+                    "registryArn": "arn:aws:servicediscovery:ap-south-1:<AWS_ACCOUNT_ID>:service/srv-ha5yrc72smennx5t"
+                }
+            ],
+            "status": "ACTIVE",
+            "desiredCount": 1,
+            "runningCount": 1,
+            "pendingCount": 0,
+            "launchType": "FARGATE",
+            "platformVersion": "LATEST",
+            "platformFamily": "Linux",
+            "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-carrier-mock:1",
+            "deploymentConfiguration": {
+                "deploymentCircuitBreaker": {
+                    "enable": true,
+                    "rollback": true,
+                    "resetOnHealthyTask": true,
+                    "thresholdConfiguration": {
+                        "type": "BOUNDED_PERCENT",
+                        "value": 50
+                    }
+                },
+                "maximumPercent": 200,
+                "minimumHealthyPercent": 100,
+                "strategy": "ROLLING",
+                "bakeTimeInMinutes": 0
+            },
+            "deployments": [
+                {
+                    "id": "ecs-svc/2760934676666499013",
+                    "status": "PRIMARY",
+                    "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-carrier-mock:1",
+                    "desiredCount": 1,
+                    "pendingCount": 0,
+                    "runningCount": 1,
+                    "failedTasks": 0,
+                    "createdAt": "2026-12-20T22:32:37.789000+05:30",
+                    "updatedAt": "2026-12-20T22:39:28.104000+05:30",
+                    "launchType": "FARGATE",
+                    "platformVersion": "1.4.0",
+                    "platformFamily": "Linux",
+                    "networkConfiguration": {
+                        "awsvpcConfiguration": {
+                            "subnets": [
+                                "subnet-0e06b078029df14fd",
+                                "subnet-023c1a8e218e6aed5"
+                            ],
+                            "securityGroups": [
+                                "sg-0ff4e9bf3fe49ba0b"
+                            ],
+                            "assignPublicIp": "ENABLED"
+                        }
+                    },
+                    "rolloutState": "COMPLETED",
+                    "rolloutStateReason": "ECS deployment ecs-svc/2760934676666499013 completed."
+                }
+            ],
+            "roleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+            "events": [
+                {
+                    "id": "46e9ab29-5d8f-4eb1-939e-e80f9a07fb8a",
+                    "createdAt": "2026-12-21T04:38:37.365000+05:30",
+                    "message": "(service shiphub-carrier-mock) has reached a steady state."
+                },
+                {
+                    "id": "ce0e72ed-0761-4f87-a7a3-8fca5f20b351",
+                    "createdAt": "2026-12-20T22:38:22.617000+05:30",
+                    "message": "(service shiphub-carrier-mock) has reached a steady state."
+                },
+                {
+                    "id": "3e9928a5-6240-4038-97fa-c9672a2c9601",
+                    "createdAt": "2026-12-20T22:38:22.616000+05:30",
+                    "message": "(service shiphub-carrier-mock) (deployment ecs-svc/2760934676666499013) deployment completed."
+                },
+                {
+                    "id": "d8ce6ddb-ac3a-4c87-833d-5aef6d76894c",
+                    "createdAt": "2026-12-20T22:36:54.692000+05:30",
+                    "message": "(service shiphub-carrier-mock) has started 1 tasks: (task 3444406a16cd4aefb3ac54f67908ad3d)."
+                },
+                {
+                    "id": "47ecd0ab-02f3-49fa-a17e-143cb16b30c8",
+                    "createdAt": "2026-12-20T22:36:23.848000+05:30",
+                    "message": "(service shiphub-carrier-mock) was unable to place a task. Reason: CannotPullContainerError: pull image manifest has been retried 7 time(s): failed to resolve ref <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:873df77c810e3d11e4a8debfc5030a7e413bf1f8: <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:873df77c810e3d11e4a8debfc5030a7e413bf1f8: not found."
+                },
+                {
+                    "id": "8cf9d5cb-bc39-4e2d-a72a-7849f8b7291a",
+                    "createdAt": "2026-12-20T22:34:57.771000+05:30",
+                    "message": "(service shiphub-carrier-mock) has started 1 tasks: (task d17cce76907048ea8108461389be490d)."
+                },
+                {
+                    "id": "518b9f00-008d-4ca5-9688-5616283850ad",
+                    "createdAt": "2026-12-20T22:34:26.726000+05:30",
+                    "message": "(service shiphub-carrier-mock) was unable to place a task. Reason: CannotPullContainerError: pull image manifest has been retried 7 time(s): failed to resolve ref <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:873df77c810e3d11e4a8debfc5030a7e413bf1f8: <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock:873df77c810e3d11e4a8debfc5030a7e413bf1f8: not found."
+                },
+                {
+                    "id": "4fa7b56f-ea53-41af-aad2-d6333f16122e",
+                    "createdAt": "2026-12-20T22:32:58.580000+05:30",
+                    "message": "(service shiphub-carrier-mock) has started 1 tasks: (task 27ba79dc43d54bd68d5231b17fe1d5b4)."
+                }
+            ],
+            "createdAt": "2026-12-20T22:32:37.789000+05:30",
+            "currentServiceRevisions": [
+                {
+                    "arn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service-revision/shiphub-day41-cluster/shiphub-carrier-mock/2760934676666499013",
+                    "requestedTaskCount": 1,
+                    "runningTaskCount": 1,
+                    "pendingTaskCount": 0
+                }
+            ],
+            "placementConstraints": [],
+            "placementStrategy": [],
+            "networkConfiguration": {
+                "awsvpcConfiguration": {
+                    "subnets": [
+                        "subnet-0e06b078029df14fd",
+                        "subnet-023c1a8e218e6aed5"
+                    ],
+                    "securityGroups": [
+                        "sg-0ff4e9bf3fe49ba0b"
+                    ],
+                    "assignPublicIp": "ENABLED"
+                }
+            },
+            "healthCheckGracePeriodSeconds": 0,
+            "schedulingStrategy": "REPLICA",
+            "deploymentController": {
+                "type": "ECS"
+            },
+            "createdBy": "arn:aws:iam::<AWS_ACCOUNT_ID>:user/shiphub-sqs-app",
+            "enableECSManagedTags": false,
+            "propagateTags": "NONE",
+            "enableExecuteCommand": false,
+            "availabilityZoneRebalancing": "ENABLED",
+            "resourceManagementType": "CUSTOMER"
+        },
+        {
+            "serviceArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service/shiphub-day41-cluster/shiphub-tracking-service",
+            "serviceName": "shiphub-tracking-service",
+            "clusterArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:cluster/shiphub-day41-cluster",
+            "loadBalancers": [],
+            "serviceRegistries": [],
+            "status": "ACTIVE",
+            "desiredCount": 1,
+            "runningCount": 1,
+            "pendingCount": 0,
+            "launchType": "FARGATE",
+            "platformVersion": "LATEST",
+            "platformFamily": "Linux",
+            "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-tracking-service:1",
+            "deploymentConfiguration": {
+                "deploymentCircuitBreaker": {
+                    "enable": true,
+                    "rollback": true,
+                    "resetOnHealthyTask": true,
+                    "thresholdConfiguration": {
+                        "type": "BOUNDED_PERCENT",
+                        "value": 50
+                    }
+                },
+                "maximumPercent": 200,
+                "minimumHealthyPercent": 100,
+                "strategy": "ROLLING",
+                "bakeTimeInMinutes": 0
+            },
+            "deployments": [
+                {
+                    "id": "ecs-svc/1376079312414545089",
+                    "status": "PRIMARY",
+                    "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-tracking-service:1",
+                    "desiredCount": 1,
+                    "pendingCount": 0,
+                    "runningCount": 1,
+                    "failedTasks": 0,
+                    "createdAt": "2026-12-21T09:11:12.734000+05:30",
+                    "updatedAt": "2026-12-21T09:12:59.217000+05:30",
+                    "launchType": "FARGATE",
+                    "platformVersion": "1.4.0",
+                    "platformFamily": "Linux",
+                    "networkConfiguration": {
+                        "awsvpcConfiguration": {
+                            "subnets": [
+                                "subnet-0e06b078029df14fd",
+                                "subnet-023c1a8e218e6aed5"
+                            ],
+                            "securityGroups": [
+                                "sg-0124c139082f85e9b"
+                            ],
+                            "assignPublicIp": "ENABLED"
+                        }
+                    },
+                    "rolloutState": "COMPLETED",
+                    "rolloutStateReason": "ECS deployment ecs-svc/1376079312414545089 completed."
+                }
+            ],
+            "roleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+            "events": [
+                {
+                    "id": "0109fbfb-1260-46f0-aa81-786a11545052",
+                    "createdAt": "2026-12-21T09:12:59.281000+05:30",
+                    "message": "(service shiphub-tracking-service) has reached a steady state."
+                },
+                {
+                    "id": "0cacf66f-b394-4167-8cd9-311b62e978ec",
+                    "createdAt": "2026-12-21T09:12:59.280000+05:30",
+                    "message": "(service shiphub-tracking-service) (deployment ecs-svc/1376079312414545089) deployment completed."
+                },
+                {
+                    "id": "04f85d31-4b56-4956-bbaa-c76a0d718fd7",
+                    "createdAt": "2026-12-21T09:11:28.384000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task 01632156fdb8456ea44f286d90d8b940)."
+                },
+                {
+                    "id": "687d234b-9274-4f7c-a38e-b8ba90d63fad",
+                    "createdAt": "2026-12-20T22:42:00.332000+05:30",
+                    "message": "(service shiphub-tracking-service) (deployment ecs-svc/8610514644200491619) deployment failed: tasks failed to start."
+                },
+                {
+                    "id": "3ea1ac19-d0b0-429d-af3e-63c194d98aeb",
+                    "createdAt": "2026-12-20T22:41:54.708000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task 474566c202e74e9b90057f2674ddce9c)."
+                },
+                {
+                    "id": "098599e5-6823-415c-9910-e289a358d25f",
+                    "createdAt": "2026-12-20T22:40:01.464000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task 13ee20669ad34b4795dae3fb5d861fb6)."
+                },
+                {
+                    "id": "d093d484-c1fa-4476-b00f-b94a37c9bc46",
+                    "createdAt": "2026-12-20T22:38:40.137000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task 577024cbafb04e5a9c19dec35cac07a9)."
+                },
+                {
+                    "id": "0b9b4028-f853-4556-90d7-ce1b4689a9f1",
+                    "createdAt": "2026-12-20T22:36:35.800000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task bf691947df3f4b1f8dc6aee417aafa08)."
+                },
+                {
+                    "id": "4e6c7095-467a-46d4-8de8-0ec66ed1cf51",
+                    "createdAt": "2026-12-20T22:36:05.102000+05:30",
+                    "message": "(service shiphub-tracking-service) was unable to place a task. Reason: CannotPullContainerError: pull image manifest has been retried 7 time(s): failed to resolve ref <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking:873df77c810e3d11e4a8debfc5030a7e413bf1f8: <AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking:873df77c810e3d11e4a8debfc5030a7e413bf1f8: not found."
+                },
+                {
+                    "id": "1ee7b1ec-bb22-405d-a4d1-221930a8b40a",
+                    "createdAt": "2026-12-20T22:34:31.756000+05:30",
+                    "message": "(service shiphub-tracking-service) has started 1 tasks: (task fea03f644a804c9ba8e06b311e7b1580)."
+                }
+            ],
+            "createdAt": "2026-12-20T22:34:14.423000+05:30",
+            "currentServiceRevisions": [
+                {
+                    "arn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service-revision/shiphub-day41-cluster/shiphub-tracking-service/1376079312414545089",
+                    "requestedTaskCount": 1,
+                    "runningTaskCount": 1,
+                    "pendingTaskCount": 0
+                }
+            ],
+            "placementConstraints": [],
+            "placementStrategy": [],
+            "networkConfiguration": {
+                "awsvpcConfiguration": {
+                    "subnets": [
+                        "subnet-0e06b078029df14fd",
+                        "subnet-023c1a8e218e6aed5"
+                    ],
+                    "securityGroups": [
+                        "sg-0124c139082f85e9b"
+                    ],
+                    "assignPublicIp": "ENABLED"
+                }
+            },
+            "healthCheckGracePeriodSeconds": 0,
+            "schedulingStrategy": "REPLICA",
+            "deploymentController": {
+                "type": "ECS"
+            },
+            "createdBy": "arn:aws:iam::<AWS_ACCOUNT_ID>:user/shiphub-sqs-app",
+            "enableECSManagedTags": false,
+            "propagateTags": "NONE",
+            "enableExecuteCommand": false,
+            "availabilityZoneRebalancing": "ENABLED",
+            "resourceManagementType": "CUSTOMER"
+        },
+        {
+            "serviceArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service/shiphub-day41-cluster/shiphub-carrier-tracking-worker",
+            "serviceName": "shiphub-carrier-tracking-worker",
+            "clusterArn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:cluster/shiphub-day41-cluster",
+            "loadBalancers": [],
+            "serviceRegistries": [],
+            "status": "ACTIVE",
+            "desiredCount": 1,
+            "runningCount": 1,
+            "pendingCount": 0,
+            "launchType": "FARGATE",
+            "platformVersion": "LATEST",
+            "platformFamily": "Linux",
+            "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-carrier-tracking-worker:1",
+            "deploymentConfiguration": {
+                "deploymentCircuitBreaker": {
+                    "enable": true,
+                    "rollback": true,
+                    "resetOnHealthyTask": true,
+                    "thresholdConfiguration": {
+                        "type": "BOUNDED_PERCENT",
+                        "value": 50
+                    }
+                },
+                "maximumPercent": 200,
+                "minimumHealthyPercent": 100,
+                "strategy": "ROLLING",
+                "bakeTimeInMinutes": 0
+            },
+            "deployments": [
+                {
+                    "id": "ecs-svc/5786350889210170631",
+                    "status": "PRIMARY",
+                    "taskDefinition": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:task-definition/shiphub-carrier-tracking-worker:1",
+                    "desiredCount": 1,
+                    "pendingCount": 0,
+                    "runningCount": 1,
+                    "failedTasks": 0,
+                    "createdAt": "2026-12-21T09:15:26.568000+05:30",
+                    "updatedAt": "2026-12-21T09:17:16.332000+05:30",
+                    "launchType": "FARGATE",
+                    "platformVersion": "1.4.0",
+                    "platformFamily": "Linux",
+                    "networkConfiguration": {
+                        "awsvpcConfiguration": {
+                            "subnets": [
+                                "subnet-0e06b078029df14fd",
+                                "subnet-023c1a8e218e6aed5"
+                            ],
+                            "securityGroups": [
+                                "sg-0124c139082f85e9b"
+                            ],
+                            "assignPublicIp": "ENABLED"
+                        }
+                    },
+                    "rolloutState": "COMPLETED",
+                    "rolloutStateReason": "ECS deployment ecs-svc/5786350889210170631 completed."
+                }
+            ],
+            "roleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+            "events": [
+                {
+                    "id": "3004b7f5-af1d-41f3-a4f7-4df65790cfab",
+                    "createdAt": "2026-12-21T09:17:16.393000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has reached a steady state."
+                },
+                {
+                    "id": "7bceb7c5-9a17-4f89-b242-4b64576d1ddc",
+                    "createdAt": "2026-12-21T09:17:16.392000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) (deployment ecs-svc/5786350889210170631) deployment completed."
+                },
+                {
+                    "id": "0a431602-0888-4742-a2af-8ae4cba305c4",
+                    "createdAt": "2026-12-21T09:15:46.011000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has started 1 tasks: (task 6e8bb9005822489dae0008fa498018d8)."
+                },
+                {
+                    "id": "c418ffa5-02ed-4977-9b3e-4bbbb26f425d",
+                    "createdAt": "2026-12-20T22:39:26.333000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) (deployment ecs-svc/6678933789981047076) deployment failed: tasks failed to start."
+                },
+                {
+                    "id": "70aab84b-6c01-4baa-ab2f-de778bca72c0",
+                    "createdAt": "2026-12-20T22:39:21.260000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has started 1 tasks: (task b08bb5379e614ffcb9718258a8ab8e98)."
+                },
+                {
+                    "id": "7f4eee19-af1d-4713-8074-280334279b70",
+                    "createdAt": "2026-12-20T22:37:52.763000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has started 1 tasks: (task 5270607709534dc1a3265e488a9d5a6b)."
+                },
+                {
+                    "id": "ba6970eb-691a-499a-a87e-1e35095aa033",
+                    "createdAt": "2026-12-20T22:36:34.731000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has started 1 tasks: (task 245bcaffb6084d91b26946ae22e6b3e7)."
+                },
+                {
+                    "id": "10a80b70-b1f2-4f7a-b5d7-c94e6900cb43",
+                    "createdAt": "2026-12-20T22:35:06.244000+05:30",
+                    "message": "(service shiphub-carrier-tracking-worker) has started 1 tasks: (task 3075efb002184951bf4c6eafa7d1ed25)."
+                }
+            ],
+            "createdAt": "2026-12-20T22:34:46.335000+05:30",
+            "currentServiceRevisions": [
+                {
+                    "arn": "arn:aws:ecs:ap-south-1:<AWS_ACCOUNT_ID>:service-revision/shiphub-day41-cluster/shiphub-carrier-tracking-worker/5786350889210170631",
+                    "requestedTaskCount": 1,
+                    "runningTaskCount": 1,
+                    "pendingTaskCount": 0
+                }
+            ],
+            "placementConstraints": [],
+            "placementStrategy": [],
+            "networkConfiguration": {
+                "awsvpcConfiguration": {
+                    "subnets": [
+                        "subnet-0e06b078029df14fd",
+                        "subnet-023c1a8e218e6aed5"
+                    ],
+                    "securityGroups": [
+                        "sg-0124c139082f85e9b"
+                    ],
+                    "assignPublicIp": "ENABLED"
+                }
+            },
+            "healthCheckGracePeriodSeconds": 0,
+            "schedulingStrategy": "REPLICA",
+            "deploymentController": {
+                "type": "ECS"
+            },
+            "createdBy": "arn:aws:iam::<AWS_ACCOUNT_ID>:user/shiphub-sqs-app",
+            "enableECSManagedTags": false,
+            "propagateTags": "NONE",
+            "enableExecuteCommand": false,
+            "availabilityZoneRebalancing": "ENABLED",
+            "resourceManagementType": "CUSTOMER"
+        }
+    ],
+    "failures": []
+}
