@@ -105,6 +105,10 @@ jobs:
             shiphub-carrier-mock/package-lock.json
             shiphub-tracking/package-lock.json
 
+      - name: Validate operational runbook and alarm mappings
+        run: npm run docs:validate && npm run docs:test
+        working-directory: shiphub-backend
+
       - name: Install backend dependencies
         run: npm ci
         working-directory: shiphub-backend
@@ -281,6 +285,7 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_STACK_NAME: ShipHub-Day41
+      ALARM_NOTIFICATION_EMAIL: ${{ vars.ALARM_NOTIFICATION_EMAIL }}
 
     steps:
       - name: Checkout repository
@@ -352,18 +357,13 @@ jobs:
 
           echo "Cloud Map lookup complete; CloudFormation will create any missing namespace or service."
 
-          aws cloudformation deploy \
-            --template-file infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml \
-            --stack-name "$AWS_STACK_NAME" \
-            --parameter-overrides \
-              ExistingPrivateNamespaceId="$NAMESPACE_ID" \
-              ExistingBackendDiscoveryServiceArn="$BACKEND_DISCOVERY_ARN" \
-              ExistingCarrierMockDiscoveryServiceArn="$CARRIER_DISCOVERY_ARN" \
-              ExistingProductionLabelsBucketName="$LABELS_BUCKET_NAME" \
-            --capabilities CAPABILITY_NAMED_IAM \
-            --no-fail-on-empty-changeset \
-            --region "$AWS_REGION"
+          export EXISTING_PRIVATE_NAMESPACE_ID="$NAMESPACE_ID"
+          export EXISTING_BACKEND_DISCOVERY_ARN="$BACKEND_DISCOVERY_ARN"
+          export EXISTING_CARRIER_DISCOVERY_ARN="$CARRIER_DISCOVERY_ARN"
+          export EXISTING_LABELS_BUCKET_NAME="$LABELS_BUCKET_NAME"
+          bash infra/aws/deploy/cloudformation/day41/deploy-stack.sh
 
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           stack_output() {
             aws cloudformation describe-stacks \
               --stack-name "$AWS_STACK_NAME" \
@@ -371,6 +371,23 @@ jobs:
               --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" \
               --output text
           }
+          ALB_DIMENSION=$(stack_output LoadBalancerFullName)
+          TARGET_GROUP_DIMENSION=$(stack_output BackendTargetGroupFullName)
+          if [ -z "$ALB_DIMENSION" ] || [ "$ALB_DIMENSION" = None ] || \
+             [ -z "$TARGET_GROUP_DIMENSION" ] || [ "$TARGET_GROUP_DIMENSION" = None ]; then
+            echo "ERROR: ALB or target group metric dimension is missing from CloudFormation outputs."
+            exit 1
+          fi
+          sed \
+            -e "s|<AWS_ACCOUNT_ID>|$ACCOUNT_ID|g" \
+            -e "s|<ALB_DIMENSION>|$ALB_DIMENSION|g" \
+            -e "s|<TARGET_GROUP_DIMENSION>|$TARGET_GROUP_DIMENSION|g" \
+            infra/aws/deploy/observability/day42/shiphub-day44-dashboard.json \
+            > /tmp/shiphub-day44-dashboard.json
+          aws cloudwatch put-dashboard \
+            --dashboard-name ShipHub-Day42 \
+            --dashboard-body file:///tmp/shiphub-day44-dashboard.json \
+            --region "$AWS_REGION"
 
           PUBLIC_SUBNET_A=
           PUBLIC_SUBNET_B=

@@ -1,9 +1,9 @@
 {
     "Stacks": [
         {
-            "StackId": "arn:aws:cloudformation:ap-south-1:736252382700:stack/ShipHub-Day41/6b324c10-fc8e-11f1-b9cc-02ffe57d820b",
+            "StackId": "arn:aws:cloudformation:ap-south-1:<AWS_ACCOUNT_ID>:stack/ShipHub-Day41/6b324c10-fc8e-11f1-b9cc-02ffe57d820b",
             "StackName": "ShipHub-Day41",
-            "ChangeSetId": "arn:aws:cloudformation:ap-south-1:736252382700:changeSet/day41-final-review/90b8ac0a-f8df-45da-8cf3-3455cf442a1f",
+            "ChangeSetId": "arn:aws:cloudformation:ap-south-1:<AWS_ACCOUNT_ID>:changeSet/day41-final-review/90b8ac0a-f8df-45da-8cf3-3455cf442a1f",
             "Description": "ShipHub Day 41 - ECS Fargate deployment in ap-south-1",
             "Parameters": [
                 {
@@ -35,7 +35,7 @@
             "Outputs": [
                 {
                     "OutputKey": "OrderTrackingQueueURL",
-                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-order-to-tracking"
+                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
                 },
                 {
                     "OutputKey": "DatabasePrivateSubnetBId",
@@ -44,21 +44,21 @@
                 },
                 {
                     "OutputKey": "BackendTaskRoleArn",
-                    "OutputValue": "arn:aws:iam::736252382700:role/ShipHubDay41-BackendTaskRole",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-BackendTaskRole",
                     "Description": "Backend API application task role"
                 },
                 {
                     "OutputKey": "CarrierTrackingQueueURL",
-                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/736252382700/shiphub-prod-carrier-tracking-events"
+                    "OutputValue": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-carrier-tracking-events"
                 },
                 {
                     "OutputKey": "ECSExecutionRoleArn",
-                    "OutputValue": "arn:aws:iam::736252382700:role/ShipHubDay41-ExecutionRole",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-ExecutionRole",
                     "Description": "Shared ECS task execution role"
                 },
                 {
                     "OutputKey": "MigrationTaskRoleArn",
-                    "OutputValue": "arn:aws:iam::736252382700:role/ShipHubDay41-MigrationTaskRole",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-MigrationTaskRole",
                     "Description": "Database migration task role"
                 },
                 {
@@ -68,11 +68,11 @@
                 },
                 {
                     "OutputKey": "TrackingECRRepositoryURI",
-                    "OutputValue": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking"
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-tracking"
                 },
                 {
                     "OutputKey": "TrackingServiceTaskRoleArn",
-                    "OutputValue": "arn:aws:iam::736252382700:role/ShipHubDay41-TrackingTaskRole",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-TrackingTaskRole",
                     "Description": "Tracking service application task role"
                 },
                 {
@@ -82,16 +82,16 @@
                 },
                 {
                     "OutputKey": "CarrierMockECRRepositoryURI",
-                    "OutputValue": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock"
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-carrier-mock"
                 },
                 {
                     "OutputKey": "CarrierTrackingWorkerTaskRoleArn",
-                    "OutputValue": "arn:aws:iam::736252382700:role/ShipHubDay41-CarrierWorkerRole",
+                    "OutputValue": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ShipHubDay41-CarrierWorkerRole",
                     "Description": "Carrier tracking worker task role"
                 },
                 {
                     "OutputKey": "BackendECRRepositoryURI",
-                    "OutputValue": "736252382700.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend"
+                    "OutputValue": "<AWS_ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/shiphub-backend"
                 },
                 {
                     "OutputKey": "ECSClusterName",
@@ -104,7 +104,7 @@
                 },
                 {
                     "OutputKey": "ProductionLabelsBucketName",
-                    "OutputValue": "shiphub-prod-labels-736252382700"
+                    "OutputValue": "shiphub-prod-labels-<AWS_ACCOUNT_ID>"
                 },
                 {
                     "OutputKey": "DatabaseEndpoint",

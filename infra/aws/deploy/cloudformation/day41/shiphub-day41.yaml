@@ -33,10 +33,17 @@ Parameters:
     Type: String
     Description: Existing encrypted ShipHub labels bucket retained from the previous deployment
 
+  AlarmNotificationEmail:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional operations email endpoint for the ShipHub alarm SNS topic; confirm the subscription from the email AWS sends
+
 Conditions:
   CreatePrivateNamespace: !Equals [!Ref ExistingPrivateNamespaceId, ""]
   CreateBackendDiscoveryService: !Equals [!Ref ExistingBackendDiscoveryServiceArn, ""]
   CreateCarrierMockDiscoveryService: !Equals [!Ref ExistingCarrierMockDiscoveryServiceArn, ""]
+  CreateAlarmEmailSubscription: !Not [!Equals [!Ref AlarmNotificationEmail, ""]]
 
 Resources:
 
@@ -268,6 +275,8 @@ Resources:
           Value: shiphub-day41-postgres
     # Backend Docker image repository
   BackendECRRepository:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: shiphub-backend
@@ -279,6 +288,8 @@ Resources:
 
   # Tracking service Docker image repository
   TrackingECRRepository:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: shiphub-tracking
@@ -290,6 +301,8 @@ Resources:
 
   # Carrier mock Docker image repository
   CarrierMockECRRepository:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: shiphub-carrier-mock
@@ -321,6 +334,8 @@ Resources:
 
   # Dead-letter queue for order tracking events
   OrderTrackingDLQ:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Type: AWS::SQS::Queue
     Properties:
       QueueName: shiphub-prod-order-to-tracking-dlq
@@ -329,6 +344,8 @@ Resources:
 
   # Main order tracking queue
   OrderTrackingQueue:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Type: AWS::SQS::Queue
     Properties:
       QueueName: shiphub-prod-order-to-tracking
@@ -604,6 +621,298 @@ Resources:
                   - sqs:DeleteMessage
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt OrderTrackingQueue.Arn
+
+  # Day 44 operational notifications and alarms. Existing named DLQ alarms are
+  # auto-imported by the deployment workflow before CloudFormation updates them.
+  ShipHubAlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: shiphub-day44-operations
+      DisplayName: ShipHub operations alarms
+
+  ShipHubAlarmTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref ShipHubAlarmTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudWatchAlarmsToPublish
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref ShipHubAlarmTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ShipHub-*"
+
+  ShipHubAlarmEmailSubscription:
+    Condition: CreateAlarmEmailSubscription
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref ShipHubAlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmNotificationEmail
+
+  BackendRunningTasksZeroAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Backend-RunningTasks-Zero
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-backend-running-tasks-zero | FIRST COMMAND: aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-backend-api --region ap-south-1"
+      Namespace: ECS/ContainerInsights
+      MetricName: RunningTaskCount
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ShipHubECSCluster
+        - Name: ServiceName
+          Value: shiphub-backend-api
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  TrackingRunningTasksZeroAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Tracking-RunningTasks-Zero
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-tracking-running-tasks-zero | FIRST COMMAND: aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-tracking-service --region ap-south-1"
+      Namespace: ECS/ContainerInsights
+      MetricName: RunningTaskCount
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ShipHubECSCluster
+        - Name: ServiceName
+          Value: shiphub-tracking-service
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  CarrierMockRunningTasksZeroAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Carrier-Mock-RunningTasks-Zero
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-carrier-mock-running-tasks-zero | FIRST COMMAND: aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-carrier-mock --region ap-south-1"
+      Namespace: ECS/ContainerInsights
+      MetricName: RunningTaskCount
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ShipHubECSCluster
+        - Name: ServiceName
+          Value: shiphub-carrier-mock
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  CarrierWorkerRunningTasksZeroAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Carrier-Worker-RunningTasks-Zero
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-carrier-worker-running-tasks-zero | FIRST COMMAND: aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-carrier-tracking-worker --region ap-south-1"
+      Namespace: ECS/ContainerInsights
+      MetricName: RunningTaskCount
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ShipHubECSCluster
+        - Name: ServiceName
+          Value: shiphub-carrier-tracking-worker
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  CarrierTrackingDLQAlarm:
+    DeletionPolicy: Retain
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Carrier-Tracking-DLQ-NotEmpty
+      AlarmDescription: !Sub "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-carrier-tracking-dlq-not-empty | FIRST COMMAND: aws sqs get-queue-attributes --queue-url https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/shiphub-prod-carrier-tracking-dlq --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --region ${AWS::Region}"
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: shiphub-prod-carrier-tracking-dlq
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  OrderTrackingDLQAlarm:
+    DeletionPolicy: Retain
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Order-Tracking-DLQ-NotEmpty
+      AlarmDescription: !Sub "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-order-tracking-dlq-not-empty | FIRST COMMAND: aws sqs get-queue-attributes --queue-url https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/shiphub-prod-order-to-tracking-dlq --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --region ${AWS::Region}"
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: shiphub-prod-order-to-tracking-dlq
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  OrderTrackingQueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Order-Tracking-Message-Age
+      AlarmDescription: !Sub "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-order-tracking-message-age | FIRST COMMAND: aws sqs get-queue-attributes --queue-url https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/shiphub-prod-order-to-tracking --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --region ${AWS::Region}"
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: shiphub-prod-order-to-tracking
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 300
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  CarrierTrackingQueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Carrier-Tracking-Message-Age
+      AlarmDescription: !Sub "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-carrier-tracking-message-age | FIRST COMMAND: aws sqs get-queue-attributes --queue-url https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/shiphub-prod-carrier-tracking-events --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --region ${AWS::Region}"
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: shiphub-prod-carrier-tracking-events
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 300
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  BackendTarget5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Backend-Target-5XX
+      AlarmDescription: 'RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-backend-target-5xx | FIRST COMMAND: aws cloudwatch get-metric-statistics --namespace AWS/ApplicationELB --metric-name HTTPCode_Target_5XX_Count --dimensions Name=LoadBalancer,Value=$LB_DIMENSION Name=TargetGroup,Value=$TARGET_GROUP_DIMENSION --start-time "$START_TIME" --end-time "$END_TIME" --period 60 --statistics Sum --region ap-south-1'
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt ShipHubLoadBalancer.LoadBalancerFullName
+        - Name: TargetGroup
+          Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  BackendUnhealthyTargetAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Backend-Unhealthy-Targets
+      AlarmDescription: 'RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-backend-unhealthy-targets | FIRST COMMAND: aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --region ap-south-1'
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt ShipHubLoadBalancer.LoadBalancerFullName
+        - Name: TargetGroup
+          Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  BackendCpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Backend-CPU-High
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-backend-cpu-high | FIRST COMMAND: aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-backend-api --region ap-south-1"
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ShipHubECSCluster
+        - Name: ServiceName
+          Value: shiphub-backend-api
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
+
+  PostgresCpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ShipHub-Postgres-CPU-High
+      AlarmDescription: "RUNBOOK: docs/RUNBOOK.md#shiphub-alarm-postgres-cpu-high | FIRST COMMAND: aws rds describe-db-instances --db-instance-identifier shiphub-day41-postgres --region ap-south-1 --query 'DBInstances[0].{Status:DBInstanceStatus,Class:DBInstanceClass}' --output table"
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: shiphub-day41-postgres
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ShipHubAlarmTopic]
+      OKActions: [!Ref ShipHubAlarmTopic]
   # Carrier mock task role: no AWS API permissions required
   CarrierMockTaskRole:
     Type: AWS::IAM::Role
@@ -731,6 +1040,10 @@ Outputs:
     Description: Public ALB DNS name
     Value: !GetAtt ShipHubLoadBalancer.DNSName
 
+  LoadBalancerFullName:
+    Description: Application Load Balancer CloudWatch metric dimension
+    Value: !GetAtt ShipHubLoadBalancer.LoadBalancerFullName
+
   BackendECRRepositoryURI:
     Value: !GetAtt BackendECRRepository.RepositoryUri
 
@@ -767,3 +1080,10 @@ Outputs:
   BackendTargetGroupArn:
     Description: Backend API ALB target group
     Value: !Ref BackendTargetGroup
+
+  BackendTargetGroupFullName:
+    Description: Backend target group CloudWatch metric dimension
+    Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+  AlarmTopicArn:
+    Description: SNS topic used by ShipHub operational CloudWatch alarms
+    Value: !Ref ShipHubAlarmTopic

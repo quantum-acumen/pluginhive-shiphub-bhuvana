@@ -19,7 +19,7 @@
             "AWS/ApplicationELB",
             "RequestCount",
             "LoadBalancer",
-            "app/shiphub-day41-alb/cf1b564061526d4b",
+            "<ALB_DIMENSION>",
             {
               "stat": "Sum",
               "label": "Requests"
@@ -215,9 +215,9 @@
             "AWS/ApplicationELB",
             "HealthyHostCount",
             "TargetGroup",
-            "targetgroup/shiphub-day41-backend/a5a8324c61e11413",
+            "<TARGET_GROUP_DIMENSION>",
             "LoadBalancer",
-            "app/shiphub-day41-alb/cf1b564061526d4b",
+            "<ALB_DIMENSION>",
             {
               "stat": "Average",
               "label": "ALB Healthy Hosts"
@@ -512,8 +512,18 @@
       "properties": {
         "title": "ShipHub CloudWatch Alarms",
         "alarms": [
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Backend-RunningTasks-Zero",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Tracking-RunningTasks-Zero",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Mock-RunningTasks-Zero",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Worker-RunningTasks-Zero",
           "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Tracking-DLQ-NotEmpty",
-          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Order-Tracking-DLQ-NotEmpty"
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Order-Tracking-DLQ-NotEmpty",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Order-Tracking-Message-Age",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Carrier-Tracking-Message-Age",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Backend-Target-5XX",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Backend-Unhealthy-Targets",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Backend-CPU-High",
+          "arn:aws:cloudwatch:ap-south-1:<AWS_ACCOUNT_ID>:alarm:ShipHub-Postgres-CPU-High"
         ]
       }
     }

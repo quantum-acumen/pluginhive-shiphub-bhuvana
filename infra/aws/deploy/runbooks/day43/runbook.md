@@ -96,7 +96,7 @@ not explain the 502 in the earlier matched after-change run.
 
 | Check | Command or evidence | Result |
 |---|---|---|
-| AWS identity | `aws sts get-caller-identity --region ap-south-1` | PASS. Account `736252382700`; IAM user `shiphub-sqs-app`. |
+| AWS identity | `aws sts get-caller-identity --region ap-south-1` | PASS. Account `<AWS_ACCOUNT_ID>`; IAM user `shiphub-sqs-app`. |
 | ECS service state | `aws ecs describe-services --cluster shiphub-day41-cluster --services shiphub-backend-api shiphub-tracking-service shiphub-carrier-mock shiphub-carrier-tracking-worker --region ap-south-1` | PASS, read-only. All four services ACTIVE, desired/running 1/1, with one PRIMARY deployment. |
 | Backend liveness | `curl -i http://shiphub-day41-alb-718167611.ap-south-1.elb.amazonaws.com/health/live` | PASS, HTTP 200 at 2026-12-24 12:11:15 UTC. |
 | Backend readiness | `curl -i http://shiphub-day41-alb-718167611.ap-south-1.elb.amazonaws.com/health/ready` | PASS, HTTP 200 at 2026-12-24 12:11:04 UTC. MongoDB, PostgreSQL, carrier tracking queue, and order tracking queue reported connected. |
@@ -542,7 +542,7 @@ repositories and their images were deleted. Verification returned no ECS
 clusters, RDS instances or clusters, load balancers, running EC2 instances,
 available NAT gateways, available VPC endpoints, ECR repositories, or allocated
 public IPv4 addresses in the region. The retained labels bucket
-`shiphub-prod-labels-736252382700` and CloudWatch log storage may still incur
+`shiphub-prod-labels-<AWS_ACCOUNT_ID>` and CloudWatch log storage may still incur
 storage charges; these are not hourly compute resources. No account-wide claim
 is made about unrelated resources in the region.
 
