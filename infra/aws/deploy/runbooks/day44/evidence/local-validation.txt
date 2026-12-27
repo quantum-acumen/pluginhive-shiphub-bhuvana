@@ -1,0 +1,76 @@
+ShipHub Day 44 local validation
+Date: 2026-12-26
+Scope: local-only Docker Compose, test databases, and LocalStack; no AWS
+resources were changed by these checks.
+
+Documentation and alarm mapping
+-------------------------------
+- npm run docs:validate: PASS (12 alarms, 12 mapped runbook sections, five
+  recipes, dashboard JSON valid).
+- npm run docs:test: PASS (7/7 tests).
+- git diff --check: PASS.
+
+Application and existing test suites
+------------------------------------
+- Docker Compose local application readiness: PASS. `/health/ready` returned
+  `ready`; MongoDB, PostgreSQL, carrier-tracking queue, and order-tracking
+  queue were connected.
+- Local carrier mock health: PASS (`/health` returned `healthy`).
+- Backend lint: PASS, with four existing warnings and no errors.
+- Backend unit/integration: PASS (16/16 suites, 156/156 tests).
+- Backend E2E: PASS (1/1 suite, 1/1 test). The temporary E2E S3 bucket was
+  deleted by test cleanup.
+- Carrier mock tests: PASS (4/4).
+- Frontend lint and production build: PASS.
+- Seller-password migration/idempotency: PASS; migration ran twice against
+  the isolated local `shiphub_migration_test` database and
+  `password_hash` was verified as `text`.
+- Deployment-plan checks: PASS for five task-definition JSON files, immutable
+  image tags, required roles/health checks, and secret-reference paths.
+
+Not yet verified
+----------------
+- Earlier GitHub Actions run: test/build and AWS deployment-plan jobs passed.
+  CloudFormation then failed to create two target-group alarms because the
+  GitHub OIDC role lacks `elasticloadbalancing:DescribeTargetGroupAttributes`.
+  The failed stack and DB were removed after an encrypted manual snapshot was
+  verified available. The target-group describe permission was subsequently
+  added to the GitHub OIDC deployment role.
+- On 2026-12-27, a subsequent deployment reached CloudFormation
+  `IMPORT_COMPLETE`. The final encrypted snapshot became available before
+  teardown. ECS dependency cleanup and final resource checks are recorded in
+  `aws-teardown-verification.txt`. No live-application smoke-test transcript
+  was captured for that deployment.
+- An independent peer review has not been performed. The Day 44 assignment
+  review request was subsequently satisfied with an explicitly labeled
+  self-guided operator simulation; its findings and documentation changes are
+  recorded in `pr-description-evidence.md` and `docs/RUNBOOK.md`.
+- Secret rotation was not executed. The recipe is documented; the AWS
+  environment was torn down and the recipe's shared production-labelled SSM
+  parameter was not changed.
+
+Fresh local smoke check — 2026-12-27
+------------------------------------
+- Started the local Compose application after Docker Desktop became available.
+- The first backend readiness request returned HTTP 503 because the disposable
+  LocalStack instance had not yet been initialized with its two configured
+  SQS queues. Created `shiphub-day43-carrier-tracking-events` and
+  `shiphub-day43-order-to-tracking` in LocalStack; no AWS resources were used.
+- Backend `GET /health/live`: passed (`alive`).
+- Backend `GET /health/ready`: passed (`ready`; MongoDB, PostgreSQL, and both
+  SQS queues connected).
+- Carrier mock `GET /health`: passed (HTTP 200, `healthy`).
+- Tracking service `GET /health/ready`: passed (HTTP 200, `ready`; both MongoDB
+  checks and the order-tracking queue connected).
+- The local smoke check passed. It does not claim an application smoke test
+  against the AWS deployment, which was torn down after verification.
+
+Runbook review checks — 2026-12-27
+---------------------------------
+- `npm run docs:validate`: PASS (12 alarm definitions, 12 mapped sections,
+  five recipes, valid dashboard JSON).
+- `npm run docs:test`: PASS (9/9 tests). Coverage includes the full required
+  structure in every alarm section and correct metric ARN/time initialization.
+- `git diff --check`: PASS.
+- No AWS resources were started or changed for this review; the stack remains
+  recorded as torn down in `aws-teardown-verification.txt`.

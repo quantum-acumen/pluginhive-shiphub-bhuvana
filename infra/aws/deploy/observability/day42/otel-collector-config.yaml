@@ -1,0 +1,66 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: ${env:OTEL_PROMETHEUS_JOB}
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["${env:OTEL_PROMETHEUS_TARGET}"]
+              labels:
+                service: ${env:OTEL_SERVICE_NAME}
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 50
+
+exporters:
+  awsxray:
+    region: ${env:AWS_REGION}
+    indexed_attributes:
+      - correlationId
+
+  awsemf:
+    region: ${env:AWS_REGION}
+    namespace: ShipHub/ApplicationMetrics
+    log_group_name: /aws/shiphub/application-metrics
+    log_stream_name: ${env:OTEL_SERVICE_NAME}
+    dimension_rollup_option: NoDimensionRollup
+    metric_declarations:
+      - dimensions: [[service]]
+        metric_name_selectors:
+          - "^shiphub_orders_created_total$"
+          - "^shiphub_errors_total$"
+          - "^shiphub_order_created_publish_failures_total$"
+          - "^shiphub_order_updated_publish_failures_total$"
+          - "^shiphub_rate_cache_hits_total$"
+          - "^shiphub_rate_cache_misses_total$"
+          - "^shiphub_labels_created_total$"
+          - "^shiphub_webhook_processing_errors_total$"
+          - "^shiphub_sqs_queue_depth$"
+          - "^shiphub_tracking_event_processing_errors_total$"
+          - "^shiphub_tracking_events_processed_total$"
+          - "^shiphub_tracking_events_within_slo_total$"
+          - "^shiphub_projection_lag_seconds$"
+          - "^shiphub_search_index_lag_seconds$"
+      - dimensions: [[service, status_class]]
+        metric_name_selectors:
+          - "^shiphub_carrier_mock_requests_total$"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [awsxray]
+    metrics:
+      receivers: [prometheus]
+      processors: [batch]
+      exporters: [awsemf]

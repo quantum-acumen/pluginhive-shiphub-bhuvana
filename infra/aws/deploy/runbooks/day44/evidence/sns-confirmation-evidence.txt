@@ -1,0 +1,26 @@
+ShipHub Day 44 SNS email confirmation
+Date: 2026-12-26
+Region: ap-south-1
+Account ID and email endpoint omitted.
+
+CloudFormation
+--------------
+The latest ShipHub-Day41 operation reported IMPORT_COMPLETE after the two
+retained DLQ alarms were imported. The stack-managed email subscription
+resource reported CREATE_COMPLETE.
+
+SNS console
+-----------
+The Subscriptions page showed the stack-managed subscription as Confirmed.
+Its subscription ID suffix matched the CloudFormation physical ID:
+9c42f4a7-6cb1-4431-b48c-c3bbd2b64ec2.
+
+The page also showed one additional subscription for the same topic and
+endpoint as Pending confirmation. That duplicate was not active. Both the
+confirmed stack-managed subscription and the pending duplicate were removed
+when the stack-owned SNS topic was deleted during final teardown.
+
+The endpoint owner confirmed the stack-managed subscription before teardown.
+This evidence confirms the subscription state; it does not record an
+end-to-end alarm notification test. The endpoint is not currently subscribed
+to an active ShipHub topic because the environment was torn down.

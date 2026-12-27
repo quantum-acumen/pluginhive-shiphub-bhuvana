@@ -12,7 +12,9 @@
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand",
     "worker": "node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --import ./instrumentation.js workers/carrierTrackingWorker.js",
     "migrate:all": "node migrations/run-all.js",
-    "verify:deploy": "node scripts/verify-deployment.mjs"
+    "verify:deploy": "node scripts/verify-deployment.mjs",
+    "docs:validate": "node ../scripts/validate-runbook.js",
+    "docs:test": "node ../scripts/validate-runbook.test.js"
   },
   "keywords": [],
   "author": "",

@@ -18,6 +18,7 @@ const postgresConfig = {
     database: process.env.PG_DATABASE,
     user: process.env.PG_USER,
     password,
+    idleTimeoutMillis: 300000,
     ...getPostgresTlsConfig()
 };
 

@@ -4,6 +4,18 @@ ShipHub is a full-stack shipping management application that helps manage seller
 
 The application provides order management, seller and carrier management, shipping rate comparison, shipping label generation, manifest creation, shipment tracking, and authentication. It integrates REST APIs, GraphQL, MongoDB, PostgreSQL, and a mock carrier service.
 
+## Start Here
+
+- **Project overview and architecture:** [Application Architecture](#3-application-architecture).
+- **Prerequisites and local setup:** [Prerequisites](#5-prerequisites), [Environment Configuration](#6-environment-configuration), and [Running the Application](#7-running-the-application).
+- **Tests and builds:** [Testing](#18-testing), [backend package scripts](shiphub-backend/package.json), and the [CI workflow](.github/workflows/ci.yml).
+- **AWS deployment:** [Day 41 CloudFormation](infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml) and [deployment workflow](.github/workflows/ci.yml). Deployment runs only when the existing workflow conditions and AWS variables are enabled.
+- **Monitoring:** [Day 44 dashboard definition](infra/aws/deploy/observability/day42/shiphub-day44-dashboard.json).
+- **Operations:** [Day 44 incident runbook](docs/RUNBOOK.md) and [production-readiness checklist](docs/PRODUCTION-READINESS.md).
+- **AWS cost and cleanup review:** [docs/CLEANUP-REVIEW.md](docs/CLEANUP-REVIEW.md).
+- **Performance evidence:** [Day 43 runbook](infra/aws/deploy/runbooks/day43/runbook.md).
+- **Cleanup evidence:** the Day 44 hourly environment teardown is recorded in [docs/CLEANUP-REVIEW.md](docs/CLEANUP-REVIEW.md). Retained queues, ECR images, the final RDS snapshot, shared S3 bucket, and CloudWatch logs may still incur storage or request charges.
+
 ## Table of Contents
 
 1. [Features](#1-features)
@@ -2119,15 +2131,15 @@ The following AWS resources were configured in the sandbox account.
 
 **Main Queue URL:**
 
-`https://sqs.ap-south-2.amazonaws.com/736252382700/shiphub-dev-carrier-tracking-events`
+`https://sqs.ap-south-2/<AWS_ACCOUNT_ID>/shiphub-dev-carrier-tracking-events`
 
 **Main Queue ARN:**
 
-`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events`
+`arn:aws:sqs:ap-south-2:<AWS_ACCOUNT_ID>:shiphub-dev-carrier-tracking-events`
 
 **DLQ ARN:**
 
-`arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq`
+`arn:aws:sqs:ap-south-2:<AWS_ACCOUNT_ID>:shiphub-dev-carrier-tracking-dlq`
 
 Messages that repeatedly fail processing are automatically moved to the DLQ after the configured maximum receive count.
 
@@ -2340,9 +2352,10 @@ The main queue's redrive policy sends messages to the DLQ after the configured m
 Example redrive command:
 
 ```bash
+AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 aws sqs start-message-move-task \
-  --source-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-dlq \
-  --destination-arn arn:aws:sqs:ap-south-2:736252382700:shiphub-dev-carrier-tracking-events \
+  --source-arn "arn:aws:sqs:ap-south-2:${AWS_ACCOUNT_ID}:shiphub-dev-carrier-tracking-dlq" \
+  --destination-arn "arn:aws:sqs:ap-south-2:${AWS_ACCOUNT_ID}:shiphub-dev-carrier-tracking-events" \
   --region ap-south-2
 ```
 
