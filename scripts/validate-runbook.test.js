@@ -65,3 +65,28 @@ test('alarm description without FIRST COMMAND fails validation', () => {
   const dashboard = fs.readFileSync(`${root}/infra/aws/deploy/observability/day42/shiphub-day44-dashboard.json`, 'utf8');
   assert.match(validateSources({ root, template, runbook, dashboard }).errors.join('\n'), /AlarmDescription must start with RUNBOOK and FIRST COMMAND/);
 });
+
+test('every alarm section has impact, expectation, numbered steps and recovery confirmation', () => {
+  const root = require('node:path').resolve(__dirname, '..');
+  const fs = require('node:fs');
+  const template = fs.readFileSync(`${root}/infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml`, 'utf8');
+  const runbook = fs.readFileSync(`${root}/docs/RUNBOOK.md`, 'utf8').replace(
+    '**Confirm recovery:** desired and running counts meet the approved value, readiness returns success, targets are healthy, and the alarm returns to `OK`. Do not run recovery commands during a planned teardown.',
+    'Recovery checked.'
+  );
+  const dashboard = fs.readFileSync(`${root}/infra/aws/deploy/observability/day42/shiphub-day44-dashboard.json`, 'utf8');
+  assert.match(validateSources({ root, template, runbook, dashboard }).errors.join('\n'), /ShipHub-Backend-RunningTasks-Zero: runbook section #shiphub-alarm-backend-running-tasks-zero is missing recovery confirmation/);
+});
+
+test('runbook initializes valid CloudWatch dimensions and metric time bounds', () => {
+  const root = require('node:path').resolve(__dirname, '..');
+  const fs = require('node:fs');
+  const runbook = fs.readFileSync(`${root}/docs/RUNBOOK.md`, 'utf8');
+  assert.match(runbook, /LB_DIMENSION="\$\{ALB_ARN#\*:loadbalancer\/\}"/);
+  assert.match(runbook, /TARGET_GROUP_DIMENSION="\$\{TARGET_GROUP_ARN##\*:\}"/);
+  const startDefinition = runbook.indexOf('export START_TIME=');
+  const endDefinition = runbook.indexOf('export END_TIME=');
+  const firstMetricUse = runbook.indexOf('--start-time "$START_TIME"');
+  assert.ok(startDefinition >= 0 && endDefinition > startDefinition);
+  assert.ok(firstMetricUse > endDefinition, 'metric range is defined before a command uses it');
+});

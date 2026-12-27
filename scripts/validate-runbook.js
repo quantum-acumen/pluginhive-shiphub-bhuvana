@@ -8,10 +8,11 @@ const ALARM_TYPES = new Set(['AWS::CloudWatch::Alarm']);
 const SUPPORTED_AWS = new Set([
   'sts get-caller-identity', 'configure list',
   'cloudwatch describe-alarms', 'cloudwatch get-metric-statistics', 'cloudwatch list-metrics',
-  'ecs describe-services', 'ecs describe-task-definition', 'ecs list-tasks',
+  'ecs describe-services', 'ecs describe-task-definition', 'ecs describe-tasks', 'ecs list-tasks',
   'ecs register-task-definition', 'ecs update-service', 'ecs wait',
   'elbv2 describe-load-balancers', 'elbv2 describe-target-groups', 'elbv2 describe-target-health', 'logs tail', 'rds describe-db-instances',
-  'sqs get-queue-url', 'sqs get-queue-attributes', 'cloudformation describe-stacks',
+  'sqs get-queue-url', 'sqs get-queue-attributes', 'sqs start-message-move-task',
+  'sqs list-message-move-tasks', 'sqs cancel-message-move-task', 'cloudformation describe-stacks',
   'cloudformation describe-stack-resources', 'cloudformation delete-stack', 'cloudformation wait',
   'rds create-db-snapshot', 'rds describe-db-snapshots', 'rds delete-db-instance', 'rds wait',
   'ssm get-parameter', 'ssm put-parameter',
@@ -41,6 +42,14 @@ function runbookSections(runbook) {
   return new Set([...runbook.matchAll(/<a\s+id="([a-z0-9-]+)"\s*><\/a>/g)].map((m) => m[1]));
 }
 
+function runbookAlarmBlocks(runbook) {
+  const starts = [...runbook.matchAll(/^### <a id="([a-z0-9-]+)"><\/a>[^\n]*$/gm)];
+  return starts.map((entry, index) => ({
+    id: entry[1],
+    body: runbook.slice(entry.index + entry[0].length, starts[index + 1]?.index ?? runbook.length),
+  }));
+}
+
 function validateSources({ root = process.cwd(), template, runbook, dashboard }) {
   const errors = [];
   if (template === undefined) template = fs.readFileSync(path.join(root, 'infra/aws/deploy/cloudformation/day41/shiphub-day41.yaml'), 'utf8');
@@ -48,6 +57,7 @@ function validateSources({ root = process.cwd(), template, runbook, dashboard })
   if (dashboard === undefined) dashboard = fs.readFileSync(path.join(root, 'infra/aws/deploy/observability/day42/shiphub-day44-dashboard.json'), 'utf8');
   const alarms = alarmBlocks(template);
   const sections = runbookSections(runbook);
+  const sectionBodies = new Map(runbookAlarmBlocks(runbook).map(({ id, body }) => [id, body]));
   const mapped = new Set();
 
   if (!alarms.length) errors.push('No CloudWatch alarms found in CloudFormation Resources.');
@@ -64,6 +74,17 @@ function validateSources({ root = process.cwd(), template, runbook, dashboard })
     }
     const [, id, command] = match;
     if (!sections.has(id)) errors.push(`${name}: runbook section #${id} is missing.`);
+    const sectionBody = sectionBodies.get(id) ?? '';
+    for (const [label, pattern] of [
+      ['meaning', /\*\*What it means:\*\*/],
+      ['affected users', /\*\*Who is affected:\*\*/],
+      ['expected behaviour', /\*\*Expected behaviour:\*\*/],
+      ['first command', /\*\*First command:\*\*/],
+      ['numbered recovery steps', /^\d+\.\s+/m],
+      ['recovery confirmation', /\*\*Confirm recovery:\*\*/],
+    ]) {
+      if (!pattern.test(sectionBody)) errors.push(`${name}: runbook section #${id} is missing ${label}.`);
+    }
     if (mapped.has(id)) errors.push(`${name}: duplicate runbook mapping #${id}.`);
     mapped.add(id);
     if (!/^aws\s+[a-z0-9-]+\s+[a-z0-9-]+\b/.test(command)) errors.push(`${name}: first command is not a complete AWS CLI command.`);
@@ -111,4 +132,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { validateSources, alarmBlocks, runbookSections };
+module.exports = { validateSources, alarmBlocks, runbookSections, runbookAlarmBlocks };

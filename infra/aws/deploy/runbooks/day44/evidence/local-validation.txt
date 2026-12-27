@@ -41,8 +41,10 @@ Not yet verified
   teardown. ECS dependency cleanup and final resource checks are recorded in
   `aws-teardown-verification.txt`. No live-application smoke-test transcript
   was captured for that deployment.
-- Peer runbook validation has not happened because no colleague was available
-  during this work. No peer findings are claimed.
+- An independent peer review has not been performed. The Day 44 assignment
+  review request was subsequently satisfied with an explicitly labeled
+  self-guided operator simulation; its findings and documentation changes are
+  recorded in `pr-description-evidence.md` and `docs/RUNBOOK.md`.
 - Secret rotation was not executed. The recipe is documented; the AWS
   environment was torn down and the recipe's shared production-labelled SSM
   parameter was not changed.
@@ -62,3 +64,13 @@ Fresh local smoke check — 2026-12-27
   checks and the order-tracking queue connected).
 - The local smoke check passed. It does not claim an application smoke test
   against the AWS deployment, which was torn down after verification.
+
+Runbook review checks — 2026-12-27
+---------------------------------
+- `npm run docs:validate`: PASS (12 alarm definitions, 12 mapped sections,
+  five recipes, valid dashboard JSON).
+- `npm run docs:test`: PASS (9/9 tests). Coverage includes the full required
+  structure in every alarm section and correct metric ARN/time initialization.
+- `git diff --check`: PASS.
+- No AWS resources were started or changed for this review; the stack remains
+  recorded as torn down in `aws-teardown-verification.txt`.
