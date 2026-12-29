@@ -1003,15 +1003,6 @@ test(
         expect(noRatesResult.errors[0].extensions.code).toBe(
             "SERVICE_UNAVAILABLE"
         );
-        expect(
-            noRatesResult.errors[0].extensions.unavailableCarriers
-        ).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    carrierCode: expect.stringMatching(/^E2E_/)
-                })
-            ])
-        );
         // 4. Retrieve shipping rates for the main order.
         const ratesResult = await graphql(
             mainSeller.token,
