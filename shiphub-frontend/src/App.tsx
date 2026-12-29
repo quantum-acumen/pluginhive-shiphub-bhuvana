@@ -16,6 +16,7 @@ import CreateOrder from "./pages/createOrder";
 import Sellers from "./pages/sellers";
 import Carriers from "./pages/carriers";
 import AdminOrders from "./pages/adminOrders";
+import Overview from "./pages/overview";
 import "./App.css";
 
 function ProtectedLayout() {
@@ -37,11 +38,20 @@ function ProtectedLayout() {
                     <p className="sidebar-heading">WORKSPACE</p>
 
                     <NavLink
-                        to="/orders"
+                        to="/overview"
                         end
                         className={({ isActive }) =>
                             isActive ? "nav-link active" : "nav-link"
                         }
+                    >
+                        <span className="nav-icon">▤</span>
+                        Overview
+                    </NavLink>
+
+                    <NavLink
+                        to="/orders"
+                        end
+                        className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
                     >
                         <span className="nav-icon">▤</span>
                         Orders
@@ -88,14 +98,15 @@ function ProtectedLayout() {
                     <Routes>
                         <Route
                             path="/"
-                            element={<Navigate to="/orders" replace />}
+                            element={<Navigate to="/overview" replace />}
                         />
+                        <Route path="/overview" element={<Overview />} />
                         <Route path="/orders" element={<OrderList />} />
                         <Route path="/orders/new" element={<CreateOrder />} />
                         <Route path="/orders/:id" element={<OrderDetails />} />
                         <Route
                             path="*"
-                            element={<Navigate to="/orders" replace />}
+                            element={<Navigate to="/overview" replace />}
                         />
                     </Routes>
                 </section>
@@ -123,10 +134,17 @@ function AdminProtectedLayout() {
                     <p className="sidebar-heading">ADMIN WORKSPACE</p>
 
                     <NavLink
-                        to="/admin/orders"
+                        to="/admin/overview"
                         className={({ isActive }) =>
                             isActive ? "nav-link active" : "nav-link"
                         }
+                    >
+                        <span className="nav-icon">⌂</span>
+                        Overview
+                    </NavLink>
+                    <NavLink
+                        to="/admin/orders"
+                        className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
                     >
                         <span className="nav-icon">▤</span>
                         Orders
@@ -180,8 +198,9 @@ function AdminProtectedLayout() {
                     <Routes>
                         <Route
                             path="/"
-                            element={<Navigate to="/admin/sellers" replace />}
+                            element={<Navigate to="/admin/overview" replace />}
                         />
+                        <Route path="/overview" element={<Overview adminMode />} />
                         <Route
                             path="/orders"
                             element={<AdminOrders />}
@@ -196,7 +215,7 @@ function AdminProtectedLayout() {
                         />
                         <Route
                             path="*"
-                            element={<Navigate to="/admin/sellers" replace />}
+                            element={<Navigate to="/admin/overview" replace />}
                         />
                     </Routes>
                 </section>
@@ -214,9 +233,9 @@ function AppRoutes() {
                 path="/login"
                 element={
                     adminToken && admin
-                        ? <Navigate to="/admin/sellers" replace />
+                        ? <Navigate to="/admin/overview" replace />
                         : token && seller
-                            ? <Navigate to="/orders" replace />
+                            ? <Navigate to="/overview" replace />
                             : <Login />
                 }
             />

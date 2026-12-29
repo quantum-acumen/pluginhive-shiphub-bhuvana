@@ -1,5 +1,6 @@
 import { invalidateRateCache } from "./rateCache.js";
 import postgresPool from "../config/postgres.js";
+const RATE_SUPPORTED_CARRIER_CODES = ["MOCK_EXPRESS", "SWIFT_POST"];
 export const createCarrier = async (carrier) => {
     const {
         carrier_code,
@@ -68,6 +69,7 @@ export const getAvailableCarrierCodesForSeller = async (sellerId) => {
         `SELECT c.carrier_code
          FROM carriers c
          WHERE c.is_active = TRUE
+           AND c.carrier_code = ANY($2::text[])
            AND (
                NOT EXISTS (  
                    SELECT 1
@@ -83,7 +85,7 @@ export const getAvailableCarrierCodesForSeller = async (sellerId) => {
                )
            )
          ORDER BY c.id`,
-        [sellerId]
+        [sellerId, RATE_SUPPORTED_CARRIER_CODES]
     );
 
     return result.rows.map((row) => row.carrier_code);

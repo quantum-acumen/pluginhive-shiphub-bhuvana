@@ -8,7 +8,7 @@ import {
     createCarrierManifest
 } from "./carrierFulfilmentService.js";
 
-import { uploadPdf } from "./s3StorageService.js";
+import { pdfExists, uploadPdf } from "./s3StorageService.js";
 import { publishShipmentStatusChanged } from "./orderTrackingEventPublisher.js";
 import { labelsCreatedTotal } from "../utils/metrics.js";
 /* -------------------- SHIPMENT STATUS TRANSITIONS -------------------- */
@@ -135,13 +135,28 @@ export const generateShippingLabel = async (order, pickup, correlationId) => {
         orderId: order.id
     });
 
-    // Avoid generating another label for an existing shipment.
+    // Avoid a duplicate label request unless the shipment says LABEL_CREATED
+    // but its PDF has disappeared from S3. In that recovery case, rebuild the
+    // PDF under the existing shipment key.
     if (
         shipment &&
         shipment.status !== "LABEL_FAILED" &&
         shipment.status !== "PENDING"
     ) {
-        return shipment;
+        const canRepairMissingLabel =
+            shipment.status === "LABEL_CREATED" && !shipment.manifestId;
+        const storedLabelExists = canRepairMissingLabel &&
+            shipment.labelS3Key &&
+            await pdfExists(shipment.labelS3Key);
+
+        if (!canRepairMissingLabel || storedLabelExists) {
+            return shipment;
+        }
+
+        logger("warn", "Rebuilding missing stored shipping label", {
+            orderId: order.id,
+            shipmentId: String(shipment._id)
+        });
     }
 
     if (!shipment) {

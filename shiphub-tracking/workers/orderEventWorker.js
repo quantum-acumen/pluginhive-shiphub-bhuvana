@@ -19,7 +19,8 @@ import {
 } from "../utils/metrics.js";
 import {
     initializeSearchIndex,
-    indexOrderEvent
+    indexOrderEvent,
+    backfillOrderStatusViews
 } from "../services/searchIndexer.js";
 const QUEUE_URL = process.env.ORDER_TO_TRACKING_QUEUE_URL;
 
@@ -398,8 +399,10 @@ export const startOrderEventWorker = async () => {
     if (process.env.OPENSEARCH_URL) {
         try {
             await initializeSearchIndex();
+            const backfilled = await backfillOrderStatusViews();
 
             log("info", "OpenSearch index initialized", {
+                backfilledOrders: backfilled,
                 outcome: "READY"
             });
         } catch (error) {

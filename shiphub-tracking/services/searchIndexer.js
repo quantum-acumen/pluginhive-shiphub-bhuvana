@@ -1,5 +1,6 @@
 import { Client } from "@opensearch-project/opensearch";
 import { searchIndexLagSeconds } from "../utils/metrics.js";
+import { OrderStatusView } from "../config/orderDb.js";
 
 const client = process.env.OPENSEARCH_URL
     ? new Client({
@@ -83,4 +84,54 @@ export const indexOrderEvent = async (event) => {
     searchIndexLagSeconds.set(lagSeconds);
 
     return true;
+};
+
+export const backfillOrderStatusViews = async () => {
+    if (!client) {
+        return 0;
+    }
+
+    let indexed = 0;
+    let operations = [];
+    const flush = async () => {
+        if (!operations.length) return;
+
+        const response = await client.bulk({ body: operations, refresh: true });
+        if (response.body.errors) {
+            throw new Error("OpenSearch returned errors while backfilling order projections");
+        }
+        operations = [];
+    };
+
+    const cursor = OrderStatusView.find({}).lean().cursor();
+    for await (const order of cursor) {
+        const document = {
+            id: order.orderId,
+            sellerId: String(order.sellerId),
+            customer: order.customer,
+            product: order.product,
+            status: order.orderStatus,
+            carrier: order.carrier,
+            trackingNumber: order.trackingNumber,
+            createdAt: order.orderCreatedAt
+        };
+        Object.keys(document).forEach(key => {
+            if (document[key] === undefined || document[key] === null) {
+                delete document[key];
+            }
+        });
+
+        operations.push(
+            { update: { _index: INDEX, _id: order.orderId } },
+            { doc: document, doc_as_upsert: true }
+        );
+        indexed += 1;
+
+        if (operations.length >= 1000) {
+            await flush();
+        }
+    }
+
+    await flush();
+    return indexed;
 };

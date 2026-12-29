@@ -37,11 +37,19 @@
           "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-order-to-tracking"
         },
         {
+          "name": "SQS_QUEUE_URL",
+          "value": "https://sqs.ap-south-1.amazonaws.com/<AWS_ACCOUNT_ID>/shiphub-prod-carrier-tracking-events"
+        },
+        {
           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
           "value": "http://localhost:4318/v1/traces"
         }
       ],
       "secrets": [
+        {
+          "name": "CARRIER_WEBHOOK_SECRET",
+          "valueFrom": "/shiphub/prod/backend/CARRIER_WEBHOOK_SECRET"
+        },
         {
           "name": "MONGO_URI",
           "valueFrom": "/shiphub/prod/tracking/MONGO_URI"

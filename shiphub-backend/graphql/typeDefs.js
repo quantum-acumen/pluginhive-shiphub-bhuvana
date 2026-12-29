@@ -166,6 +166,17 @@ export const typeDefs = parse(`
         totalPages: Int!
     }
 
+    type OrderStatusProjection {
+        orderId: ID!
+        orderStatus: OrderStatus!
+        shipmentStatus: ShipmentStatus!
+        carrier: String
+        trackingNumber: String
+        lastEventAt: String
+        projectedAt: String
+        updatedAt: String
+    }
+
     type Seller {
         id: ID!
         sellerCode: String
@@ -227,7 +238,9 @@ export const typeDefs = parse(`
 
     type Query {
         orders(status: OrderStatus, page: Int, limit: Int): OrderPage!
+        searchOrders(q: String!, status: OrderStatus): [Order!]!
         order(id: ID!): Order
+        orderStatusViews(limit: Int): [OrderStatusProjection!]!
 
         sellers: [Seller!]!
         seller(id: ID!): Seller

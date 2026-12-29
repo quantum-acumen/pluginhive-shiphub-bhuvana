@@ -8,8 +8,6 @@ import {
 } from "@jest/globals";
 
 const sqsSendMock = jest.fn();
-const connectDBMock = jest.fn();
-const processCarrierTrackingEventMock = jest.fn();
 
 jest.unstable_mockModule("@aws-sdk/client-sqs", () => ({
     ReceiveMessageCommand: class {
@@ -28,13 +26,6 @@ jest.unstable_mockModule("../config/sqs.js", () => ({
     default: { send: sqsSendMock }
 }));
 
-jest.unstable_mockModule("../config/db.js", () => ({
-    default: connectDBMock
-}));
-
-jest.unstable_mockModule("../services/webhookService.js", () => ({
-    processCarrierTrackingEvent: processCarrierTrackingEventMock
-}));
 jest.unstable_mockModule("@aws-sdk/client-sqs", () => ({
     ReceiveMessageCommand: class {
         constructor(input) {
@@ -77,9 +68,17 @@ const makeMessage = (overrides = {}) => ({
 
 describe("Carrier tracking SQS worker tests", () => {
     let consoleLogSpy;
+    let fetchMock;
 
     beforeEach(() => {
         jest.clearAllMocks();
+        process.env.REALTIME_BACKEND_URL = "http://order-service.test";
+        process.env.REALTIME_INTERNAL_SECRET = "test-internal-secret";
+        fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true })
+        });
 
         consoleLogSpy = jest
             .spyOn(console, "log")
@@ -88,18 +87,30 @@ describe("Carrier tracking SQS worker tests", () => {
 
     afterEach(() => {
         consoleLogSpy.mockRestore();
+        fetchMock.mockRestore();
     });
 
     test("should delete a successfully processed message", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 200,
-            body: { success: true, duplicate: false }
-        });
-
         await processMessage(makeMessage());
 
-        expect(processCarrierTrackingEventMock).toHaveBeenCalledWith(
-            validEvent
+        expect(fetchMock).toHaveBeenCalledWith(
+            "http://order-service.test/internal/orders/shipment-status-changed",
+            expect.objectContaining({
+                method: "POST",
+                body: JSON.stringify({
+                    eventId: validEvent.eventId,
+                    eventName: "ShipmentStatusChanged",
+                    version: 1,
+                    correlationId: undefined,
+                    occurredAt: validEvent.timestamp,
+                    data: {
+                        shipmentId: validEvent.shipmentId,
+                        carrierCode: validEvent.carrierCode,
+                        trackingNumber: validEvent.trackingNumber,
+                        shipmentStatus: validEvent.eventType
+                    }
+                })
+            })
         );
         expect(sqsSendMock).toHaveBeenCalledTimes(1);
         expect(sqsSendMock.mock.calls[0][0].input).toEqual({
@@ -109,9 +120,10 @@ describe("Carrier tracking SQS worker tests", () => {
     });
 
     test("should delete a duplicate message", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 200,
-            body: { success: true, duplicate: true }
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, duplicate: true })
         });
 
         await processMessage(makeMessage());
@@ -120,9 +132,10 @@ describe("Carrier tracking SQS worker tests", () => {
     });
 
     test("should delete an ignored event message", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 200,
-            body: { success: true, ignored: true }
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, ignored: true })
         });
 
         await processMessage(makeMessage());
@@ -131,13 +144,14 @@ describe("Carrier tracking SQS worker tests", () => {
     });
 
     test("should delete a permanently rejected message", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 400,
-            body: {
+        fetchMock.mockResolvedValueOnce({
+            ok: false,
+            status: 400,
+            json: async () => ({
                 success: false,
                 permanent: true,
                 message: "Shipment not found"
-            }
+            })
         });
 
         await processMessage(makeMessage());
@@ -146,12 +160,13 @@ describe("Carrier tracking SQS worker tests", () => {
     });
 
     test("should not delete a message when processing returns 503", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 503,
-            body: {
+        fetchMock.mockResolvedValueOnce({
+            ok: false,
+            status: 503,
+            json: async () => ({
                 success: false,
                 message: "Database temporarily unavailable"
-            }
+            })
         });
 
         await processMessage(makeMessage());
@@ -160,7 +175,7 @@ describe("Carrier tracking SQS worker tests", () => {
     });
 
     test("should not delete a message when processing throws an error", async () => {
-        processCarrierTrackingEventMock.mockRejectedValue(
+        fetchMock.mockRejectedValue(
             new Error("Database connection failed")
         );
 
@@ -174,14 +189,15 @@ describe("Carrier tracking SQS worker tests", () => {
             makeMessage({ Body: "{invalid-json" })
         );
 
-        expect(processCarrierTrackingEventMock).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
         expect(sqsSendMock).toHaveBeenCalledTimes(1);
     });
 
     test("should use the SQS receive count as the processing attempt", async () => {
-        processCarrierTrackingEventMock.mockResolvedValue({
-            httpStatus: 200,
-            body: { success: true }
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true })
         });
 
         await processMessage(

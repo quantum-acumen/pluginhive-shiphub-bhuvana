@@ -25,9 +25,9 @@ function Login() {
             const adminSession = sessionStorage.getItem("shiphub_admin");
             const sellerSession = sessionStorage.getItem("shiphub_seller");
             if (adminSession) {
-                navigate("/admin/sellers", { replace: true });
+                navigate("/admin/overview", { replace: true });
             } else if (sellerSession) {
-                navigate("/orders", { replace: true });
+                navigate("/overview", { replace: true });
             }
             else {
                 throw new Error("Unable to identify the logged-in account.");
@@ -43,14 +43,27 @@ function Login() {
 
     return (
         <div className="auth-page">
-            <div className="auth-card">
-                <div className="brand">
+            <aside className="auth-intro" aria-label="ShipHub shipping workflow">
+                <div className="auth-intro-brand">
                     <div className="brand-icon">S</div>
-                    <h2>ShipHub</h2>
+                    <span>ShipHub</span>
                 </div>
-
-                <h1>ShipHub Login</h1>
-                <p>Sign in to access your ShipHub account.</p>
+                <div className="auth-intro-copy">
+                    <p className="auth-kicker">SHIPPING, IN ONE WORKSPACE</p>
+                    <h2>From the first order to the final delivery.</h2>
+                    <p>Create shipment orders, compare available carrier services, generate labels, and follow tracking updates in one place.</p>
+                </div>
+                <div className="auth-flow" aria-label="Shipping steps">
+                    <div><span>01</span><strong>Order</strong></div><i />
+                    <div><span>02</span><strong>Label</strong></div><i />
+                    <div><span>03</span><strong>Track</strong></div>
+                </div>
+                <div className="auth-intro-note"><span>✳</span> Seller and administrator access</div>
+            </aside>
+            <div className="auth-card">
+                <p className="auth-kicker">WELCOME BACK</p>
+                <h1>Sign in to ShipHub</h1>
+                <p className="auth-subtitle">Use your account credentials to open your workspace.</p>
 
                 <form onSubmit={handleSubmit}>
                     <div className="form-group">
@@ -77,11 +90,11 @@ function Login() {
                         />
                     </div>
 
-                    {error && <p className="error-message">{error}</p>}
+                    {error && <p className="error-message auth-error" role="alert">{error}</p>}
 
                     <button
                         type="submit"
-                        className="submit-button"
+                        className="submit-button auth-submit"
                         disabled={loading}
                     >
                         {loading ? "Signing in..." : "Login"}
@@ -89,7 +102,7 @@ function Login() {
                 </form>
 
                 <p className="auth-register">
-                    Need an account? Ask your administrator to register your seller account.
+                    Seller account needed? Contact your ShipHub administrator for access.
                 </p>
             </div>
         </div>

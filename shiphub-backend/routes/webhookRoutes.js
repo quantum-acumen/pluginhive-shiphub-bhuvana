@@ -41,7 +41,7 @@ const isValidSecret = (providedSecret, expectedSecret) => {
 };
 
 
-router.post("/carrier", webhookLimiter, async (req, res, next) => {
+router.post(["/carrier", "/carrier/:carrier"], webhookLimiter, async (req, res, next) => {
     try {
         const expectedSecret = process.env.CARRIER_WEBHOOK_SECRET;
         const providedSecret = req.get("x-webhook-secret");
@@ -66,6 +66,16 @@ router.post("/carrier", webhookLimiter, async (req, res, next) => {
             return res.status(400).json({
                 success: false,
                 message: validationError
+            });
+        }
+
+        if (
+            req.params.carrier &&
+            req.params.carrier !== req.body.carrierCode
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Carrier path does not match carrierCode"
             });
         }
 

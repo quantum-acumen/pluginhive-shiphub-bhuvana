@@ -7,9 +7,11 @@ import { generateShippingLabel, updateShipmentStatus, createShipmentManifest, ge
 import postgresPool from "../config/postgres.js";
 import mongoose from "mongoose";
 import TrackingEvent from "../models/trackingEvent.js";
+import OrderStatusView from "../models/orderStatusView.js";
 import { publishOrderReadyForShipment } from "../services/orderTrackingEventPublisher.js";
 import { createSignedPdfUrl } from "../services/s3StorageService.js";
 import log from "../utils/logger.js";
+import { isSearchEnabled, searchOrdersByText } from "../services/searchService.js";
 const validOrderId = (id) =>
     /^ORD-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id);
 const parseSellerId = (id) => {
@@ -228,6 +230,47 @@ const handleShipmentError = (error) => {
 export const resolvers = {
 
     Query: {
+        searchOrders: async (_, { q, status }, context) => {
+            const text = typeof q === "string" ? q.trim() : "";
+            if (!text || text.length > 150) {
+                throw new GraphQLError("Search text must contain 1 to 150 characters", {
+                    extensions: { code: "BAD_USER_INPUT" }
+                });
+            }
+            if (!isSearchEnabled()) {
+                throw new GraphQLError("Order search is currently unavailable", {
+                    extensions: { code: "SERVICE_UNAVAILABLE" }
+                });
+            }
+
+            const sellerId = context?.admin
+                ? null
+                : Number(requireSeller(context).id);
+            return searchOrdersByText(text, sellerId, status);
+        },
+        orderStatusViews: async (_, { limit = 6 }, context) => {
+            const safeLimit = Number.isSafeInteger(limit)
+                ? Math.min(Math.max(limit, 1), 20)
+                : 6;
+            const filter = context?.admin
+                ? {}
+                : { sellerId: Number(requireSeller(context).id) };
+
+            return OrderStatusView.find(filter)
+                .sort({ orderCreatedAt: -1 })
+                .limit(safeLimit)
+                .select({
+                    orderId: 1,
+                    orderStatus: 1,
+                    shipmentStatus: 1,
+                    carrier: 1,
+                    trackingNumber: 1,
+                    lastEventAt: 1,
+                    projectedAt: 1,
+                    updatedAt: 1
+                })
+                .lean();
+        },
         orders: async (_, { status, page = 1, limit = 10 }, context) => {
             // Admin can view all orders
             if (context?.admin) {

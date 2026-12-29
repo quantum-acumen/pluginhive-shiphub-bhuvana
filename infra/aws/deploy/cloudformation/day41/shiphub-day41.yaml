@@ -586,6 +586,15 @@ Resources:
                   - sqs:DeleteMessage
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt OrderTrackingQueue.Arn
+        - PolicyName: ShipHubCarrierWebhookQueuePublish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt CarrierTrackingQueue.Arn
 
   # Day 44 operational notifications and alarms. Existing named DLQ alarms are
   # auto-imported by the deployment workflow before CloudFormation updates them.
@@ -920,6 +929,15 @@ Resources:
       FromPort: 3001
       ToPort: 3001
       SourceSecurityGroupId: !Ref WorkerSecurityGroup
+
+  TrackingFromCarrierMockIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TrackingServiceSecurityGroup
+      IpProtocol: tcp
+      FromPort: 3001
+      ToPort: 3001
+      SourceSecurityGroupId: !Ref CarrierMockSecurityGroup
 
   TrackingDiscoveryService:
     Type: AWS::ServiceDiscovery::Service

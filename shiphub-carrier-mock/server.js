@@ -1,7 +1,7 @@
 import { trace } from "@opentelemetry/api";
 import express from "express";
 import { Counter, register } from "prom-client";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -467,60 +467,6 @@ app.post("/api/rates", async (req, res) => {
 });
 
 
-const scheduleAutomaticTrackingEvents = (label) => {
-    const events = [
-        { eventType: "PICKED_UP", delay: 10000 },
-        { eventType: "IN_TRANSIT", delay: 20000 },
-        { eventType: "DELIVERED", delay: 30000 }
-    ];
-
-    events.forEach(({ eventType, delay }) => {
-        setTimeout(async () => {
-            try {
-                const response = await fetch(
-                    `http://127.0.0.1:${PORT}/api/tracking-events`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            ...(label.correlationId
-                                ? { "x-correlation-id": label.correlationId }
-                                : {})
-                        },
-                        body: JSON.stringify({
-                            shipmentId: label.shipmentId,
-                            correlationId: label.correlationId,
-                            trackingNumber: label.trackingNumber,
-                            carrierCode: label.carrierCode,
-                            eventType,
-                            eventId: `EVT-AUTO-${randomUUID()}`
-                        })
-                    }
-                );
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    console.error(
-                        `Automatic ${eventType} event failed:`,
-                        result
-                    );
-                    return;
-                }
-
-                console.log(
-                    `Automatic ${eventType} event sent successfully`
-                );
-            } catch (error) {
-                console.error(
-                    `Automatic ${eventType} event error:`,
-                    error.message
-                );
-            }
-        }, delay);
-    });
-};
-
 // Generate shipping label
 app.post("/api/labels", async (req, res) => {
     try {
@@ -662,14 +608,6 @@ app.post("/api/manifests", async (req, res) => {
             ])
         };
         generatedManifests.set(existingKey, manifest);
-        if (process.env.DISABLE_AUTO_TRACKING_EVENTS !== "true") {
-            shipmentIds.forEach((shipmentId) => {
-                const label = generatedLabels.get(shipmentId);
-                if (label) {
-                    scheduleAutomaticTrackingEvents(label);
-                }
-            });
-        }
         return res.status(201).json({
             success: true,
             manifest,
@@ -856,9 +794,13 @@ app.post("/api/tracking-events", async (req, res) => {
 
     const isProbe = permission.isProbe;
 
-    const webhookUrl =
+    const webhookBaseUrl =
         process.env.SHIPHUB_WEBHOOK_URL ||
-        "http://backend:3000/webhooks/carrier";
+        "http://tracking-service:3001/webhooks/carrier";
+    const webhookUrl = new URL(
+        encodeURIComponent(trackingEvent.carrierCode),
+        `${webhookBaseUrl.replace(/\/+$/, "")}/`
+    ).toString();
 
     const webhookSecret = process.env.CARRIER_WEBHOOK_SECRET;
 
@@ -892,16 +834,20 @@ app.post("/api/tracking-events", async (req, res) => {
         };
 
         try {
+            const webhookBody = JSON.stringify(trackingEvent);
+            const webhookSignature = `sha256=${createHmac("sha256", webhookSecret)
+                .update(webhookBody)
+                .digest("hex")}`;
             const response = await fetch(webhookUrl, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "x-webhook-secret": webhookSecret,
+                    "x-webhook-signature": webhookSignature,
                     ...(trackingEvent.correlationId
                         ? { "x-correlation-id": trackingEvent.correlationId }
                         : {})
                 },
-                body: JSON.stringify(trackingEvent),
+                body: webhookBody,
                 signal: AbortSignal.timeout(5000)
             });
 

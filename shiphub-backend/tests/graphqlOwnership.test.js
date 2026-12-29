@@ -15,6 +15,8 @@ const generateShippingLabelMock = jest.fn();
 const trackingFindMock = jest.fn();
 const postgresQueryMock = jest.fn();
 const publishOrderReadyForShipmentMock = jest.fn();
+const searchOrdersByTextMock = jest.fn();
+const searchEnabledMock = jest.fn(() => true);
 
 jest.unstable_mockModule("../services/orderService.js", () => ({
     createOrder: jest.fn(),
@@ -57,6 +59,11 @@ jest.unstable_mockModule("../services/orderTrackingEventPublisher.js", () => ({
     publishOrderReadyForShipment: publishOrderReadyForShipmentMock
 }));
 
+jest.unstable_mockModule("../services/searchService.js", () => ({
+    isSearchEnabled: searchEnabledMock,
+    searchOrdersByText: searchOrdersByTextMock
+}));
+
 jest.unstable_mockModule("../config/postgres.js", () => ({
     default: {
         query: postgresQueryMock
@@ -73,6 +80,10 @@ jest.unstable_mockModule("../models/trackingEvent.js", () => ({
     default: {
         find: trackingFindMock
     }
+}));
+
+jest.unstable_mockModule("../models/orderStatusView.js", () => ({
+    default: { find: jest.fn() }
 }));
 
 const { resolvers } = await import("../graphql/resolvers.js");
@@ -108,6 +119,30 @@ describe("GraphQL seller shipment ownership", () => {
         });
 
         expect(updateShipmentStatusMock).not.toHaveBeenCalled();
+    });
+
+    test("Seller order search is scoped to that seller and selected status", async () => {
+        searchOrdersByTextMock.mockResolvedValue([]);
+
+        await resolvers.Query.searchOrders(
+            null,
+            { q: "Laptop", status: "PENDING" },
+            sellerContext
+        );
+
+        expect(searchOrdersByTextMock).toHaveBeenCalledWith("Laptop", 1, "PENDING");
+    });
+
+    test("Admin order search is global and can filter by status", async () => {
+        searchOrdersByTextMock.mockResolvedValue([]);
+
+        await resolvers.Query.searchOrders(
+            null,
+            { q: "Laptop", status: "PENDING" },
+            { admin: { id: 7 } }
+        );
+
+        expect(searchOrdersByTextMock).toHaveBeenCalledWith("Laptop", null, "PENDING");
     });
 
     test("Seller cannot create a manifest containing another seller's shipment", async () => {

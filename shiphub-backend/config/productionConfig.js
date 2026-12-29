@@ -1,3 +1,4 @@
+//It ensures Required admin and frontend configuration exist, Frontend URL is valid., Production does not accidentally point to localhost.
 export const validateProductionConfig = (env = process.env) => {
     if (env.NODE_ENV !== "production") {
         return;

@@ -64,3 +64,31 @@ export async function graphqlRequest<T = Record<string, unknown>>(
 
     return result.data;
 }
+
+export async function apiRequest<T = Record<string, unknown>>(
+    path: string,
+    options: RequestInit = {},
+    tokenOverride?: string
+): Promise<T> {
+    const token = tokenOverride ?? sessionStorage.getItem("shiphub_token");
+    const response = await fetch(`${API_URL}${path}`, {
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...options.headers
+        }
+    });
+
+    if (response.status === 401) {
+        handleAuthenticationFailure(tokenOverride !== undefined);
+        throw new Error("Your session has expired. Please log in again.");
+    }
+
+    const result = await response.json().catch(() => ({})) as T & { message?: string };
+    if (!response.ok) {
+        throw new Error(result.message || "Request failed");
+    }
+
+    return result;
+}
