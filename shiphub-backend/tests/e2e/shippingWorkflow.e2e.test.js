@@ -999,11 +999,19 @@ test(
             { orderId: noRatesOrder.data.createOrder.id }
         );
 
-        expect(noRatesResult.errors).toBeUndefined();
-
+        expect(noRatesResult.errors).toBeDefined();
+        expect(noRatesResult.errors[0].extensions.code).toBe(
+            "SERVICE_UNAVAILABLE"
+        );
         expect(
-            noRatesResult.data.shippingRates.rates
-        ).toHaveLength(0);
+            noRatesResult.errors[0].extensions.unavailableCarriers
+        ).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    carrierCode: expect.stringMatching(/^E2E_/)
+                })
+            ])
+        );
         // 4. Retrieve shipping rates for the main order.
         const ratesResult = await graphql(
             mainSeller.token,
