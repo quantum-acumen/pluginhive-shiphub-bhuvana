@@ -345,12 +345,18 @@ jobs:
             --region "$AWS_REGION" \
             --query 'Services[?Name==`carrier-mock`].Arn | [0]' \
             --output text)
+          TRACKING_DISCOVERY_ARN=$(aws servicediscovery list-services \
+            --region "$AWS_REGION" \
+            --query 'Services[?Name==`tracking-service`].Arn | [0]' \
+            --output text)
           NAMESPACE_ID=${NAMESPACE_ID/None/}
           BACKEND_DISCOVERY_ARN=${BACKEND_DISCOVERY_ARN/None/}
           CARRIER_DISCOVERY_ARN=${CARRIER_DISCOVERY_ARN/None/}
+          TRACKING_DISCOVERY_ARN=${TRACKING_DISCOVERY_ARN/None/}
           if [ -z "$NAMESPACE_ID" ]; then
             BACKEND_DISCOVERY_ARN=
             CARRIER_DISCOVERY_ARN=
+            TRACKING_DISCOVERY_ARN=
           fi
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           LABELS_BUCKET_NAME="shiphub-prod-labels-${ACCOUNT_ID}"
@@ -361,6 +367,7 @@ jobs:
           export EXISTING_PRIVATE_NAMESPACE_ID="$NAMESPACE_ID"
           export EXISTING_BACKEND_DISCOVERY_ARN="$BACKEND_DISCOVERY_ARN"
           export EXISTING_CARRIER_DISCOVERY_ARN="$CARRIER_DISCOVERY_ARN"
+          export EXISTING_TRACKING_DISCOVERY_ARN="$TRACKING_DISCOVERY_ARN"
           export EXISTING_LABELS_BUCKET_NAME="$LABELS_BUCKET_NAME"
           bash infra/aws/deploy/cloudformation/day41/deploy-stack.sh
 
