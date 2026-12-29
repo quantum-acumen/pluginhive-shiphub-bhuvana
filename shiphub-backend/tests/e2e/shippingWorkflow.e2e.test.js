@@ -44,6 +44,8 @@ process.env.JWT_SECRET =
     "shiphub-e2e-test-jwt-secret-2026-more-than-32-characters";
 process.env.CARRIER_WEBHOOK_SECRET =
     "shiphub-e2e-test-webhook-secret";
+process.env.REALTIME_INTERNAL_SECRET =
+    "shiphub-e2e-test-realtime-internal-secret";
 process.env.SHIPHUB_WEBHOOK_URL =
     "http://127.0.0.1:3302/webhooks/carrier";
 
