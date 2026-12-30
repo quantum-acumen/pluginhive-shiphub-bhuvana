@@ -15,6 +15,7 @@ parameters=(
   ParameterKey=ExistingCarrierMockDiscoveryServiceArn,UsePreviousValue=true
   ParameterKey=ExistingProductionLabelsBucketName,UsePreviousValue=true
   ParameterKey=AlarmNotificationEmail,UsePreviousValue=true
+  ParameterKey=ExistingTrackingDiscoveryServiceArn,UsePreviousValue=true
 )
 trap 'rm -f "$template_file" "$resources_file"' EXIT
 
