@@ -176,11 +176,11 @@ const calculateRates = (shipment) => {
     ];
 
     return carriers
-        .filter(carrier =>
+        .filter(carrier =>  //filter codes based on allowedCarrierCodes
             allowedCarrierCodes.length === 0 ||
             allowedCarrierCodes.includes(carrier.carrierCode)
         )
-        .map(carrier => ({
+        .map(carrier => ({  //caluculate price
             carrierCode: carrier.carrierCode,
             carrierName: carrier.carrierName,
             serviceType: carrier.serviceType,

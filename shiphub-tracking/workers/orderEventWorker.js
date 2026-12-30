@@ -283,7 +283,7 @@ const processReadyForShipment = async (event) => {
 
 const processEvent = async (event) => {
     const startedAt = performance.now();
-    const occurredAtMs = validateEvent(event);  
+    const occurredAtMs = validateEvent(event); 
     const eventInfo = {
         correlationId: event.correlationId,
         eventId: event.eventId,

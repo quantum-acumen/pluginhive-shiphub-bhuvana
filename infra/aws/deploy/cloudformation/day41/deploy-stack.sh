@@ -43,7 +43,7 @@ if stack_info=$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME
       type=UPDATE
       resources=$(aws cloudformation list-stack-resources --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION" --query 'StackResourceSummaries[].LogicalResourceId' --output text)
       if ! grep -qw 'CarrierTrackingDLQAlarm' <<<"$resources" || ! grep -qw 'OrderTrackingDLQAlarm' <<<"$resources"; then
-        IMPORT_TEMPLATE_FILE="$template" bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
+        bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
       fi
       ;;
     *)
@@ -124,7 +124,7 @@ aws cloudformation execute-change-set \
 if [[ "$type" == CREATE ]]; then
   aws cloudformation wait stack-create-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"
   if [[ "$create_without_dlq_alarms" == true ]]; then
-    IMPORT_TEMPLATE_FILE="$template" bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
+    bash infra/aws/deploy/cloudformation/day41/import-dlq-alarms.sh
   fi
 else
   aws cloudformation wait stack-update-complete --stack-name "$AWS_STACK_NAME" --region "$AWS_REGION"

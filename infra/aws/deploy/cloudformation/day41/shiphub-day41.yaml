@@ -109,6 +109,19 @@ Resources:
         - Key: Name
           Value: shiphub-day41-db-private-1b
 
+  # RDS reported db.t4g.micro capacity only in ap-south-1c. Keep this
+  # subnet private instead of using the VPC's default, public subnet there.
+  DatabasePrivateSubnetC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      AvailabilityZone: ap-south-1c
+      CidrBlock: 172.31.51.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: shiphub-day41-db-private-1c
+
   DatabasePrivateRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
@@ -127,6 +140,12 @@ Resources:
     Type: AWS::EC2::SubnetRouteTableAssociation
     Properties:
       SubnetId: !Ref DatabasePrivateSubnetB
+      RouteTableId: !Ref DatabasePrivateRouteTable
+
+  DatabasePrivateSubnetCRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref DatabasePrivateSubnetC
       RouteTableId: !Ref DatabasePrivateRouteTable
     # ALB accepts public HTTP traffic
   ALBSecurityGroup:
@@ -247,6 +266,7 @@ Resources:
       SubnetIds:
         - !Ref DatabasePrivateSubnetA
         - !Ref DatabasePrivateSubnetB
+        - !Ref DatabasePrivateSubnetC
       Tags:
         - Key: Name
           Value: shiphub-day41-db-subnet-group
@@ -989,6 +1009,10 @@ Outputs:
   DatabasePrivateSubnetBId:
     Description: Private database subnet in ap-south-1b
     Value: !Ref DatabasePrivateSubnetB
+
+  DatabasePrivateSubnetCId:
+    Description: Private database subnet in ap-south-1c
+    Value: !Ref DatabasePrivateSubnetC
 
   ECSExecutionRoleArn:
     Description: Shared ECS task execution role
