@@ -35,13 +35,14 @@ export const initializeSearchIndex = async () => {
     }
 };
 
-export const searchOrdersByText = async (text, sellerId) => {
+export const searchOrdersByText = async (text, sellerId = null, status = null) => {
     if (!client) {
         throw new Error("OpenSearch is not configured");
     }
 
     const result = await client.search({
         index: INDEX,
+        size: 50,
         body: {
             query: {
                 bool: {
@@ -55,11 +56,8 @@ export const searchOrdersByText = async (text, sellerId) => {
                         }
                     ],
                     filter: [
-                        {
-                            term: {
-                                sellerId: String(sellerId)
-                            }
-                        }
+                        ...(sellerId === null ? [] : [{ term: { sellerId: String(sellerId) } }]),
+                        ...(status ? [{ term: { status: String(status).toUpperCase() } }] : [])
                     ]
                 }
             }

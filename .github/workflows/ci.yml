@@ -204,14 +204,14 @@ jobs:
       - name: Validate ECS task definition JSON
         run: |
           set -e
-          for file in infra/aws/deploy/task-definitions/day42/*.json; do
+          for file in "infra/aws/deploy/task-definitions/day40&42/"*.json; do
             python3 -m json.tool "$file" > /dev/null
             echo "VALID: $file"
           done
 
       - name: Reject latest image tags
         run: |
-          if grep -R '"image".*:latest' infra/aws/deploy/task-definitions/day42/; then
+          if grep -R '"image".*:latest' "infra/aws/deploy/task-definitions/day40&42/"; then
             echo "Task definitions must use immutable image tags, not latest."
             exit 1
           fi
@@ -225,7 +225,7 @@ jobs:
             carrier-tracking-worker.json \
             database-migration.json \
             tracking-service.json; do
-            test -f "infra/aws/deploy/task-definitions/day42/$file"
+            test -f "infra/aws/deploy/task-definitions/day40&42/$file"
           done
 
           for file in \
@@ -243,7 +243,7 @@ jobs:
           import json
           from pathlib import Path
 
-          directory = Path("infra/aws/deploy/task-definitions/day42")
+          directory = Path("infra/aws/deploy/task-definitions/day40&42")
           for path in sorted(directory.glob("*.json")):
               data = json.loads(path.read_text())
               container = data["containerDefinitions"][0]
@@ -345,12 +345,18 @@ jobs:
             --region "$AWS_REGION" \
             --query 'Services[?Name==`carrier-mock`].Arn | [0]' \
             --output text)
+          TRACKING_DISCOVERY_ARN=$(aws servicediscovery list-services \
+            --region "$AWS_REGION" \
+            --query 'Services[?Name==`tracking-service`].Arn | [0]' \
+            --output text)
           NAMESPACE_ID=${NAMESPACE_ID/None/}
           BACKEND_DISCOVERY_ARN=${BACKEND_DISCOVERY_ARN/None/}
           CARRIER_DISCOVERY_ARN=${CARRIER_DISCOVERY_ARN/None/}
+          TRACKING_DISCOVERY_ARN=${TRACKING_DISCOVERY_ARN/None/}
           if [ -z "$NAMESPACE_ID" ]; then
             BACKEND_DISCOVERY_ARN=
             CARRIER_DISCOVERY_ARN=
+            TRACKING_DISCOVERY_ARN=
           fi
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           LABELS_BUCKET_NAME="shiphub-prod-labels-${ACCOUNT_ID}"
@@ -361,6 +367,7 @@ jobs:
           export EXISTING_PRIVATE_NAMESPACE_ID="$NAMESPACE_ID"
           export EXISTING_BACKEND_DISCOVERY_ARN="$BACKEND_DISCOVERY_ARN"
           export EXISTING_CARRIER_DISCOVERY_ARN="$CARRIER_DISCOVERY_ARN"
+          export EXISTING_TRACKING_DISCOVERY_ARN="$TRACKING_DISCOVERY_ARN"
           export EXISTING_LABELS_BUCKET_NAME="$LABELS_BUCKET_NAME"
           bash infra/aws/deploy/cloudformation/day41/deploy-stack.sh
 
@@ -544,19 +551,19 @@ jobs:
               --output text
           }
           BACKEND_TD=$(register_task \
-            infra/aws/deploy/task-definitions/day42/backend-api.json "$BACKEND_IMAGE")
+            "infra/aws/deploy/task-definitions/day40&42/backend-api.json" "$BACKEND_IMAGE")
 
           CARRIER_TD=$(register_task \
-            infra/aws/deploy/task-definitions/day42/carrier-mock.json "$CARRIER_IMAGE")
+            "infra/aws/deploy/task-definitions/day40&42/carrier-mock.json" "$CARRIER_IMAGE")
 
           WORKER_TD=$(register_task \
-            infra/aws/deploy/task-definitions/day42/carrier-tracking-worker.json "$BACKEND_IMAGE")
+            "infra/aws/deploy/task-definitions/day40&42/carrier-tracking-worker.json" "$BACKEND_IMAGE")
 
           MIGRATION_TD=$(register_task \
-            infra/aws/deploy/task-definitions/day42/database-migration.json "$BACKEND_IMAGE")
+            "infra/aws/deploy/task-definitions/day40&42/database-migration.json" "$BACKEND_IMAGE")
 
           TRACKING_TD=$(register_task \
-            infra/aws/deploy/task-definitions/day42/tracking-service.json "$TRACKING_IMAGE")
+            "infra/aws/deploy/task-definitions/day40&42/tracking-service.json" "$TRACKING_IMAGE")
 
           echo "backend_td=$BACKEND_TD" >> "$GITHUB_OUTPUT"
           echo "carrier_td=$CARRIER_TD" >> "$GITHUB_OUTPUT"

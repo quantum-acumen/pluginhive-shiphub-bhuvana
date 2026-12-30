@@ -27,6 +27,8 @@ function OrderList() {
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
     const [status, setStatus] = useState("");
+    const [searchText, setSearchText] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
 
     const [pagination, setPagination] = useState<Pagination>({
         currentPage: 1,
@@ -40,6 +42,23 @@ function OrderList() {
         setError("");
 
         try {
+            if (searchQuery) {
+                const result = await graphqlRequest<{ searchOrders: Order[] }>(
+                    `query SearchOrders($q: String!, $status: OrderStatus) { searchOrders(q: $q, status: $status) { id customer product status } }`,
+                    { q: searchQuery, status: status || null }
+                );
+                const matchingOrders = result.searchOrders;
+
+                setOrders(matchingOrders);
+                setPagination({
+                    currentPage: 1,
+                    pageSize: matchingOrders.length,
+                    totalRecords: matchingOrders.length,
+                    totalPages: matchingOrders.length ? 1 : 0
+                });
+                return;
+            }
+
             const query = `
                 query GetOrders($status: OrderStatus, $page: Int, $limit: Int) {
                     orders(status: $status, page: $page, limit: $limit) {
@@ -86,7 +105,16 @@ function OrderList() {
         } finally {
             setLoading(false);
         }
-    }, [page, limit, status]);
+    }, [page, limit, searchQuery, status]);
+
+    useEffect(() => {
+        const timeoutId = window.setTimeout(() => {
+            setSearchQuery(searchText.trim());
+            setPage(1);
+        }, 300);
+
+        return () => window.clearTimeout(timeoutId);
+    }, [searchText]);
         // Keep the latest fetch function and filter available to the socket.
     const fetchOrdersRef = useRef(fetchOrders);
     const statusRef = useRef(status);
@@ -198,6 +226,15 @@ function OrderList() {
                     </div>
 
                     <div className="filters">
+                        <label className="order-search">
+                            <span className="sr-only">Search orders by customer or product</span>
+                            <input
+                                type="search"
+                                value={searchText}
+                                onChange={(e) => setSearchText(e.target.value)}
+                                placeholder="Search customer or product"
+                            />
+                        </label>
                         <select
                             value={status}
                             onChange={(e) => handleStatusChange(e.target.value)}
@@ -210,7 +247,7 @@ function OrderList() {
                             <option value="CANCELLED">Cancelled</option>
                         </select>
 
-                        <select
+                        {!searchQuery && <select
                             value={limit}
                             onChange={(e) =>
                                 handleLimitChange(Number(e.target.value))
@@ -220,7 +257,7 @@ function OrderList() {
                             <option value={10}>10 per page</option>
                             <option value={20}>20 per page</option>
                             <option value={50}>50 per page</option>
-                        </select>
+                        </select>}
                     </div>
                 </div>
 
@@ -229,7 +266,11 @@ function OrderList() {
                 ) : error ? (
                     <p className="error-message">{error}</p>
                 ) : orders.length === 0 ? (
-                    <p className="message">No orders found.</p>
+                    <p className="message">
+                        {searchQuery
+                            ? `No indexed orders found for “${searchQuery}”. New orders appear after the tracking service processes their order event.`
+                            : "No orders found."}
+                    </p>
                 ) : (
                     <div className="table-wrapper">
                         <table className="orders-table">
@@ -271,7 +312,7 @@ function OrderList() {
                     </div>
                 )}
 
-                <div className="pagination">
+                {!searchQuery && <div className="pagination">
                     <p>
                         Showing{" "}
                         {pagination.totalRecords === 0
@@ -302,7 +343,7 @@ function OrderList() {
                             Next
                         </button>
                     </div>
-                </div>
+                </div>}
             </div>
         </div>
     );

@@ -15,6 +15,7 @@ import orderRoutes from "./routes/orderRoutes.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import carrierRoutes from "./routes/carrierRoutes.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
+import internalOrderRoutes from "./routes/internalOrderRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import { typeDefs } from "./graphql/typeDefs.js";
 import { resolvers } from "./graphql/resolvers.js";
@@ -139,6 +140,7 @@ app.get("/health/ready", readinessHandler);
 app.get("/health", readinessHandler);
 
 app.use("/webhooks", webhookRoutes);
+app.use("/internal/orders", internalOrderRoutes);
 app.use("/auth", authRoutes);
 app.use("/orders", orderRoutes);
 app.use("/sellers", sellerRoutes);

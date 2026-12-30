@@ -49,9 +49,8 @@ services:
       MOCK_FAILURE_ADMIN_TOKEN: ${MOCK_FAILURE_ADMIN_TOKEN:?Set MOCK_FAILURE_ADMIN_TOKEN in .env}
       MOCK_EXPRESS_FAILURE_MODE: ${MOCK_EXPRESS_FAILURE_MODE:-off}
       SWIFT_POST_FAILURE_MODE: ${SWIFT_POST_FAILURE_MODE:-off}
-      SHIPHUB_WEBHOOK_URL: http://backend:3000/webhooks/carrier
+      SHIPHUB_WEBHOOK_URL: http://tracking-service:3001/webhooks/carrier
       CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
-      DISABLE_AUTO_TRACKING_EVENTS: "true"
     expose:
       - "4000"
     healthcheck:
@@ -72,6 +71,9 @@ services:
     environment:
       SERVICES: sqs,s3
       DEFAULT_REGION: us-east-1
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:?Set S3_BUCKET_NAME in .env}
+    volumes:
+      - ./localstack/init/ready.d:/etc/localstack/init/ready.d:ro
     ports:
       - "127.0.0.1:4566:4566"
     healthcheck:
@@ -99,12 +101,14 @@ services:
       CARRIER_API_URL: http://carrier-api:4000
       REDIS_URL: redis://redis:6379
       REALTIME_INTERNAL_SECRET: ${REALTIME_INTERNAL_SECRET:?Set REALTIME_INTERNAL_SECRET in .env}
+      ENABLE_MANUAL_TRACKING_SIMULATION: "true"
       CARRIER_API_TIMEOUT_MS: 2500
       AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       SQS_ENDPOINT: http://localstack:4566
       S3_ENDPOINT: http://localstack:4566
+      S3_PUBLIC_ENDPOINT: http://localhost:4566
       S3_REGION: us-east-1
       SQS_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-carrier-tracking-events
       ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-order-to-tracking
@@ -160,6 +164,8 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       ORDER_TO_TRACKING_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-order-to-tracking
+      SQS_QUEUE_URL: http://localstack:4566/000000000000/shiphub-day43-carrier-tracking-events
+      CARRIER_WEBHOOK_SECRET: ${CARRIER_WEBHOOK_SECRET:?Set CARRIER_WEBHOOK_SECRET in .env}
       SQS_ENDPOINT: http://localstack:4566
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       ORDER_MONGO_URI: mongodb://mongodb:27017/shiphub

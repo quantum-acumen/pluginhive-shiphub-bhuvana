@@ -21,10 +21,13 @@ import {
 
 import sqsClient from "./config/sqs.js";
 import { trackingMetricsHandler } from "./utils/metrics.js";
+import { receiveCarrierWebhook } from "./services/carrierWebhook.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
+// Preserve the exact request bytes for HMAC verification before JSON parsing.
+app.use("/webhooks/carrier", express.raw({ type: "application/json", limit: "1mb" }));
 app.use(express.json());
 app.get("/metrics", (req, res) => {
     if (process.env.NODE_ENV === "production" && process.env.METRICS_ALLOW_REMOTE !== "true") {
@@ -83,6 +86,25 @@ app.use((req, res, next) => {
     next();
 });
 
+app.post("/webhooks/carrier/:carrier", async (req, res, next) => {
+    try {
+        const result = await receiveCarrierWebhook({
+            carrier: req.params.carrier,
+            rawBody: req.body,
+            signature: req.get("x-webhook-signature"),
+            correlationId: req.correlationId
+        });
+        return res.status(result.status).json(result.body);
+    } catch (error) {
+        log("error", "Carrier webhook intake failed", {
+            correlationId: req.correlationId,
+            carrier: req.params.carrier,
+            error: error.message
+        });
+        return next(error);
+    }
+});
+
 // Liveness: confirms the Tracking Service process is running.
 app.get("/health/live", (req, res) => {
     return res.status(200).json({
@@ -103,8 +125,26 @@ const readinessHandler = async (req, res) => {
             ? "connected"
             : "disconnected",
 
+        carrierTrackingQueue: "disconnected",
         orderTrackingQueue: "disconnected"
     };
+
+    try {
+        if (!process.env.SQS_QUEUE_URL) {
+            throw new Error("Carrier tracking queue URL is not configured");
+        }
+        await sqsClient.send(
+            new GetQueueAttributesCommand({
+                QueueUrl: process.env.SQS_QUEUE_URL,
+                AttributeNames: ["QueueArn"]
+            })
+        );
+        checks.carrierTrackingQueue = "connected";
+    } catch (error) {
+        log("error", "Carrier tracking queue readiness check failed", {
+            error: error.message
+        });
+    }
 
     try {
         if (!process.env.ORDER_TO_TRACKING_QUEUE_URL) {

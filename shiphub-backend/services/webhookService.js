@@ -18,7 +18,6 @@ export const validateCarrierTrackingEvent = (event) => {
     if (!event || typeof event !== "object" || Array.isArray(event)) {
         return "Request body must be a JSON object";
     }
-
     const requiredStrings = [
         "eventId",
         "carrierCode",

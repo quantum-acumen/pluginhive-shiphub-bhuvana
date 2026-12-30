@@ -18,12 +18,6 @@ import {
 const tracer = trace.getTracer("shiphub-carrier-tracking-worker");
 
 import sqsClient from "../config/sqs.js";
-import connectDB from "../config/db.js";
-
-import {
-    processCarrierTrackingEvent
-} from "../services/webhookService.js";
-
 import log from "../utils/logger.js";
 
 import {
@@ -36,6 +30,40 @@ import {
 const QUEUE_URL = process.env.SQS_QUEUE_URL;
 const WAIT_TIME_SECONDS = 20;
 const VISIBILITY_TIMEOUT_SECONDS = 60;
+
+const submitEventToOrderService = async (event) => {
+    const backendUrl = process.env.REALTIME_BACKEND_URL;
+    const secret = process.env.REALTIME_INTERNAL_SECRET;
+    if (!backendUrl || !secret) {
+        throw new Error("Order Service configuration is missing");
+    }
+
+    const statusChangedEvent = {
+        eventId: event.eventId,
+        eventName: "ShipmentStatusChanged",
+        version: 1,
+        correlationId: event.correlationId,
+        occurredAt: event.timestamp,
+        data: {
+            shipmentId: event.shipmentId,
+            carrierCode: event.carrierCode,
+            trackingNumber: event.trackingNumber,
+            shipmentStatus: event.eventType
+        }
+    };
+    const response = await fetch(`${backendUrl}/internal/orders/shipment-status-changed`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "x-realtime-secret": secret,
+            ...(event.correlationId ? { "x-correlation-id": event.correlationId } : {})
+        },
+        body: JSON.stringify(statusChangedEvent),
+        signal: AbortSignal.timeout(10000)
+    });
+    const body = await response.json().catch(() => ({}));
+    return { httpStatus: response.status, body };
+};
 
 // Receive messages from SQS.
 const receiveMessages = async () => {
@@ -172,8 +200,7 @@ export const processMessage = async (message) => {
                             message.MessageId || ""
                         );
 
-                        const processingResult =
-                            await processCarrierTrackingEvent(event);
+                        const processingResult = await submitEventToOrderService(event);
 
                         span.setStatus({ code: SpanStatusCode.OK });
                         return processingResult;
@@ -366,8 +393,6 @@ const startWorker = async () => {
     if (!QUEUE_URL) {
         throw new Error("SQS_QUEUE_URL is not configured");
     }
-
-    await connectDB();
 
     startMetricsServer();
 

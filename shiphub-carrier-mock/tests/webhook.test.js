@@ -5,6 +5,7 @@ import {
 } from "node:test";
 
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import net from "node:net";
@@ -32,9 +33,23 @@ const startFixture = async (responses = [200]) => {
     const carrierPort = await getFreePort();
 
     const requestTimes = [];
+    const webhookRequests = [];
 
     const backend = createServer((req, res) => {
         requestTimes.push(Date.now());
+        const chunks = [];
+        req.on("data", chunk => chunks.push(chunk));
+        req.on("end", () => {
+            const body = Buffer.concat(chunks);
+            const expectedSignature = `sha256=${createHmac(
+                "sha256",
+                "test-webhook-secret"
+            ).update(body).digest("hex")}`;
+            webhookRequests.push({
+                path: req.url,
+                signatureValid: req.headers["x-webhook-signature"] === expectedSignature
+            });
+        });
 
         const status = responses[
             Math.min(requestTimes.length - 1, responses.length - 1)
@@ -129,6 +144,7 @@ const startFixture = async (responses = [200]) => {
     return {
         baseUrl,
         requestTimes,
+        webhookRequests,
         sendEvent,
         close
     };
@@ -145,6 +161,9 @@ test("delivers successfully after temporary failures", async () => {
         assert.equal(result.success, true);
         assert.equal(result.attempts.length, 3);
         assert.equal(fixture.requestTimes.length, 3);
+        assert.ok(fixture.webhookRequests.every(request =>
+            request.path === "/webhooks/carrier/MOCK_EXPRESS" && request.signatureValid
+        ));
 
         const deliveryResponse = await fetch(
             `${fixture.baseUrl}/api/tracking-events/TEST-SUCCESS-001/delivery`

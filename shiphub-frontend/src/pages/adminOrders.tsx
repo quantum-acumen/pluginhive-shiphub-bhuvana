@@ -29,6 +29,8 @@ function AdminOrders() {
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
     const [status, setStatus] = useState("");
+    const [searchText, setSearchText] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
 
     const [pagination, setPagination] = useState<Pagination>({
         currentPage: 1,
@@ -38,6 +40,15 @@ function AdminOrders() {
     });
 
     useEffect(() => {
+        const timeoutId = window.setTimeout(() => {
+            setSearchQuery(searchText.trim());
+            setPage(1);
+        }, 300);
+
+        return () => window.clearTimeout(timeoutId);
+    }, [searchText]);
+
+    useEffect(() => {
         let cancelled = false;
 
         const fetchOrders = async () => {
@@ -45,6 +56,28 @@ function AdminOrders() {
             setError("");
 
             try {
+                if (searchQuery) {
+                    const result = await graphqlRequest<{
+                        searchOrders: AdminOrder[];
+                    }>(
+                        `query SearchOrders($q: String!, $status: OrderStatus) { searchOrders(q: $q, status: $status) { id customer product status sellerId createdAt } }`,
+                        { q: searchQuery, status: status || null },
+                        adminToken ?? ""
+                    );
+                    const matchingOrders = result.searchOrders;
+
+                    if (!cancelled) {
+                        setOrders(matchingOrders);
+                        setPagination({
+                            currentPage: 1,
+                            pageSize: matchingOrders.length,
+                            totalRecords: matchingOrders.length,
+                            totalPages: matchingOrders.length ? 1 : 0
+                        });
+                    }
+                    return;
+                }
+
                 const data = await graphqlRequest<{
                     orders: {
                         data: AdminOrder[];
@@ -113,7 +146,7 @@ function AdminOrders() {
         return () => {
             cancelled = true;
         };
-    }, [adminToken, page, limit, status]);
+    }, [adminToken, page, limit, searchQuery, status]);
 
     const handleStatusChange = (value: string) => {
         setStatus(value);
@@ -150,6 +183,15 @@ function AdminOrders() {
                     </div>
 
                     <div className="filters">
+                        <label className="order-search">
+                            <span className="sr-only">Search all orders by customer or product</span>
+                            <input
+                                type="search"
+                                value={searchText}
+                                onChange={(e) => setSearchText(e.target.value)}
+                                placeholder="Search customer or product"
+                            />
+                        </label>
                         <select
                             value={status}
                             onChange={(e) => handleStatusChange(e.target.value)}
@@ -162,7 +204,7 @@ function AdminOrders() {
                             <option value="CANCELLED">Cancelled</option>
                         </select>
 
-                        <select
+                        {!searchQuery && <select
                             value={limit}
                             onChange={(e) =>
                                 handleLimitChange(Number(e.target.value))
@@ -172,7 +214,7 @@ function AdminOrders() {
                             <option value={10}>10 per page</option>
                             <option value={20}>20 per page</option>
                             <option value={50}>50 per page</option>
-                        </select>
+                        </select>}
                     </div>
                 </div>
 
@@ -181,7 +223,11 @@ function AdminOrders() {
                 ) : error ? (
                     <p className="error-message">{error}</p>
                 ) : orders.length === 0 ? (
-                    <p className="message">No orders found.</p>
+                    <p className="message">
+                        {searchQuery
+                            ? `No indexed orders found for “${searchQuery}”.`
+                            : "No orders found."}
+                    </p>
                 ) : (
                     <div className="table-wrapper">
                         <table className="orders-table">
@@ -222,7 +268,7 @@ function AdminOrders() {
                     </div>
                 )}
 
-                <div className="pagination">
+                {!searchQuery && <div className="pagination">
                     <p>
                         Showing{" "}
                         {pagination.totalRecords === 0
@@ -253,7 +299,7 @@ function AdminOrders() {
                             Next
                         </button>
                     </div>
-                </div>
+                </div>}
             </div>
         </div>
     );

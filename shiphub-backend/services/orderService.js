@@ -119,7 +119,7 @@ export const getAllOrders = async (
     if (sellerId !== null) {
         filter.sellerId = Number(sellerId);
     }
-    const skip = (page - 1) * limit;  // skips the orders
+    const skip = (page - 1) * limit;  // skips the pages
     const [paginatedOrders, totalRecords] = await Promise.all([  // performing 2 db operations
         Order.find(filter) //retrieve based on filter
             .sort({ createdAt: -1 })  //desc

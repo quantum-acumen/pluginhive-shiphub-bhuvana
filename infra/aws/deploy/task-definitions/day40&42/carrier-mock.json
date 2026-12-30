@@ -28,7 +28,7 @@
         },
         {
           "name": "SHIPHUB_WEBHOOK_URL",
-          "value": "http://backend-api.shiphub.local:3000/webhooks/carrier"
+          "value": "http://tracking-service.shiphub.local:3001/webhooks/carrier"
         },
         {
           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",

@@ -1,12 +1,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { graphqlRequest } from "../lib/api";
+import { apiRequest, graphqlRequest } from "../lib/api";
 
 import type {
     Order,
     ShippingRate,
-    ShipmentStatus,
     TrackingEvent
 } from "../types/order";
 
@@ -73,12 +72,6 @@ const orderFields = `
     }
 `;
 
-const nextStatuses: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
-    LABEL_CREATED: ["CANCELLED"],
-    MANIFESTED: ["PICKED_UP"],
-    PICKED_UP: ["IN_TRANSIT"],
-    IN_TRANSIT: ["DELIVERED"]
-};
 function OrderDetails() {
     const { id } = useParams();
 
@@ -101,10 +94,11 @@ function OrderDetails() {
         { carrierCode: string; message: string }[]
     >([]);
     const [labelLoading, setLabelLoading] = useState(false);
-    const [statusLoading, setStatusLoading] = useState(false);
+    const [labelRecoveryNeeded, setLabelRecoveryNeeded] = useState(false);
     const [manifestLoading, setManifestLoading] = useState(false);
     const [labelDownloadLoading, setLabelDownloadLoading] = useState(false);
     const [manifestDownloadLoading, setManifestDownloadLoading] = useState(false);
+    const [manualTrackingLoading, setManualTrackingLoading] = useState(false);
 
     const [manifest, setManifest] = useState<ManifestDetails | null>(null);
 
@@ -412,6 +406,7 @@ function OrderDetails() {
             );
 
             await fetchOrder();
+            setLabelRecoveryNeeded(false);
             setSuccess("Shipping label generated successfully.");
         } catch (err) {
             await fetchOrder().catch(() => undefined);
@@ -456,9 +451,11 @@ function OrderDetails() {
             }
         } catch (err) {
             downloadTab?.close();
+            const message = err instanceof Error ? err.message : "";
+            setLabelRecoveryNeeded(/stored pdf file is missing/i.test(message));
             setError(
-                err instanceof Error
-                    ? err.message
+                message
+                    ? message
                     : "Unable to download shipping label"
             );
         } finally {
@@ -503,49 +500,6 @@ function OrderDetails() {
             );
         } finally {
             setManifestDownloadLoading(false);
-        }
-    };
-
-    // Change shipment status
-    const changeShipmentStatus = async (status: ShipmentStatus) => {
-        if (!order?.shipment) return;
-
-        setStatusLoading(true);
-        setError("");
-        setSuccess("");
-
-        try {
-            await graphqlRequest(
-                `
-                    mutation UpdateShipmentStatus(
-                        $shipmentId: ID!
-                        $status: ShipmentStatus!
-                    ) {
-                        updateShipmentStatus(
-                            shipmentId: $shipmentId
-                            status: $status
-                        ) {
-                            id
-                            status
-                        }
-                    }
-                `,
-                {
-                    shipmentId: order.shipment.id,
-                    status
-                }
-            );
-
-            await fetchOrder();
-            setSuccess(`Shipment status updated to ${status}.`);
-        } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to update shipment status"
-            );
-        } finally {
-            setStatusLoading(false);
         }
     };
 
@@ -595,6 +549,29 @@ function OrderDetails() {
         }
     };
 
+    const simulateCarrierTracking = async (eventType: "PICKED_UP" | "IN_TRANSIT" | "DELIVERED") => {
+        if (!order?.shipment) return;
+
+        setManualTrackingLoading(true);
+        setError("");
+        setSuccess("");
+        try {
+            const result = await apiRequest<{ success: boolean; message: string }>(
+                `/orders/${encodeURIComponent(order.id)}/shipments/${encodeURIComponent(order.shipment.id)}/tracking-events`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({ eventType })
+                }
+            );
+            await fetchOrder();
+            setSuccess(`${result.message}. Use Refresh Tracking if the event has not appeared yet.`);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Unable to send mock carrier event");
+        } finally {
+            setManualTrackingLoading(false);
+        }
+    };
+
     if (loading) {
         return <p className="message">Loading order details...</p>;
     }
@@ -615,10 +592,9 @@ function OrderDetails() {
     }
 
     const shipment = order.shipment;
-
-    const availableStatuses = shipment
-        ? nextStatuses[shipment.status] || []
-        : [];
+    const labelBucketMissing = /bucket does not exist|nosuchbucket/i.test(
+        shipment?.labelError ?? ""
+    );
 
     return (
         <div className="order-details-page">
@@ -1013,9 +989,35 @@ function OrderDetails() {
                         )}
 
                         {shipment.labelError && (
-                            <p className="error-message">
-                                Label error: {shipment.labelError}
-                            </p>
+                            <div className="shipment-storage-notice" role="alert">
+                                <strong>
+                                    {labelBucketMissing
+                                        ? "Label storage is unavailable"
+                                        : "Label generation failed"}
+                                </strong>
+                                <p>
+                                    {labelBucketMissing
+                                        ? "The backend could not find its configured S3 bucket. Ask an administrator to check that the bucket exists and that S3_BUCKET_NAME points to it. Retry after storage is corrected."
+                                        : shipment.labelError}
+                                </p>
+                            </div>
+                        )}
+
+                        {labelRecoveryNeeded && (
+                            <div className="shipment-storage-notice" role="alert">
+                                <strong>The saved label file is missing</strong>
+                                <p>
+                                    The shipment record is still here, but its PDF is not in storage. Rebuild the label for this shipment to save a fresh PDF.
+                                </p>
+                                <button
+                                    type="button"
+                                    className="submit-button"
+                                    onClick={generateLabel}
+                                    disabled={labelLoading}
+                                >
+                                    {labelLoading ? "Rebuilding label..." : "Rebuild label file"}
+                                </button>
+                            </div>
                         )}
 
                         {shipment.status === "LABEL_FAILED" && (
@@ -1027,7 +1029,9 @@ function OrderDetails() {
                             >
                                 {labelLoading
                                     ? "Retrying..."
-                                    : "Retry Label Generation"}
+                                    : labelBucketMissing
+                                        ? "Retry after storage is fixed"
+                                        : "Retry Label Generation"}
                             </button>
                         )}
 
@@ -1042,25 +1046,6 @@ function OrderDetails() {
                                     ? "Creating manifest..."
                                     : "Create Manifest"}
                             </button>
-                        )}
-
-                        {availableStatuses.length > 0 && (
-                            <div className="shipment-actions">
-                                <h3>Available Status Actions</h3>
-
-                                {availableStatuses.map(status => (
-                                    <button
-                                        type="button"
-                                        key={status}
-                                        onClick={() => changeShipmentStatus(status)}
-                                        disabled={statusLoading}
-                                    >
-                                        {statusLoading
-                                            ? "Updating..."
-                                            : `Mark ${status.replaceAll("_", " ")}`}
-                                    </button>
-                                ))}
-                            </div>
                         )}
 
                         {/* Existing shipment status history */}
@@ -1085,6 +1070,45 @@ function OrderDetails() {
                             ))}
                         </div>
 
+                        {import.meta.env.DEV && shipment.manifestId && (
+                            <div className="manual-tracking-actions">
+                                <h3>Mock carrier simulation (local demo)</h3>
+                                <p>
+                                    These buttons simulate carrier webhook events. They do not contact a real carrier; the status updates after the queued mock event is processed.
+                                </p>
+                                {shipment.status === "MANIFESTED" && (
+                                    <button
+                                        type="button"
+                                        className="submit-button"
+                                        onClick={() => simulateCarrierTracking("PICKED_UP")}
+                                        disabled={manualTrackingLoading}
+                                    >
+                                        {manualTrackingLoading ? "Sending event..." : "Mark PICKED UP"}
+                                    </button>
+                                )}
+                                {shipment.status === "PICKED_UP" && (
+                                    <button
+                                        type="button"
+                                        className="submit-button"
+                                        onClick={() => simulateCarrierTracking("IN_TRANSIT")}
+                                        disabled={manualTrackingLoading}
+                                    >
+                                        {manualTrackingLoading ? "Sending event..." : "Mark IN TRANSIT"}
+                                    </button>
+                                )}
+                                {shipment.status === "IN_TRANSIT" && (
+                                    <button
+                                        type="button"
+                                        className="submit-button"
+                                        onClick={() => simulateCarrierTracking("DELIVERED")}
+                                        disabled={manualTrackingLoading}
+                                    >
+                                        {manualTrackingLoading ? "Sending event..." : "Mark DELIVERED"}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
                         {/* Day 14: Carrier tracking events */}
                         <div className="tracking-events">
                             <div className="tracking-events-heading">
@@ -1101,6 +1125,10 @@ function OrderDetails() {
                                 </button>
                             </div>
 
+                            <p className="tracking-refresh-help">
+                                Refresh Tracking reloads events ShipHub has already received. This local mock carrier does not fetch updates from a real carrier; use the mock carrier simulation above to send a test event.
+                            </p>
+
                             {trackingLoading ? (
                                 <p className="message">
                                     Loading carrier tracking events...
@@ -1111,7 +1139,7 @@ function OrderDetails() {
                                 </p>
                             ) : trackingEvents.length === 0 ? (
                                 <p className="tracking-empty">
-                                    No carrier tracking events have been received yet.
+                                    No carrier events have arrived yet. Shipment History records actions in ShipHub; this section shows events received through the carrier webhook. In the local demo, use Mock carrier simulation to send an event, then refresh.
                                 </p>
                             ) : (
                                 trackingEvents.map(event => (

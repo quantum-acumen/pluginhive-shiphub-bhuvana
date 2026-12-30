@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
@@ -44,8 +44,10 @@ process.env.JWT_SECRET =
     "shiphub-e2e-test-jwt-secret-2026-more-than-32-characters";
 process.env.CARRIER_WEBHOOK_SECRET =
     "shiphub-e2e-test-webhook-secret";
+process.env.REALTIME_INTERNAL_SECRET =
+    "shiphub-e2e-test-realtime-internal-secret";
 process.env.SHIPHUB_WEBHOOK_URL =
-    "http://127.0.0.1:3301/webhooks/carrier";
+    "http://127.0.0.1:3302/webhooks/carrier";
 
 const BACKEND_URL = "http://127.0.0.1:3301";
 const CARRIER_URL = "http://127.0.0.1:4401";
@@ -176,6 +178,7 @@ function startCarrier(fail = false) {
         {
             ...process.env,
             PORT: "4401",
+            SHIPHUB_WEBHOOK_URL: `${TRACKING_URL}/webhooks/carrier`,
             MOCK_CARRIER_FAIL: String(fail),
             MOCK_CARRIER_DELAY_MS: "0",
             MOCK_WEBHOOK_RETRY_DELAYS_MS: "0,0,0,0",
@@ -198,6 +201,8 @@ function startTracking() {
             PORT: "3302",
             MONGO_URI: TRACKING_MONGO_URI,
             ORDER_MONGO_URI: "mongodb://127.0.0.1:27017/shiphub_test",
+            SQS_QUEUE_URL: E2E_SQS_QUEUE_URL,
+            CARRIER_WEBHOOK_SECRET: process.env.CARRIER_WEBHOOK_SECRET,
             SQS_VISIBILITY_TIMEOUT_SECONDS: "5",
             AWS_REGION: "us-east-1",
             SQS_ENDPOINT,
@@ -667,6 +672,8 @@ beforeAll(async () => {
             AWS_SECRET_ACCESS_KEY: "test",
             SQS_QUEUE_URL: E2E_SQS_QUEUE_URL,
             ORDER_TO_TRACKING_QUEUE_URL: E2E_ORDER_TO_TRACKING_QUEUE_URL,
+            REALTIME_BACKEND_URL: BACKEND_URL,
+            REALTIME_INTERNAL_SECRET: process.env.REALTIME_INTERNAL_SECRET,
             WORKER_METRICS_PORT: "9102"
         },
         "worker"
@@ -994,11 +1001,10 @@ test(
             { orderId: noRatesOrder.data.createOrder.id }
         );
 
-        expect(noRatesResult.errors).toBeUndefined();
-
-        expect(
-            noRatesResult.data.shippingRates.rates
-        ).toHaveLength(0);
+        expect(noRatesResult.errors).toBeDefined();
+        expect(noRatesResult.errors[0].extensions.code).toBe(
+            "SERVICE_UNAVAILABLE"
+        );
         // 4. Retrieve shipping rates for the main order.
         const ratesResult = await graphql(
             mainSeller.token,
@@ -1208,7 +1214,7 @@ test(
         expect(shipment.trackingNumber).toBeTruthy();
         expect(shipment.labelReference).toBeTruthy();
 
-        // 9. Create the manifest. Tracking events start after this step.
+        // 9. Create the manifest. Carrier events are sent separately below.
         const manifestResult = await graphql(
             mainSeller.token,
             `
@@ -1234,33 +1240,74 @@ test(
         // 10. Send the same valid tracking event twice.
         const eventId = `E2E-DUP-${randomUUID()}`;
 
-        const trackingEvent = {
-            eventId,
-            shipmentId: shipment.id,
-            trackingNumber: shipment.trackingNumber,
-            carrierCode: shipment.carrierCode,
-            eventType: "PICKED_UP",
-            timestamp: new Date().toISOString()
+        const sendWebhook = (eventType, id = eventId) => {
+            const body = JSON.stringify({
+                eventId: id,
+                shipmentId: shipment.id,
+                trackingNumber: shipment.trackingNumber,
+                carrierCode: shipment.carrierCode,
+                eventType,
+                timestamp: new Date().toISOString()
+            });
+            const signature = `sha256=${createHmac(
+                "sha256",
+                process.env.CARRIER_WEBHOOK_SECRET
+            ).update(body).digest("hex")}`;
+            return fetch(
+                `${TRACKING_URL}/webhooks/carrier/${encodeURIComponent(shipment.carrierCode)}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-webhook-signature": signature
+                    },
+                    body
+                }
+            );
         };
 
-        const sendWebhook = () =>
-            fetch(`${BACKEND_URL}/webhooks/carrier`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "x-webhook-secret": process.env.CARRIER_WEBHOOK_SECRET
-                },
-                body: JSON.stringify(trackingEvent)
-            });
-
-        const firstEvent = await sendWebhook();
-        const duplicateEvent = await sendWebhook();
+        const firstEvent = await sendWebhook("PICKED_UP");
+        const duplicateEvent = await sendWebhook("PICKED_UP");
 
         expect(firstEvent.status).toBe(202);
         expect(duplicateEvent.status).toBe(202);
 
-        // 11. Wait for the mock carrier's automatic tracking events.
-        // The mock sends PICKED_UP, IN_TRANSIT, and DELIVERED.
+        // 11. The mock carrier sends each later update as a separate event.
+        const waitForStatus = async (expectedStatus) => {
+            const statusDeadline = Date.now() + 15000;
+            while (Date.now() < statusDeadline) {
+                const current = await getShipment(
+                    mainSeller.token,
+                    mainOrderId
+                );
+                if (current.data?.shipment?.status === expectedStatus) {
+                    return;
+                }
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            throw new Error(`Shipment did not reach ${expectedStatus}`);
+        };
+
+        const sendMockCarrierEvent = (eventType) =>
+            fetch(`${CARRIER_URL}/api/tracking-events`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    eventId: `E2E-CARRIER-${eventType}-${randomUUID()}`,
+                    shipmentId: shipment.id,
+                    trackingNumber: shipment.trackingNumber,
+                    carrierCode: shipment.carrierCode,
+                    eventType
+                })
+            });
+
+        await waitForStatus("PICKED_UP");
+        const inTransitResponse = await sendMockCarrierEvent("IN_TRANSIT");
+        expect(inTransitResponse.status).toBe(200);
+        await waitForStatus("IN_TRANSIT");
+        const deliveredResponse = await sendMockCarrierEvent("DELIVERED");
+        expect(deliveredResponse.status).toBe(200);
+
         let finalShipment;
 
         const deadline = Date.now() + 45000;

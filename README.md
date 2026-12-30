@@ -404,7 +404,7 @@ CARRIER_API_TIMEOUT_MS=2500
 MOCK_CARRIER_FAIL=false
 MOCK_CARRIER_DELAY_MS=0
 
-SHIPHUB_WEBHOOK_URL=http://backend:3000/webhooks/carrier
+SHIPHUB_WEBHOOK_URL=http://tracking-service:3001/webhooks/carrier
 CARRIER_WEBHOOK_SECRET=your-configured-secret
 
 JWT_SECRET=your-strong-random-secret
@@ -962,31 +962,28 @@ This is an illustrative payload. The actual request must follow the backend webh
 ### 12.4 Webhook Processing Flow
 
 ```text
-Mock Carrier Generates Tracking Event
+Mock Carrier or Real Carrier Sends Tracking Event
                  |
                  v
-       POST /webhooks/carrier
+       POST /webhooks/carrier/:carrier
                  |
                  v
-        Authenticate Shared Secret
+       Verify HMAC Signature
                  |
                  v
           Validate Event Data
                  |
                  v
-          Identify the Shipment
+         Publish Event to SQS
                  |
                  v
-        Check Duplicate Event ID
-                 |
-                 v
-       Validate Shipment Transition
+       Carrier Tracking Worker
                  |
                  v
         Update Shipment and Order
                  |
                  v
-       Store Tracking Event Result
+      Notify Seller and Publish Projection
 ```
 
 ### 12.5 Webhook Authentication
@@ -994,22 +991,21 @@ Mock Carrier Generates Tracking Event
 The webhook endpoint is:
 
 ```http
-POST /webhooks/carrier
+POST /webhooks/carrier/:carrier
 ```
 
-The mock carrier sends the configured shared secret through:
+The carrier signs the exact JSON request body with the configured shared secret and sends:
 
 ```http
-x-webhook-secret: <WEBHOOK_SECRET>
+x-webhook-signature: sha256=<hex digest>
 ```
 
-The backend:
+The Tracking Service:
 
-- Checks whether the secret is configured.
-- Validates the received secret.
-- Uses timing-safe comparison.
+- Verifies the HMAC over the raw request bytes using timing-safe comparison.
 - Rejects invalid webhook requests.
 - Validates the tracking event before processing it.
+- Publishes valid events to the carrier tracking SQS queue and returns `202 Accepted`.
 
 ### 12.6 Tracking Event Persistence
 
@@ -1063,11 +1059,17 @@ Examples include:
 
 Invalid or out-of-order events are handled without incorrectly changing shipment status.
 
-### 12.9 Automatic Tracking Events
+### 12.9 Carrier Tracking Events After Manifest
 
-The mock carrier can automatically generate tracking events after manifest creation.
+Creating a manifest only records that the shipment is manifested. It does not create a pickup or tracking update. The mock or real carrier sends each later event separately to the carrier-specific webhook:
 
-The events include:
+```text
+POST /webhooks/carrier/:carrier
+```
+
+For the local demo, submit an event to the mock carrier's `POST /api/tracking-events` endpoint when you want to simulate a carrier update. The mock forwards that event to the webhook. It does not run a timer or generate events just because a manifest was created.
+
+The currently supported carrier tracking lifecycle is:
 
 ```text
 PICKED_UP
@@ -1079,7 +1081,7 @@ IN_TRANSIT
 DELIVERED
 ```
 
-ShipHub receives and processes these events through the webhook endpoint.
+The carrier event is sent only when a carrier reports it (or when you explicitly submit it to the local mock). The Tracking Service verifies the HMAC and validates the event, then publishes it to the carrier tracking SQS queue. The worker sends a `ShipmentStatusChanged` event to the Order Service over its authenticated internal endpoint. The Order Service validates the transition and updates shipment status/history in MongoDB. It publishes the resulting projection to the separate order-to-tracking queue; the Tracking Service updates its `OrderStatusView` and OpenSearch index, and the seller dashboard receives live status updates over Socket.IO.
 
 ### 12.10 Webhook Retry Mechanism
 
@@ -1407,15 +1409,7 @@ The frontend displays an appropriate error message when the rate limit is reache
 
 ### 14.6 Webhook Security
 
-The webhook endpoint uses a shared secret sent through the `x-webhook-secret` header.
-
-The backend:
-
-1. Checks whether the webhook secret is configured.
-2. Validates the received secret.
-3. Uses timing-safe comparison.
-4. Rejects requests with an invalid secret.
-5. Validates the tracking event before processing it.
+The carrier sends an HMAC SHA-256 signature in the `x-webhook-signature` header. The Tracking Service verifies the signature against the exact raw request body using `CARRIER_WEBHOOK_SECRET` and a timing-safe comparison. It rejects invalid signatures before publishing anything to SQS.
 
 ### 14.7 Secure Error Handling
 
@@ -1918,7 +1912,7 @@ The E2E test starts the backend and mock carrier service and uses the test datab
 - Retry label generation successfully.
 - Create a manifest.
 - Process tracking events and reject duplicate event processing.
-- Verify automatic shipment tracking through delivery.
+- Verify separately submitted carrier events through delivery.
 - Verify the final shipment and order statuses.
 
 #### Test Isolation and Repeatability

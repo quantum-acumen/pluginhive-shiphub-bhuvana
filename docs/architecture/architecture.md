@@ -14,12 +14,16 @@ flowchart TB
     Backend["Backend API<br/>Node.js + Express"]
     Worker["Carrier Tracking Worker"]
     Carrier["Mock Carrier Service"]
+    Tracking["Tracking Service"]
 
     Mongo[("MongoDB<br/>Orders, Shipments,<br/>Tracking Events, Manifests")]
+    TrackingMongo[("MongoDB<br/>OrderStatusView")]
+    OpenSearch[("OpenSearch<br/>Tracking Search Index")]
     Postgres[("PostgreSQL<br/>Sellers, Carriers,<br/>Seller-Carrier Relationships")]
 
     SQS["AWS SQS<br/>Carrier Tracking Queue"]
     DLQ["AWS SQS<br/>Dead Letter Queue"]
+    ProjectionQueue["AWS SQS<br/>Order-to-Tracking Queue"]
 
     Socket["Socket.IO<br/>Seller Dashboard"]
 
@@ -34,11 +38,16 @@ flowchart TB
     Backend <-->|"MongoDB queries"| Mongo
     Backend <-->|"PostgreSQL queries"| Postgres
 
-    Carrier -->|"Tracking webhook"| Backend
-    Backend -->|"SendMessage"| SQS
+    Carrier -->|"Signed tracking webhook"| Tracking
+    Tracking -->|"Verify HMAC, SendMessage"| SQS
 
     SQS -->|"ReceiveMessage"| Worker
-    Worker -->|"Process event"| Mongo
+    Worker -->|"ShipmentStatusChanged"| Backend
+    Backend -->|"Validate transition, update"| Mongo
+    Backend -->|"Status projection"| ProjectionQueue
+    ProjectionQueue --> Tracking
+    Tracking --> TrackingMongo
+    Tracking --> OpenSearch
 
     Worker -->|"Internal realtime HTTP request"| Backend
     Worker -->|"DeleteMessage after handling"| SQS
@@ -66,15 +75,23 @@ flowchart TB
 - Handles REST and GraphQL requests.
 - Authenticates users and checks authorization.
 - Manages orders, shipments, sellers, and carrier operations.
-- Validates incoming carrier tracking webhooks.
-- Publishes valid tracking events to AWS SQS.
+- Validates internal order and shipment operations.
+- Publishes order and shipment status projections to the order-to-tracking SQS queue.
 - Provides an internal endpoint for realtime notifications.
+
+### Tracking Service
+
+- Receives carrier-specific tracking webhooks.
+- Verifies the HMAC signature against the raw request body.
+- Validates carrier identity and event data, then publishes accepted events to the carrier tracking SQS queue.
+- Consumes the separate order projection queue to maintain the `OrderStatusView` read model and OpenSearch index.
 
 ### Mock Carrier Service
 
 - Simulates external shipping carriers.
 - Provides carrier-related operations such as shipping labels and manifests.
-- Sends tracking webhook events to the backend.
+- Sends individual tracking webhook events to the Tracking Service when the carrier reports them or when an operator explicitly simulates one.
+- Does not generate tracking events on a timer after manifest creation.
 - Supports simulated carrier failures and delays for testing.
 
 ### Carrier Tracking Worker
@@ -82,7 +99,7 @@ flowchart TB
 - Runs as a separate background process.
 - Polls AWS SQS for tracking events.
 - Processes events independently of the original webhook request.
-- Updates shipment and order statuses.
+- Sends a `ShipmentStatusChanged` event to the Order Service.
 - Requests realtime notifications after successful status changes.
 
 ## 3. Database Ownership
@@ -134,9 +151,9 @@ Consider a carrier reporting that a shipment has moved to IN_TRANSIT.
 
 ### Step 1: Carrier sends a webhook
 
-The mock carrier sends a POST request to:
+The mock or external carrier sends a POST request to the Tracking Service:
 
-`POST /webhooks/carrier`
+`POST /webhooks/carrier/:carrier`
 
 The request includes:
 
@@ -147,21 +164,21 @@ The request includes:
 - Event type
 - Event timestamp
 
-The backend authenticates the request using `CARRIER_WEBHOOK_SECRET`.
+The Tracking Service authenticates the raw request body using an HMAC signature and `CARRIER_WEBHOOK_SECRET`.
 
-It also applies rate limiting and validates the request body.
+It validates the body and confirms that the carrier in the URL matches the event.
 
 Invalid authentication returns HTTP 401. Invalid event data returns HTTP 400.
 
-### Step 2: Backend publishes the event to SQS
+### Step 2: Tracking Service publishes the event to SQS
 
-After validation, the backend calls `sendCarrierTrackingEvent()`.
+After validation, the Tracking Service publishes the event to the carrier tracking queue.
 
-The SQS service uses `SendMessageCommand` to publish the event to the configured tracking queue.
+The Tracking Service uses `SendMessageCommand` to publish the event to the configured tracking queue.
 
-After successful publishing, the backend returns HTTP 202 Accepted with the SQS message ID.
+After successful publishing, the Tracking Service returns HTTP 202 Accepted with the SQS message ID.
 
-The backend does not wait for the shipment to finish processing.
+The webhook caller does not wait for the shipment to finish processing.
 
 ### Step 3: Worker receives the event
 
@@ -173,15 +190,15 @@ Its current configuration includes:
 - Maximum messages per receive: 1
 - Visibility timeout: 60 seconds
 
-The worker parses the message and calls `processCarrierTrackingEvent()`.
+The worker parses the message and sends a versioned `ShipmentStatusChanged` event to the Order Service's authenticated internal endpoint.
 
 ### Step 4: Event validation and duplicate prevention
 
-The worker validates the event and creates a tracking event record in MongoDB.
+The Order Service validates the event, then creates a tracking event record in MongoDB.
 
 The event ID has a unique database index.
 
-The worker then attempts to claim the event using an atomic database operation.
+The Order Service then attempts to claim the event using an atomic database operation.
 
 The claim contains:
 
@@ -192,13 +209,13 @@ The claim contains:
 
 The processing lease is 70 seconds, longer than the worker's 60-second SQS visibility timeout.
 
-Only the worker holding the current claim token can update the event's processing result.
+Only the process holding the current claim token can update the event's processing result.
 
 Already processed, ignored or rejected events are not applied again.
 
-### Step 5: Shipment status update
+### Step 5: Order Service applies the shipment status update
 
-The worker calls the shipment tracking service.
+The Order Service calls its shipment tracking service.
 
 The service verifies:
 
@@ -218,7 +235,7 @@ The shipment update uses a conditional MongoDB update. It checks the previous st
 
 This helps prevent concurrent workers from applying the same event twice.
 
-### Step 6: Order status update
+### Step 6: Order status and tracking projection update
 
 After the shipment status changes, the corresponding order status is updated.
 
@@ -233,7 +250,7 @@ The mapping includes:
 | DELIVERED | DELIVERED |
 | CANCELLED | CANCELLED |
 
-The tracking event is then marked as PROCESSED in MongoDB.
+After applying the transition, the Order Service publishes the resulting status projection to the separate order-to-tracking queue. The Tracking Service consumes that projection and updates `OrderStatusView` and OpenSearch. The carrier tracking event is recorded as processed in the Order Service's MongoDB.
 
 ### Step 7: Realtime notification
 
@@ -274,7 +291,7 @@ Examples:
 1. React frontend to backend REST and GraphQL APIs.
 2. Backend to PostgreSQL and MongoDB queries.
 3. Backend to mock carrier API requests.
-4. Carrier webhook request to backend validation and SQS publishing.
+4. Carrier webhook request to Tracking Service validation and SQS publishing.
 5. Worker to backend internal realtime endpoint.
 6. Socket.IO connection authentication.
 
@@ -284,8 +301,8 @@ Asynchronous communication means the original caller does not wait for the compl
 
 Example:
 
-1. Backend publishes a tracking event to SQS.
-2. Backend returns HTTP 202.
+1. Tracking Service publishes a carrier event to SQS.
+2. Tracking Service returns HTTP 202.
 3. Worker receives the event later.
 4. Worker processes the event and updates the databases.
 5. Worker requests a realtime notification.

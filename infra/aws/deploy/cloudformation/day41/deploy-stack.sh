@@ -15,6 +15,7 @@ parameters=(
   "ParameterKey=ExistingPrivateNamespaceId,ParameterValue=${EXISTING_PRIVATE_NAMESPACE_ID:-}"
   "ParameterKey=ExistingBackendDiscoveryServiceArn,ParameterValue=${EXISTING_BACKEND_DISCOVERY_ARN:-}"
   "ParameterKey=ExistingCarrierMockDiscoveryServiceArn,ParameterValue=${EXISTING_CARRIER_DISCOVERY_ARN:-}"
+  "ParameterKey=ExistingTrackingDiscoveryServiceArn,ParameterValue=${EXISTING_TRACKING_DISCOVERY_ARN:-}"
   "ParameterKey=ExistingProductionLabelsBucketName,ParameterValue=$EXISTING_LABELS_BUCKET_NAME"
 )
 if [[ -n "${ALARM_NOTIFICATION_EMAIL:-}" ]]; then

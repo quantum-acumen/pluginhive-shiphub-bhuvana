@@ -29,6 +29,11 @@ Parameters:
     Default: ""
     Description: Optional existing carrier mock Cloud Map service ARN; leave empty to create one
 
+  ExistingTrackingDiscoveryServiceArn:
+    Type: String
+    Default: ""
+    Description: Optional existing tracking Cloud Map service ARN; leave empty to create one
+
   ExistingProductionLabelsBucketName:
     Type: String
     Description: Existing encrypted ShipHub labels bucket retained from the previous deployment
@@ -43,6 +48,7 @@ Conditions:
   CreatePrivateNamespace: !Equals [!Ref ExistingPrivateNamespaceId, ""]
   CreateBackendDiscoveryService: !Equals [!Ref ExistingBackendDiscoveryServiceArn, ""]
   CreateCarrierMockDiscoveryService: !Equals [!Ref ExistingCarrierMockDiscoveryServiceArn, ""]
+  CreateTrackingDiscoveryService: !Equals [!Ref ExistingTrackingDiscoveryServiceArn, ""]
   CreateAlarmEmailSubscription: !Not [!Equals [!Ref AlarmNotificationEmail, ""]]
 
 Resources:
@@ -586,6 +592,15 @@ Resources:
                   - sqs:DeleteMessage
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt OrderTrackingQueue.Arn
+        - PolicyName: ShipHubCarrierWebhookQueuePublish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt CarrierTrackingQueue.Arn
 
   # Day 44 operational notifications and alarms. Existing named DLQ alarms are
   # auto-imported by the deployment workflow before CloudFormation updates them.
@@ -921,7 +936,17 @@ Resources:
       ToPort: 3001
       SourceSecurityGroupId: !Ref WorkerSecurityGroup
 
+  TrackingFromCarrierMockIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TrackingServiceSecurityGroup
+      IpProtocol: tcp
+      FromPort: 3001
+      ToPort: 3001
+      SourceSecurityGroupId: !Ref CarrierMockSecurityGroup
+
   TrackingDiscoveryService:
+    Condition: CreateTrackingDiscoveryService
     Type: AWS::ServiceDiscovery::Service
     Properties:
       Name: tracking-service
@@ -1041,7 +1066,7 @@ Outputs:
 
   TrackingDiscoveryServiceArn:
     Description: Private Cloud Map service ARN for tracking
-    Value: !GetAtt TrackingDiscoveryService.Arn
+    Value: !If [CreateTrackingDiscoveryService, !GetAtt TrackingDiscoveryService.Arn, !Ref ExistingTrackingDiscoveryServiceArn]
   BackendTargetGroupArn:
     Description: Backend API ALB target group
     Value: !Ref BackendTargetGroup

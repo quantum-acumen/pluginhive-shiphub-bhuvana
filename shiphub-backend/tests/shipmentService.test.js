@@ -18,6 +18,7 @@ const orderFindOneAndUpdateMock = jest.fn();
 const generateCarrierLabelMock = jest.fn();
 const createCarrierManifestMock = jest.fn();
 const uploadPdfMock = jest.fn();
+const pdfExistsMock = jest.fn();
 jest.unstable_mockModule("mongoose", () => ({
     default: {
         isValidObjectId: jest.fn(() => true)
@@ -51,7 +52,8 @@ jest.unstable_mockModule("../services/carrierFulfilmentService.js", () => ({
     createCarrierManifest: createCarrierManifestMock
 }));
 jest.unstable_mockModule("../services/s3StorageService.js", () => ({
-    uploadPdf: uploadPdfMock
+    uploadPdf: uploadPdfMock,
+    pdfExists: pdfExistsMock
 }));
 const { default: mongoose } = await import("mongoose");
 
@@ -105,6 +107,7 @@ describe("Shipment service unit tests", () => {
     beforeEach(() => {
         jest.clearAllMocks();
         uploadPdfMock.mockResolvedValue("test.pdf");
+        pdfExistsMock.mockResolvedValue(true);
         mongoose.isValidObjectId.mockReturnValue(true);
     });
 
@@ -144,7 +147,8 @@ describe("Shipment service unit tests", () => {
 
     test("should return an existing shipment when its label is already created", async () => {
         const shipment = makeShipment({
-            status: "LABEL_CREATED"
+            status: "LABEL_CREATED",
+            labelS3Key: "labels/existing.pdf"
         });
 
         shipmentFindOneMock.mockResolvedValue(shipment);

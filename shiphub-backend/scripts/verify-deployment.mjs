@@ -606,6 +606,23 @@ function waitForDeliveredEvent(socket, orderId, shipmentId) {
     });
 }
 
+async function waitForShipmentStatus(token, orderId, expectedStatus) {
+    const deadline = Date.now() + 30000;
+
+    while (Date.now() < deadline) {
+        const data = await graphql(token, `
+            query GetShipmentStatus($orderId: ID!) {
+                shipment(orderId: $orderId) { status }
+            }
+        `, { orderId });
+
+        if (data.shipment?.status === expectedStatus) return;
+        await sleep(500);
+    }
+
+    fail(`Shipment did not reach ${expectedStatus} within 30 seconds.`);
+}
+
 async function waitForDeliveredProjection(token, orderId, trackingNumber) {
     const deadline = Date.now() + 120000;
 
@@ -778,8 +795,7 @@ async function verifyShipmentJourney() {
         `PASS label generated: shipment=${shipment.id}, tracking=${shipment.trackingNumber}`
     );
 
-    // Step 5: Connect to realtime updates before creating manifest.
-    // Manifest creation triggers automatic carrier tracking events.
+    // Step 5: Connect to realtime updates before creating the manifest.
     const socket = await connectSellerSocket(token);
 
     try {
@@ -815,7 +831,46 @@ async function verifyShipmentJourney() {
 
         console.log(`PASS manifest created: ${manifest.manifestReference}`);
 
-        // Step 7: Wait for carrier DELIVERED event
+        // Manifesting does not trigger tracking updates. Simulate separate
+        // carrier webhook deliveries in their valid state-transition order.
+        const webhookSecret = process.env.CARRIER_WEBHOOK_SECRET;
+        if (!webhookSecret) {
+            fail("Set CARRIER_WEBHOOK_SECRET to simulate carrier webhook events.");
+        }
+
+        const sendCarrierEvent = async eventType => {
+            const response = await request(
+                `/webhooks/carrier/${encodeURIComponent(shipment.carrierCode)}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-webhook-secret": webhookSecret
+                    },
+                    body: JSON.stringify({
+                        eventId: `VERIFY-${randomUUID()}`,
+                        shipmentId: shipment.id,
+                        trackingNumber: shipment.trackingNumber,
+                        carrierCode: shipment.carrierCode,
+                        eventType,
+                        timestamp: new Date().toISOString()
+                    })
+                }
+            );
+
+            if (response.status !== 202) {
+                const body = await response.json().catch(() => ({}));
+                fail(`Carrier ${eventType} webhook was rejected: HTTP ${response.status}; ${JSON.stringify(body)}`);
+            }
+
+            await waitForShipmentStatus(token, order.id, eventType);
+        };
+
+        await sendCarrierEvent("PICKED_UP");
+        await sendCarrierEvent("IN_TRANSIT");
+        await sendCarrierEvent("DELIVERED");
+
+        // Step 7: Confirm the carrier DELIVERED event reached the seller.
         await deliveredEventPromise;
 
         console.log("PASS live DELIVERED event received.");
